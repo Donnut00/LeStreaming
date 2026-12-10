@@ -27,5 +27,21 @@ it('reports the providers whose search failed (N05)', async () => {
   const result = await catalogs.search('film')
   expect(result.failedProviders).toEqual(['N-bad'])
   expect(result.movies).toHaveLength(1)
+  expect(result.people).toEqual([])
   expect((await setup(async () => ({ metas: [] }), [addon('ok')]).search('x')).failedProviders).toBeUndefined()
+})
+
+it('includes SearchResults.people when TMDB is available', async () => {
+  const registry = { list: async () => [], listFor: async () => [], remove: async () => {}, installFromUrl: async () => addon('a') }
+  const client = { fetchResource: async () => ({}) as never }
+  const tmdb = {
+    available: () => true,
+    search: async () => [],
+    searchPeople: async (q: string) => q === 'brad pit' ? [{ id: '287', name: 'Brad Pitt', similarity: 0.875, movies: [], series: [] }] : []
+  } as never
+  const trakt = { available: () => false } as never
+  const meta = { resolveImdbId: async () => null, resolveTmdbId: async () => null, get: async () => { throw new Error('unused') } }
+  const catalogs = createCatalogs(registry, client, meta, tmdb, trakt)
+  const result = await catalogs.search('brad pit')
+  expect(result.people).toMatchObject([{ id: '287', name: 'Brad Pitt' }])
 })

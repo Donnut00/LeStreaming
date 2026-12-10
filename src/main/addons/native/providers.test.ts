@@ -68,3 +68,54 @@ it('Trakt catalogs use a refreshed token when a fresh-token provider is given (c
   await trakt.catalog('movie', 'watchlist', 0)
   expect(request.mock.calls[0][1]?.headers).toMatchObject({ Authorization: 'Bearer renewed' })
 })
+
+it('searchPeople queries TMDB with typo fallbacks, scores similarity, prioritizes Acting, and maps credits', async () => {
+  const request = vi.fn(async (input: string) => {
+    const url = new URL(input)
+    const q = url.searchParams.get('query')
+    if (url.pathname === '/3/search/person') {
+      if (q === 'Leonardo') {
+        return Response.json({
+          results: [
+            { id: 6193, name: 'Leonardo DiCaprio', known_for_department: 'Acting', profile_path: '/leo.jpg', popularity: 90 },
+            { id: 9999, name: 'Leonardo Da Vinci', known_for_department: 'Directing', profile_path: null, popularity: 50 }
+          ]
+        })
+      }
+      return Response.json({ results: [] })
+    }
+    if (url.pathname === '/3/person/6193/combined_credits') {
+      return Response.json({
+        cast: [
+          { id: 27205, media_type: 'movie', title: 'Inception', poster_path: '/inc.jpg', release_date: '2010-07-16', vote_average: 8.4, popularity: 120 },
+          { id: 27205, media_type: 'movie', title: 'Inception', poster_path: '/inc.jpg', release_date: '2010-07-16', vote_average: 8.4, popularity: 80 },
+          { id: 100, media_type: 'tv', name: 'TV Show', poster_path: '/tv.jpg', first_air_date: '2020-01-01', vote_average: 7.5, popularity: 200 }
+        ]
+      })
+    }
+    return Response.json({})
+  })
+  const noKey = createTmdb(() => null, request)
+  expect(await noKey.searchPeople('Leonardo Di Capri')).toEqual([])
+
+  const tmdb = createTmdb(() => 'test-key', request)
+  const people = await tmdb.searchPeople('Leonardo Di Capri')
+  expect(people).toHaveLength(1)
+  expect(people[0]).toMatchObject({
+    id: '6193',
+    name: 'Leonardo DiCaprio',
+    photo: 'https://image.tmdb.org/t/p/w342/leo.jpg'
+  })
+  expect(people[0].similarity).toBeGreaterThanOrEqual(0.75)
+  expect(people[0].movies).toEqual([
+    expect.objectContaining({ id: 'tmdb:movie:27205', name: 'Inception', poster: 'https://image.tmdb.org/t/p/w342/inc.jpg', year: 2010 })
+  ])
+  expect(people[0].series).toEqual([
+    expect.objectContaining({ id: 'tmdb:series:100', name: 'TV Show', poster: 'https://image.tmdb.org/t/p/w342/tv.jpg', year: 2020 })
+  ])
+  const personSearchCalls = request.mock.calls.filter(([u]) => new URL(u).pathname === '/3/search/person')
+  expect(personSearchCalls.length).toBeLessThanOrEqual(4)
+  for (const [u] of personSearchCalls) {
+    expect(new URL(u).searchParams.get('language')).toBe('it-IT')
+  }
+})

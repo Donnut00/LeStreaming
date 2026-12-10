@@ -1,12 +1,20 @@
-import type { MediaType, MetaDetail, MetaPreview } from '@shared/types'
+import type { MediaType, MetaDetail, MetaPreview, PersonMatch } from '@shared/types'
 import { fetchJson, type FetchJsonTransport } from '../client'
 import { mapLimited, timedLru } from '../../meta/async'
-import { array, imdbId, number, object, present, text, tmdbDetail, tmdbImdbId, tmdbPreview } from '../../meta/domain'
+import { array, imdbId, number, object, present, text, tmdbDetail, tmdbImage, tmdbImdbId, tmdbPreview } from '../../meta/domain'
+import {
+  MAX_PERSON_CREDITS,
+  MAX_PERSON_MATCHES,
+  PERSON_SEARCH_TIMEOUT_MS,
+  PERSON_SIMILARITY_THRESHOLD,
+  personNameSimilarity,
+  personQueryVariants
+} from '../../meta/personSimilarity'
 
 const media = (type: MediaType): 'movie' | 'tv' => type === 'movie' ? 'movie' : 'tv'
 export function createTmdb(key: () => string | null, request: FetchJsonTransport) {
   const cached = timedLru<string, Record<string, unknown>>(768)
-  const get = async (path: string, params: Record<string, string> = {}): Promise<Record<string, unknown>> => {
+  const get = async (path: string, params: Record<string, string> = {}, timeoutMs?: number): Promise<Record<string, unknown>> => {
     const apiKey = key()
     if (!apiKey) return {}
     const url = new URL(`https://api.themoviedb.org/3${path}`)
@@ -16,7 +24,7 @@ export function createTmdb(key: () => string | null, request: FetchJsonTransport
     const bearer = apiKey.startsWith('eyJ')
     if (!bearer) url.searchParams.set('api_key', apiKey)
     const headers = bearer ? { Authorization: `Bearer ${apiKey}` } : undefined
-    return cached(cacheKey, async () => object(await fetchJson(request, url.href, 'TMDB', undefined, headers)))
+    return cached(cacheKey, async () => object(await fetchJson(request, url.href, 'TMDB', timeoutMs, headers)))
   }
   const genres = async (type: MediaType): Promise<{ id: number; name: string }[]> =>
     array((await get(`/genre/${media(type)}/list`)).genres).flatMap((raw) => {
@@ -74,6 +82,58 @@ export function createTmdb(key: () => string | null, request: FetchJsonTransport
         const item = type === 'movie' || type === 'tv' ? tmdbPreview(raw, type === 'tv' ? 'series' : 'movie') : null
         return item ? [item] : []
       })
+    },
+    async searchPeople(query: string): Promise<PersonMatch[]> {
+      if (!key()) return []
+      const variants = personQueryVariants(query)
+      if (!variants.length) return []
+      const pages = await Promise.all(
+        variants.map((q) => get('/search/person', { query: q, include_adult: 'false' }, PERSON_SEARCH_TIMEOUT_MS).catch(() => ({} as Record<string, unknown>)))
+      )
+      const byId = new Map<number, { id: number; name: string; photo?: string; acting: boolean; popularity: number; similarity: number }>()
+      for (const page of pages) {
+        for (const raw of array(page.results)) {
+          const p = object(raw)
+          const id = number(p.id), name = text(p.name)
+          if (id === undefined || !name) continue
+          const similarity = personNameSimilarity(query, name)
+          if (similarity < PERSON_SIMILARITY_THRESHOLD) continue
+          const prev = byId.get(id)
+          const acting = text(p.known_for_department) === 'Acting'
+          const popularity = number(p.popularity) ?? 0
+          if (!prev || similarity > prev.similarity) {
+            byId.set(id, { id, name, photo: tmdbImage(p.profile_path, 'w342'), acting, popularity, similarity })
+          }
+        }
+      }
+      const top = [...byId.values()]
+        .sort((a, b) => Number(b.acting) - Number(a.acting) || b.similarity - a.similarity || b.popularity - a.popularity)
+        .slice(0, MAX_PERSON_MATCHES)
+      return Promise.all(top.map(async (person): Promise<PersonMatch> => {
+        const credits = await get(`/person/${person.id}/combined_credits`, {}, PERSON_SEARCH_TIMEOUT_MS).catch(() => ({} as Record<string, unknown>))
+        const sortedCast = array(credits.cast)
+          .map((raw) => ({ raw: object(raw), pop: number(object(raw).popularity) ?? 0 }))
+          .sort((a, b) => b.pop - a.pop)
+        const deduped = new Map<string, MetaPreview>()
+        for (const { raw } of sortedCast) {
+          const mt = raw.media_type
+          if (mt !== 'movie' && mt !== 'tv') continue
+          const preview = tmdbPreview(raw, mt === 'tv' ? 'series' : 'movie')
+          if (!preview) continue
+          const k = `${preview.type}:${preview.id}`
+          if (!deduped.has(k)) deduped.set(k, preview)
+          if (deduped.size >= MAX_PERSON_CREDITS) break
+        }
+        const items = [...deduped.values()]
+        return {
+          id: String(person.id),
+          name: person.name,
+          ...(person.photo ? { photo: person.photo } : {}),
+          similarity: person.similarity,
+          movies: items.filter((m) => m.type === 'movie'),
+          series: items.filter((m) => m.type === 'series')
+        }
+      }))
     }
   }
 }
