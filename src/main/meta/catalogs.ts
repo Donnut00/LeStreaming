@@ -37,7 +37,7 @@ export function createCatalogs(registry: AddonRegistryService, client: AddonClie
     const row: CatalogRow = {
       key: JSON.stringify([addon.id, type, catalog.id]), addonId: addon.id, type, catalogId: catalog.id,
       title: `${label(type)}${name ? ` ${name}` : ''} · ${addon.manifest.name}`,
-      extraSupported: { genre: Boolean(genreDef), skip: hasExtra(catalog, 'skip'), search: hasExtra(catalog, 'search') }, genres
+      extraSupported: { genre: Boolean(genreDef), skip: hasExtra(catalog, 'skip'), search: hasExtra(catalog, 'search') }, genres, genreRequired: Boolean(genreDef?.isRequired)
     }
     return { addon, row, genreDef }
   }))).filter(present)
