@@ -49,7 +49,7 @@ export function SourceList({ streams, selectedAddon, onSelectAddon, searchingMor
               <button
                 type="button"
                 onClick={() => onPlay(stream)}
-                className={`group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg border px-3 py-3 text-left transition-colors duration-150 hover:bg-surface-hover sm:grid-cols-[minmax(0,1fr)_minmax(8.5rem,25%)_auto] sm:gap-4 sm:px-4 ${
+                className={`group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg border px-3 py-3 text-left transition-colors duration-150 hover:bg-panel-hover sm:grid-cols-[minmax(0,1fr)_minmax(8.5rem,25%)_auto] sm:gap-4 sm:px-4 ${
                   recommended ? 'border-line-strong bg-elevated' : 'border-line bg-panel'
                 }`}
               >

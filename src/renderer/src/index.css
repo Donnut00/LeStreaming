@@ -89,6 +89,13 @@
     padding-left: clamp(1.5rem, 4vw, 4.5rem);
     padding-right: clamp(1.5rem, 4vw, 4.5rem);
   }
+
+  /* Break out of the shell's padded container on hero pages; inner content uses .app-container. */
+  #main-scroll > main:has(> .home-page),
+  #main-scroll > main:has(> .detail-page) {
+    max-width: none;
+    padding: 0;
+  }
 }
 
 @layer utilities {

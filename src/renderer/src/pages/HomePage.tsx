@@ -60,30 +60,35 @@ export function HomePage(): JSX.Element {
   const anyRowError = Object.values(settled).some((s) => s.isError)
 
   return (
-    <div className="flex flex-col gap-10 pb-8">
+    <div className="home-page flex flex-col gap-10 pb-8">
       {rows.error && !rows.data ? (
-        <ErrorState
-          title={it.row.error}
-          body={rows.error}
-          action={<Button variant="primary" onClick={handleRetry}>{it.common.retry}</Button>}
-        />
+        <div className="app-container py-8">
+          <ErrorState
+            title={it.row.error}
+            body={rows.error}
+            action={<Button variant="primary" onClick={handleRetry}>{it.common.retry}</Button>}
+          />
+        </div>
       ) : noRows ? (
-        <EmptyState
-          icon={<Clapperboard className="h-7 w-7" aria-hidden="true" />}
-          title={it.home.emptyTitle}
-          body={it.home.emptyBody}
-          action={
-            <div className="flex flex-wrap justify-center gap-3">
-              <Button variant="primary" onClick={handleRetry}>{it.common.retry}</Button>
-              <Button onClick={() => navigate('/settings/addons')}>{it.home.openAddons}</Button>
-            </div>
-          }
-        />
+        <div className="app-container py-8">
+          <EmptyState
+            icon={<Clapperboard className="h-7 w-7" aria-hidden="true" />}
+            title={it.home.emptyTitle}
+            body={it.home.emptyBody}
+            action={
+              <div className="flex flex-wrap justify-center gap-3">
+                <Button variant="primary" onClick={handleRetry}>{it.common.retry}</Button>
+                <Button onClick={() => navigate('/settings/addons')}>{it.home.openAddons}</Button>
+              </div>
+            }
+          />
+        </div>
       ) : (
         hero === null ? null : <Hero item={hero} />
       )}
 
-      {cont.data && cont.data.length > 0 && (
+      <div className="app-container flex flex-col gap-10">
+        {cont.data && cont.data.length > 0 && (
         <ScrollRow title={it.home.continueWatching}>
           {cont.data.map((c) => {
             const rawCode = c.nextEpisode
@@ -162,6 +167,7 @@ export function HomePage(): JSX.Element {
             onSettled={handleRowSettled}
           />
         ))}
+      </div>
       </div>
     </div>
   )

@@ -199,9 +199,11 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
 
   if (metaQ.loading && !meta) {
     return (
-      <div className="mx-auto max-w-[100rem]">
-        <Skeleton className="mb-8 h-[30rem] w-full rounded-3xl" />
-        <Skeleton className="h-40 w-full" />
+      <div className="detail-page -mt-16 pb-10">
+        <Skeleton className="mb-8 h-[clamp(420px,56vh,620px)] w-full rounded-none" />
+        <div className="app-container">
+          <Skeleton className="h-40 w-full" />
+        </div>
       </div>
     )
   }

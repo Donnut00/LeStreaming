@@ -24,14 +24,14 @@ export class ErrorBoundary extends Component<Props, State> {
   render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-bg p-8 text-center">
-          <div className="max-w-lg rounded-2xl bg-surface p-8 shadow-xl">
-            <h1 className="mb-3 text-2xl font-bold text-text-primary">{it.errors.genericTitle}</h1>
-            <p className="mb-6 text-text-muted">{this.state.message || it.errors.genericBody}</p>
+        <div className="flex min-h-screen flex-col items-center justify-center bg-canvas p-8 text-center">
+          <div className="max-w-lg rounded-xl border border-line bg-panel p-8 shadow-xl">
+            <h1 className="mb-3 font-display text-2xl font-bold text-ink-primary">{it.errors.genericTitle}</h1>
+            <p className="mb-6 text-ink-muted">{this.state.message || it.errors.genericBody}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="rounded-xl bg-accent px-6 py-3 font-semibold text-white transition hover:bg-accent-hover"
+              className="min-h-[44px] rounded-lg bg-brand px-6 py-3 font-semibold text-brand-ink transition hover:bg-brand-hover"
             >
               {it.errors.reload}
             </button>

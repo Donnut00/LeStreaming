@@ -84,7 +84,7 @@ export function EpisodeList({ episodes, watchedIds, progress, onPlay, onToggleWa
               aria-label={watchLabel}
               title={watchLabel}
               className={`col-start-2 row-start-1 grid h-[44px] w-[44px] place-items-center rounded-lg border transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 sm:col-start-3 ${
-                watched ? 'border-line-strong bg-elevated text-ink-primary hover:bg-surface-hover' : 'border-line text-ink-muted hover:border-line-strong hover:bg-panel hover:text-ink-primary'
+                watched ? 'border-line-strong bg-elevated text-ink-primary hover:bg-panel-hover' : 'border-line text-ink-muted hover:border-line-strong hover:bg-panel hover:text-ink-primary'
               }`}
             >
               <Check className="h-5 w-5" aria-hidden="true" />

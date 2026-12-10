@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Info, Play, Star } from 'lucide-react'
 import { it } from '@shared/i18n/it'
@@ -8,38 +8,8 @@ import { formatRuntime } from '../../lib/format'
 import { Button } from '../../components/ui/Button'
 import { Skeleton } from '../../components/ui/Skeleton'
 
-function useFullBleed(ref: React.RefObject<HTMLElement>): { width?: number; marginLeft?: number } {
-  const [bleed, setBleed] = useState<{ width?: number; marginLeft?: number }>({})
-
-  useLayoutEffect(() => {
-    const el = ref.current
-    const scroller = document.getElementById('main-scroll')
-    const parent = el?.parentElement
-    if (!el || !scroller || !parent) return
-
-    const update = (): void => {
-      const sw = scroller.clientWidth
-      const pw = parent.clientWidth
-      if (sw <= 0 || pw <= 0) return
-      const left = Math.max(0, (sw - pw) / 2)
-      setBleed((prev) => (prev.width === sw && prev.marginLeft === -left ? prev : { width: sw, marginLeft: -left }))
-    }
-
-    update()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(update)
-    ro.observe(scroller)
-    ro.observe(parent)
-    return () => ro.disconnect()
-  }, [ref])
-
-  return bleed
-}
-
 export function Hero({ item }: { item: MetaPreview | undefined }): JSX.Element {
   const navigate = useNavigate()
-  const containerRef = useRef<HTMLDivElement>(null)
-  const bleedStyle = useFullBleed(containerRef)
   const [detail, setDetail] = useState<MetaDetail | undefined>()
   const [logoBroken, setLogoBroken] = useState(false)
 
@@ -60,9 +30,7 @@ export function Hero({ item }: { item: MetaPreview | undefined }): JSX.Element {
   if (!item) {
     return (
       <div
-        ref={containerRef}
-        style={bleedStyle}
-        className="relative -mt-24 h-[460px] bg-panel lg:h-[58vh] lg:max-h-[620px]"
+        className="relative -mt-16 h-[460px] w-full bg-panel lg:h-[58vh] lg:max-h-[620px]"
         aria-hidden="true"
       >
         <div className="app-container flex h-full flex-col justify-end pb-12 pt-28">
@@ -126,11 +94,9 @@ export function Hero({ item }: { item: MetaPreview | undefined }): JSX.Element {
 
   return (
     <section
-      ref={containerRef}
-      style={bleedStyle}
       data-tour="home-hero"
       aria-label={meta.name}
-      className="relative isolate -mt-24 min-h-[460px] overflow-hidden bg-panel lg:h-[58vh] lg:max-h-[620px]"
+      className="relative isolate -mt-16 min-h-[460px] w-full overflow-hidden bg-panel lg:h-[58vh] lg:max-h-[620px]"
     >
       {bg && (
         <img
