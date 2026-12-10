@@ -1,8 +1,17 @@
-export function ProgressBar({ value, className = '' }: { value: number; className?: string }): JSX.Element {
+export function ProgressBar({
+  value,
+  label = 'Avanzamento',
+  className = ''
+}: {
+  value: number
+  label?: string
+  className?: string
+}): JSX.Element {
   return (
     <div
       className={`h-1.5 w-full overflow-hidden rounded-full bg-white/20 ${className}`}
       role="progressbar"
+      aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(value)}

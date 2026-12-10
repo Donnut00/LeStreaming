@@ -310,12 +310,18 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
               <div className="mb-3 text-xl font-semibold">
                 {it.detail.seasonSummary(summary.watched, summary.total, summary.remaining)}
               </div>
-              <ProgressBar value={percent(summary.watched, summary.total)} className="h-3" />
+              <ProgressBar
+                value={percent(summary.watched, summary.total)}
+                label={it.detail.seasonSummary(summary.watched, summary.total, summary.remaining)}
+                className="h-3"
+              />
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <Tabs
+              idPrefix="seasons"
+              label={it.detail.seasons}
               tabs={seasons.map((s) => ({ id: String(s.season), label: seasonLabel(s.season) }))}
               value={String(activeSeason.season)}
               onChange={(v) => setSeason(Number(v))}
@@ -325,13 +331,19 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
             </Button>
           </div>
 
-          <EpisodeList
-            episodes={activeSeason.episodes}
-            watchedIds={watchedIds}
-            progress={progress}
-            onPlay={(ep) => play(meta, ep, 'auto')}
-            onToggleWatched={(ep, w) => void setWatched(ep.id, w)}
-          />
+          <div
+            id={`seasons-panel-${activeSeason.season}`}
+            role="tabpanel"
+            aria-labelledby={`seasons-tab-${activeSeason.season}`}
+          >
+            <EpisodeList
+              episodes={activeSeason.episodes}
+              watchedIds={watchedIds}
+              progress={progress}
+              onPlay={(ep) => play(meta, ep, 'auto')}
+              onToggleWatched={(ep, w) => void setWatched(ep.id, w)}
+            />
+          </div>
         </section>
       )}
       {type === 'series' && !isSeries && <EmptyState title={it.detail.noEpisodes} />}

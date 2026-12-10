@@ -285,6 +285,8 @@ export const it = {
     sizeHelp: 'Lascia vuoto per non avere limiti. Utile se internet è lento.',
     sizeSingleNote: 'Se compili un solo campo, lo stesso limite verrà usato sia per i film che per gli episodi.',
     debridOpts: 'Opzioni AllDebrid',
+    debridOptsHelp:
+      'Di solito conviene lasciare entrambe le opzioni attive: evita link non pronti subito o cataloghi duplicati.',
     save: 'Salva impostazioni',
     saved: 'Torrentio aggiornato',
     official: 'Apri configuratore ufficiale',
@@ -315,7 +317,7 @@ export const it = {
     title: 'TMDB',
     intro:
       'TMDB fornisce titoli, trame, foto e informazioni degli episodi in italiano. È gratuito, ma serve una chiave personale.',
-    keyLabel: 'Chiave TMDB (API key)',
+    keyLabel: 'Codice personale TMDB (API key)',
     keyPlaceholder: 'Incolla qui la chiave',
     stored: 'Una chiave è già salvata',
     howTitle: 'Come ottengo la chiave?',
@@ -330,9 +332,9 @@ export const it = {
   trakt: {
     title: 'Trakt',
     intro:
-      'Trakt tiene traccia di ciò che guardi e ti dà consigli. Facoltativo: serve un “Client ID” gratuito.',
-    clientId: 'Client ID di Trakt',
-    clientIdHelp: 'Lo trovi creando un’app gratuita su trakt.tv/oauth/applications.',
+      'Trakt ricorda ciò che guardi e ti propone consigli. Facoltativo: serve un codice gratuito chiamato “Client ID”.',
+    clientId: 'Codice per collegare Trakt (Client ID)',
+    clientIdHelp: 'Lo trovi creando un’app gratuita sul sito trakt.tv/oauth/applications e copiando il valore “Client ID”.',
     saveId: 'Salva',
     connect: 'Collega account',
     disconnect: 'Scollega',

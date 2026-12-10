@@ -54,7 +54,7 @@ export function PosterCard({ meta, progress, watched, sublabel, autoplayVideoId,
         )}
         {progress !== undefined && progress > 0 && (
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-2 pt-6">
-            <ProgressBar value={progress} />
+            <ProgressBar value={progress} label={`Avanzamento: ${meta.name}`} />
           </div>
         )}
       </div>

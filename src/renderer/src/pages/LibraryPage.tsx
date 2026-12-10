@@ -15,6 +15,8 @@ export function LibraryPage(): JSX.Element {
       <div className="mb-8">
         <Tabs
           tourId="library-tabs"
+          idPrefix="library"
+          label={it.library.title}
           value={tab}
           onChange={setTab}
           tabs={[
@@ -24,7 +26,12 @@ export function LibraryPage(): JSX.Element {
           ]}
         />
       </div>
-      <div data-tour="library-content">
+      <div
+        id={`library-panel-${tab}`}
+        role="tabpanel"
+        aria-labelledby={`library-tab-${tab}`}
+        data-tour="library-content"
+      >
         {tab === 'later' && <WatchLaterTab />}
         {tab === 'watched' && <WatchedTab />}
         {tab === 'stats' && <StatsTab />}

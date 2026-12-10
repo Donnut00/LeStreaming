@@ -9,7 +9,7 @@ module.exports = {
         'surface-2': '#1d1d27',
         'surface-hover': '#1f1f29',
         accent: '#e50914',
-        'accent-hover': '#f6121d',
+        'accent-hover': '#c40812',
         'text-primary': '#f4f4f6',
         'text-muted': '#a1a1b3',
         good: '#3ecf8e'

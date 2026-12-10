@@ -161,7 +161,7 @@ export function TorrentioPage(): JSX.Element {
         )}
       </Field>
 
-      <Field label={it.torrentio.debridOpts}>
+      <Field label={it.torrentio.debridOpts} help={it.torrentio.debridOptsHelp} description={it.torrentio.debridOptsHelp}>
         <CheckGroup options={TORRENTIO_DEBRID_OPTIONS} value={cfg.debridoptions} onChange={(v) => set({ debridoptions: v })} cols="" />
       </Field>
 

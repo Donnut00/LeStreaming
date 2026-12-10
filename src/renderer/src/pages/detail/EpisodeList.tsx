@@ -54,7 +54,13 @@ export function EpisodeList({ episodes, watchedIds, progress, onPlay, onToggleWa
                   <Play className="h-14 w-14 fill-white text-white" />
                 </span>
               )}
-              {pct > 0 && <ProgressBar value={pct} className="absolute inset-x-0 bottom-0 rounded-none" />}
+              {pct > 0 && (
+                <ProgressBar
+                  value={pct}
+                  label={`Avanzamento ${it.detail.episode(ep.episode)}`}
+                  className="absolute inset-x-0 bottom-0 rounded-none"
+                />
+              )}
             </button>
 
             <div className="flex min-w-0 flex-1 flex-col justify-center gap-1">
