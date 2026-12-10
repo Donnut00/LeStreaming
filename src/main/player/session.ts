@@ -545,12 +545,15 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     }
     const settings = deps.settingsStore.get()
     const wasOpen = windows !== null && !windows.playerWin.isDestroyed()
+    // A close() that lands while this open is awaiting wins: re-check after every await.
+    const epoch = closeEpoch
 
     if (wasOpen && currentRequest) {
       const prevReq = currentRequest
       const prevState = state
       await withTimeout(saveProgress(prevReq, prevState), FINALIZE_TIMEOUT_MS)
       void scrobble('stop', prevReq, undefined, prevState)
+      if (epoch !== closeEpoch) return
     }
 
     sessionSeq += 1
@@ -595,11 +598,13 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
       if (!mpvProcess?.isRunning() || !mpvIpc?.isConnected()) {
         await spawnAndConnectMpv(windows!.playerWin)
       }
+      if (epoch !== closeEpoch) return
       await loadRequestIntoMpv(request)
+      if (epoch !== closeEpoch) return
       startProgressTimer()
     } catch (err) {
       // A close() (or a newer open) raced with this one: its state wins, nothing to report.
-      if (closing || mySeq !== sessionSeq) return
+      if (closing || epoch !== closeEpoch || mySeq !== sessionSeq) return
       log('open failed:', err instanceof Error ? err.message : String(err))
       state = {
         ...state,
