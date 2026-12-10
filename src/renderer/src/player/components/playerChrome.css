@@ -120,6 +120,21 @@
   position: absolute; z-index: 20; right: var(--player-gutter); bottom: calc(var(--player-bottom) + 12px);
   display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
 }
+/* Stremio-like episodes tab: attached to the right window edge, rounded on the left only. */
+.player-side-tab {
+  position: absolute; z-index: 31; top: 56%; right: 0; translate: 0 -50%;
+}
+.player-side-tab[data-open='true'] { right: min(400px, calc(100% - 32px)); margin-right: -1px; }
+.player-side-tab > button {
+  display: flex; align-items: center; justify-content: center; width: 40px; height: 72px;
+  border: 1px solid var(--border-strong); border-right: 0; border-radius: 36px 0 0 36px;
+  background: var(--bg-surface); background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  color: var(--text-primary);
+}
+.player-side-tab > button:hover { background: var(--bg-surface-hover); }
+.player-side-tab > button > svg { width: 24px; height: 24px; }
+.player-side-tab[data-open='true'] > button { border-radius: 36px 0 0 36px; background: var(--bg-surface); }
+.player-side-tab > .player-tip { bottom: auto; left: auto; right: calc(100% + 8px); top: 50%; translate: 0 -50%; }
 @media (prefers-reduced-motion: reduce) {
   .player-overlay *, .player-tip-anchor:hover > .player-tip, .player-tip-anchor:focus-within > .player-tip { animation: none; transition: none; }
 }

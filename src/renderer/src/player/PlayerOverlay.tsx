@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   FastForward,
-  ListVideo,
   Loader2,
   Maximize,
   Minimize,
@@ -746,8 +747,8 @@ export function PlayerOverlay(): JSX.Element {
 
       {(state.status === 'loading' || state.status === 'buffering') && (
         <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
-          <div className="flex items-center gap-[12px] rounded-lg border border-[var(--border-strong)] bg-surface px-[14px] py-[8px]">
-            <Loader2 className="size-[28px] motion-safe:animate-spin text-accent" aria-hidden="true" />
+          <div className="flex items-center gap-[12px] rounded-lg border border-[var(--border-strong)] bg-panel px-[14px] py-[8px]">
+            <Loader2 className="size-[28px] motion-safe:animate-spin text-brand" aria-hidden="true" />
             <span role="status">{state.status === 'loading' ? playerStrings.loadingStream : playerStrings.buffering}</span>
             {state.status === 'buffering' && state.bufferingPct > 0 && (
               <span className="tabular-nums">{state.bufferingPct}%</span>
@@ -827,6 +828,24 @@ export function PlayerOverlay(): JSX.Element {
         />
       )}
 
+      {/* Episodes side tab (Stremio-like), series only; docks to the drawer's left edge when open */}
+      {session?.type === 'series' && !playbackError && (
+        <div
+          data-chrome
+          data-hidden={!showUi && openPanel !== 'episodes'}
+          data-open={openPanel === 'episodes'}
+          className="player-side-tab player-tip-anchor player-fade"
+          onMouseLeave={bumpActivity}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <button type="button" aria-label={playerStrings.episodes} aria-controls="player-episodes" aria-expanded={openPanel === 'episodes'} onClick={(e) => togglePanel(e.currentTarget, 'episodes')}>
+            {openPanel === 'episodes' ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}
+          </button>
+          <span className="player-tip" role="presentation">{playerStrings.episodes}</span>
+        </div>
+      )}
+
       {!playbackError && (
         <div
           data-chrome
@@ -903,13 +922,6 @@ export function PlayerOverlay(): JSX.Element {
                   <Subtitles />
                 </button>
               </ControlTip>
-              {session?.type === 'series' && (
-                <ControlTip label={playerStrings.episodes}>
-                  <button type="button" className="player-button" aria-controls="player-episodes" aria-expanded={openPanel === 'episodes'} onClick={(e) => togglePanel(e.currentTarget, 'episodes')}>
-                    <ListVideo aria-hidden="true" /> {playerStrings.episodes}
-                  </button>
-                </ControlTip>
-              )}
               {/* HDR is automatic (follows the Windows display HDR state): passive badge only. */}
               {state.hdrActive && (
                 <span className="player-hdr" data-active="true" role="status" aria-label={playerStrings.hdrActive}>
