@@ -13,6 +13,8 @@ export function createTrakt(deps: { settings: SettingsReader; secrets: SecretSto
   start(): Promise<TraktDeviceCode>
   poll(code: string): Promise<TraktPollResult>
   logout(): Promise<void>
+  /** A valid access token (refreshed when expired or within 60s of expiry), or null when not connected. */
+  getAccessToken(): Promise<string | null>
 } {
   const fetcher = deps.fetcher ?? fetch
   const now = deps.now ?? Date.now
@@ -62,11 +64,14 @@ export function createTrakt(deps: { settings: SettingsReader; secrets: SecretSto
     const access = deps.secrets.get(tokenKeys[0])
     if (!access) return null
     const expiry = Number(deps.secrets.get(tokenKeys[2]))
-    if (!force && (!expiry || expiry > now())) return access
+    if (!force && (!expiry || expiry - 60_000 > now())) return access
     const refresh = deps.secrets.get(tokenKeys[1])
     if (!refresh) return null
     const response = await sendAuth('/oauth/token', { refresh_token: refresh, client_id: client, grant_type: 'refresh_token', ...secretBody() }, true)
-    return response.ok ? storeTokens(response) : null
+    if (response.ok) return storeTokens(response)
+    // The refresh token was revoked/expired: drop the session so the UI shows "not connected".
+    if (response.status === 400 || response.status === 401) for (const key of tokenKeys) await deps.secrets.clear(key)
+    return null
   }
   return {
     start: () => serialized(async () => {
@@ -110,6 +115,10 @@ export function createTrakt(deps: { settings: SettingsReader; secrets: SecretSto
       if (response.status === 410 || response.status === 404) return { status: 'expired' }
       if (response.status === 418) return { status: 'denied' }
       throw fail()
+    }),
+    getAccessToken: () => serialized(async () => {
+      const client = clientId()
+      return client ? accessToken(client) : deps.secrets.get(tokenKeys[0])
     }),
     logout: () => serialized(async () => {
       attempt = undefined

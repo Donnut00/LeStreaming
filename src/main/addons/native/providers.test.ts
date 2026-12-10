@@ -35,3 +35,36 @@ it('only sends Trakt bearer credentials to private catalog endpoints', async () 
   expect(request.mock.calls[0][1]?.headers).toEqual({ 'trakt-api-version': '2', 'trakt-api-key': 'client', Authorization: 'Bearer secret' })
   expect(request.mock.calls[1][1]?.headers).toEqual({ 'trakt-api-version': '2', 'trakt-api-key': 'client' })
 })
+
+it('sends a TMDB v4 Read Access Token as a Bearer header and a v3 key as api_key (core#13)', async () => {
+  const request = vi.fn(async (_input: string, _init?: RequestInit) => Response.json({ results: [], total_pages: 1 }))
+  let key = 'eyJhbGciOiJIUzI1NiJ9.payload.signature'
+  const tmdb = createTmdb(() => key, request)
+  await tmdb.catalog('movie', 'popular', 0)
+  expect(new URL(request.mock.calls[0][0]).searchParams.has('api_key')).toBe(false)
+  expect(request.mock.calls[0][1]?.headers).toMatchObject({ Authorization: `Bearer ${key}` })
+  key = '0123456789abcdef0123456789abcdef'
+  await tmdb.catalog('movie', 'popular', 0)
+  expect(new URL(request.mock.calls[1][0]).searchParams.get('api_key')).toBe(key)
+  expect(JSON.stringify(request.mock.calls[1][1]?.headers ?? {})).not.toContain('Bearer')
+})
+
+it('TMDB paging advances by a fixed page size even on short pages (core#18)', async () => {
+  const results = Array.from({ length: 19 }, (_, i) => ({ id: i + 1, title: `m${i}`, release_date: '2020-01-01' }))
+  const tmdb = createTmdb(() => 'k', async () => Response.json({ results, total_pages: 5 }))
+  expect(await tmdb.catalog('movie', 'popular', 0)).toMatchObject({ count: 20, hasNext: true })
+})
+
+it('Trakt recommendations path has no trailing slash (core#18)', async () => {
+  const request = vi.fn(async (_input: string, _init?: RequestInit) => Response.json([]))
+  const trakt = createTrakt({ clientId: () => 'client', accessToken: () => 'secret', request, artwork: async () => null })
+  await trakt.catalog('movie', 'recommendations', 0)
+  expect(new URL(request.mock.calls[0][0]).pathname).toBe('/recommendations/movies')
+})
+
+it('Trakt catalogs use a refreshed token when a fresh-token provider is given (core#8)', async () => {
+  const request = vi.fn(async (_input: string, _init?: RequestInit) => Response.json([]))
+  const trakt = createTrakt({ clientId: () => 'client', accessToken: () => 'stale', freshToken: async () => 'renewed', request, artwork: async () => null })
+  await trakt.catalog('movie', 'watchlist', 0)
+  expect(request.mock.calls[0][1]?.headers).toMatchObject({ Authorization: 'Bearer renewed' })
+})

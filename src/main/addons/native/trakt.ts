@@ -6,6 +6,8 @@ import { array, imdbId, number, object, present, text, tmdbKey } from '../../met
 interface TraktDeps {
   clientId(): string | undefined
   accessToken(): string | null
+  /** Returns a non-expired token (refreshing it when needed); falls back to accessToken(). */
+  freshToken?(): Promise<string | null>
   request: FetchJsonTransport
   artwork(type: MediaType, imdb?: string, tmdb?: number): Promise<MetaPreview | null>
 }
@@ -16,10 +18,10 @@ export function createTrakt(deps: TraktDeps) {
     available: (catalog: string) => Boolean(deps.clientId() && (!needsToken(catalog) || deps.accessToken())),
     async catalog(type: MediaType, catalog: string, skip: number) {
       const clientId = deps.clientId()
-      const token = needsToken(catalog) ? deps.accessToken() : null
+      const token = needsToken(catalog) ? await (deps.freshToken ? deps.freshToken() : deps.accessToken()) : null
       if (!clientId || (needsToken(catalog) && !token)) return { items: [], count: 0, hasNext: false }
       const kind = type === 'movie' ? 'movie' : 'show'
-      const path = catalog === 'watchlist' ? `/users/me/watchlist/${kind}s/rank` : catalog === 'recommendations' ? `/recommendations/${kind}s/` : `/${kind}s/${catalog}`
+      const path = catalog === 'watchlist' ? `/users/me/watchlist/${kind}s/rank` : catalog === 'recommendations' ? `/recommendations/${kind}s` : `/${kind}s/${catalog}`
       const page = Math.floor(skip / 20) + 1
       const params = new URLSearchParams({ limit: '20' })
       if (catalog !== 'recommendations') params.set('page', String(page))

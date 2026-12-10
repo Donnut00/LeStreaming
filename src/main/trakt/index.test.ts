@@ -38,3 +38,33 @@ test.each([false, true])('enforces device polling, refreshes and logs out (legac
   expect(values.size).toBe(0)
   expect(posted).toHaveLength(1)
 })
+
+function seeded(refreshStatus: number | 'network') {
+  const values = new Map<SecretKey, string>([['trakt:accessToken', 'old'], ['trakt:refreshToken', 'r'], ['trakt:tokenExpiresAt', String(1_030_000)]])
+  let refreshes = 0
+  const trakt = createTrakt({ now: () => 1_000_000, settings: { get: () => ({ ...DEFAULT_SETTINGS, keys: { traktClientId: 'test-client' } }) }, secrets: { get: (key) => values.get(key) ?? null, set: async (key, value) => { values.set(key, value); return { exists: true, masked: null } }, has: () => ({ exists: false, masked: null }), clear: async (key) => { values.delete(key) }, flush: async () => {} }, meta: { resolveImdbId: async () => null }, fetcher: async () => {
+    refreshes++
+    if (refreshStatus === 'network') throw new Error('offline')
+    if (refreshStatus !== 200) return new Response(null, { status: refreshStatus })
+    return Response.json({ access_token: 'renewed', refresh_token: 'r2', expires_in: 86_400 })
+  } })
+  return { trakt, values, refreshes: () => refreshes }
+}
+
+test('getAccessToken refreshes inside the 60s expiry margin (core#8)', async () => {
+  const { trakt, values } = seeded(200)
+  expect(await trakt.getAccessToken()).toBe('renewed')
+  expect(values.get('trakt:refreshToken')).toBe('r2')
+})
+
+test('a revoked refresh token (400/401) clears the Trakt tokens (core#8)', async () => {
+  const { trakt, values } = seeded(401)
+  expect(await trakt.getAccessToken()).toBeNull()
+  expect([...values.keys()]).toEqual([])
+})
+
+test('a network failure during refresh keeps the tokens (core#8)', async () => {
+  const { trakt, values } = seeded('network')
+  await expect(trakt.getAccessToken()).rejects.toThrow()
+  expect(values.get('trakt:refreshToken')).toBe('r')
+})

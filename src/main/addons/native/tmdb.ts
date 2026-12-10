@@ -12,8 +12,11 @@ export function createTmdb(key: () => string | null, request: FetchJsonTransport
     const url = new URL(`https://api.themoviedb.org/3${path}`)
     url.search = new URLSearchParams({ language: 'it-IT', region: 'IT', ...params }).toString()
     const cacheKey = `${apiKey}\0${url.href}`
-    url.searchParams.set('api_key', apiKey)
-    return cached(cacheKey, async () => object(await fetchJson(request, url.href, 'TMDB')))
+    // A v4 Read Access Token is a JWT and goes in a Bearer header; a v3 key goes in the query string.
+    const bearer = apiKey.startsWith('eyJ')
+    if (!bearer) url.searchParams.set('api_key', apiKey)
+    const headers = bearer ? { Authorization: `Bearer ${apiKey}` } : undefined
+    return cached(cacheKey, async () => object(await fetchJson(request, url.href, 'TMDB', undefined, headers)))
   }
   const genres = async (type: MediaType): Promise<{ id: number; name: string }[]> =>
     array((await get(`/genre/${media(type)}/list`)).genres).flatMap((raw) => {
@@ -43,7 +46,9 @@ export function createTmdb(key: () => string | null, request: FetchJsonTransport
       }
       const response = await get(path, params)
       const results = array(response.results)
-      return { items: results.map((item) => tmdbPreview(item, type)).filter(present), count: results.length, hasNext: page < (number(response.total_pages) ?? Infinity) && page < 500 }
+      const hasNext = page < (number(response.total_pages) ?? Infinity) && page < 500
+      // TMDB pages hold 20 items: a short page must still advance skip by a whole page.
+      return { items: results.map((item) => tmdbPreview(item, type)).filter(present), count: hasNext ? 20 : results.length, hasNext }
     },
     async find(type: MediaType, id: string): Promise<number | null> {
       if (!imdbId(id)) return null
