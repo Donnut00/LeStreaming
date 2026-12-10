@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { CatalogRow, MetaPreview } from '@shared/types'
 import { api } from '../lib/api'
-import { defaultGenreForRow, genreLabelIt, isYearGenreList } from '../lib/genres'
+import { allowsAllGenres, defaultGenreForRow, genreLabelIt } from '../lib/genres'
 import { initialRowState, MAX_DOM_CARDS, rowReducer } from '../lib/rowState'
 import { Button } from './ui/Button'
 import { PosterCard, PosterSkeleton } from './PosterCard'
@@ -317,7 +317,7 @@ interface CatalogRowViewProps {
 /** A catalog row that lazy-loads when near viewport, supports genre filtering, and caps DOM cards. */
 export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: CatalogRowViewProps): JSX.Element | null {
   const genres = row.genres && row.genres.length > 0 ? row.genres : undefined
-  const allowAll = !isYearGenreList(genres)
+  const allowAll = allowsAllGenres(row)
   const initialGenre = defaultGenreForRow(row)
   const [selectedGenre, setSelectedGenre] = useState<string | undefined>(initialGenre)
   const [inView, setInView] = useState(eager)

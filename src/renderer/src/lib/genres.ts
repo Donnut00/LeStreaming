@@ -47,8 +47,14 @@ export function isYearGenreList(genres: readonly string[] | undefined): boolean 
   return Boolean(genres && genres.length > 0 && genres.every((g) => /^\d{4}$/.test(g.trim())))
 }
 
-/** Valid default genre for a row: first option for year-only lists, undefined ('Tutti') otherwise. */
-export function defaultGenreForRow(row: Pick<CatalogRow, 'genres'>): string | undefined {
+/** True when the 'Tutti' chip should be shown (not required and not a year-only list). */
+export function allowsAllGenres(row: Pick<CatalogRow, 'genres' | 'genreRequired'>): boolean {
+  if (row.genreRequired) return false
+  return !isYearGenreList(row.genres)
+}
+
+/** Valid default genre for a row: first option when 'Tutti' is hidden, undefined ('Tutti') otherwise. */
+export function defaultGenreForRow(row: Pick<CatalogRow, 'genres' | 'genreRequired'>): string | undefined {
   if (!row.genres || row.genres.length === 0) return undefined
-  return isYearGenreList(row.genres) ? row.genres[0] : undefined
+  return allowsAllGenres(row) ? undefined : row.genres[0]
 }
