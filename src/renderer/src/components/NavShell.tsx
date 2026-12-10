@@ -102,7 +102,7 @@ export function NavShell(): JSX.Element {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center gap-4 border-b border-white/10 bg-bg/90 px-8 py-3 backdrop-blur">
-          <TopSearch />
+          {location.pathname !== '/search' && <TopSearch />}
           <div className="flex-1" />
           {tourId && (
             <button

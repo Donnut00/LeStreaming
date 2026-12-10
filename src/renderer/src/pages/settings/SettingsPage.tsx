@@ -27,7 +27,7 @@ export function SettingsPage(): JSX.Element {
     <div className="mx-auto max-w-6xl">
       <h1 className="mb-6 text-4xl font-extrabold">{it.settings.title}</h1>
       <div className="flex flex-col gap-8 lg:flex-row">
-        <nav data-tour="settings-menu" aria-label={it.settings.title} className="flex shrink-0 flex-col gap-2 lg:w-72">
+        <nav data-tour="settings-menu" aria-label={it.settings.title} className="flex shrink-0 flex-col gap-2 lg:w-64">
           {MENU.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}

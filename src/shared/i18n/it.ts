@@ -112,7 +112,7 @@ export const it = {
     goSettings: 'Vai alle Impostazioni',
     openError: 'Non sono riuscito ad avviare il video. Prova un’altra fonte.',
     errorTitle: 'Ricerca non riuscita',
-    playFrom: 'Usa questa fonte',
+    recommended: 'Consigliata',
     unknownName: 'Fonte senza nome'
   },
   library: {

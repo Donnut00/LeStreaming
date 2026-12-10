@@ -147,9 +147,10 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
                 <button
                   type="button"
                   onClick={() => void open(s)}
-                  className="flex w-full flex-col gap-2 rounded-2xl bg-surface-2 p-4 text-left transition hover:bg-white/15"
+                  className={`flex w-full flex-col gap-2 rounded-2xl p-4 text-left transition hover:bg-white/15 ${i === 0 ? 'bg-surface-2 ring-2 ring-good/60' : 'bg-surface-2'}`}
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {i === 0 && <Badge label={it.play.recommended} tone="ready" />}
                     {streamBadges(s).map((b) => <Badge key={b.key} label={b.label} tone={b.tone} />)}
                   </div>
                   <div className="flex items-center justify-between gap-3 text-base text-text-muted">

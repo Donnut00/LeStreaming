@@ -190,9 +190,9 @@ export function DetailPage(): JSX.Element {
 
       <div className="relative isolate mb-10 overflow-hidden rounded-3xl bg-surface-2 shadow-2xl ring-1 ring-white/10">
         {bg && <img src={bg} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover object-top" />}
-        <div className="absolute inset-0 -z-10 bg-gradient-to-r from-bg via-bg/80 to-bg/10" />
+        <div className="absolute inset-0 -z-10 bg-gradient-to-r from-bg via-bg/90 to-bg/20" />
         <div className="absolute inset-0 -z-10 bg-gradient-to-t from-bg via-transparent to-transparent" />
-        <div className="flex min-h-[30rem] max-w-4xl flex-col justify-end gap-5 p-10">
+        <div className="flex min-h-[30rem] max-w-3xl flex-col justify-end gap-5 p-10">
           {meta.logo ? (
             <img src={meta.logo} alt={meta.name} className="max-h-28 max-w-md self-start object-contain object-left drop-shadow-xl" />
           ) : (
@@ -210,7 +210,7 @@ export function DetailPage(): JSX.Element {
               <span key={g} className="rounded-full bg-white/10 px-3 py-0.5 text-base">{g}</span>
             ))}
           </div>
-          {meta.description && <p className="max-w-3xl text-lg leading-relaxed text-text-primary/90">{meta.description}</p>}
+          {meta.description && <p className="max-w-2xl text-lg leading-relaxed text-text-primary/90">{meta.description}</p>}
           {meta.cast && meta.cast.length > 0 && (
             <p className="max-w-3xl text-base text-text-muted">
               <span className="font-semibold text-text-primary">{it.detail.cast}:</span> {meta.cast.slice(0, 8).join(', ')}

@@ -87,6 +87,7 @@ export function installMockApi(): void {
   let settings: Settings = structuredClone(DEFAULT_SETTINGS)
   // Start inside the app so screenshots show the real pages; use ?onboarding in the URL to see it.
   settings.onboardingCompleted = !location.search.includes('onboarding') && !location.hash.includes('onboarding')
+  settings.tutorials.enabled = location.search.includes('tours')
   const secrets = new Set<string>()
   const watched: Watched[] = [
     { videoId: 'tt0903747:1:1', metaId: 'tt0903747', watchedAt: Date.now() - 86400000 * 3 },

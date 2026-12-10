@@ -27,7 +27,7 @@ export function StatsTab(): JSX.Element {
   const top = [...s.perSeries].sort((a, b) => b.watchSec - a.watchSec).slice(0, 5)
   return (
     <div className="flex flex-col gap-10">
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] gap-5">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-5">
         <StatCard icon={<Clock className="h-6 w-6" />} label={it.library.statTotal} value={formatHoursMinutes(s.totalWatchSec)} />
         <StatCard icon={<CalendarDays className="h-6 w-6" />} label={it.library.stat30} value={formatHoursMinutes(s.last30DaysSec)} />
         <StatCard icon={<Clapperboard className="h-6 w-6" />} label={it.library.statMovies} value={String(s.moviesCount)} />

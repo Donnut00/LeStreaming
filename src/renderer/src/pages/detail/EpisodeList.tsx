@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Check, Image as ImageIcon, Play } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { Episode, Progress } from '@shared/types'
@@ -12,6 +12,18 @@ interface Props {
   progress: Progress[]
   onPlay: (ep: Episode) => void
   onToggleWatched: (ep: Episode, watched: boolean) => void
+}
+
+function Still({ src }: { src?: string }): JSX.Element {
+  const [broken, setBroken] = useState(false)
+  if (!src || broken) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-surface-2 to-surface text-text-muted">
+        <ImageIcon className="h-10 w-10" />
+      </div>
+    )
+  }
+  return <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} className="h-full w-full object-cover" />
 }
 
 export function EpisodeList({ episodes, watchedIds, progress, onPlay, onToggleWatched }: Props): JSX.Element {
@@ -36,11 +48,7 @@ export function EpisodeList({ episodes, watchedIds, progress, onPlay, onToggleWa
               aria-label={`${it.common.play} ${it.detail.episode(ep.episode)}`}
               className="group relative aspect-video w-60 shrink-0 overflow-hidden rounded-xl bg-surface-2 disabled:cursor-not-allowed"
             >
-              {ep.thumbnail ? (
-                <img src={ep.thumbnail} alt="" loading="lazy" className="h-full w-full object-cover" />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center text-text-muted"><ImageIcon className="h-10 w-10" /></div>
-              )}
+              <Still src={ep.thumbnail} />
               {released && (
                 <span className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition group-hover:bg-black/50 group-hover:opacity-100 group-focus-visible:bg-black/50 group-focus-visible:opacity-100">
                   <Play className="h-14 w-14 fill-white text-white" />

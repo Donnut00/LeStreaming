@@ -35,7 +35,7 @@ export function TextInput(
   return (
     <input
       {...rest}
-      className={`min-h-[52px] w-full rounded-xl border border-white/15 bg-bg px-4 text-lg placeholder:text-text-muted/60 focus:border-white/60 ${className}`}
+      className={`min-h-[56px] w-full rounded-xl border border-white/15 bg-bg px-4 text-lg placeholder:text-text-muted/60 focus:border-white/60 ${className}`}
     />
   )
 }

@@ -36,7 +36,7 @@ export function OnboardingPage(): JSX.Element {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-gradient-to-b from-surface via-bg to-bg px-8 py-10">
+    <div className="flex h-screen flex-col overflow-y-auto bg-gradient-to-b from-surface via-bg to-bg px-8 pt-10">
       <div className="mx-auto mb-8 flex w-full max-w-3xl items-center justify-between">
         <div className="flex items-center gap-3 text-2xl font-bold text-accent">
           <Clapperboard className="h-8 w-8" /> {it.appName}
@@ -49,7 +49,7 @@ export function OnboardingPage(): JSX.Element {
         ))}
       </div>
 
-      <div className="flex-1">
+      <div className="flex-1 pb-6">
         {step === 'welcome' && (
           <Frame title={it.onboarding.welcomeTitle} body={it.onboarding.welcomeBody}>
             <Button size="lg" variant="primary" className="self-start" icon={<ArrowRight className="h-6 w-6" />} onClick={go}>
@@ -92,9 +92,11 @@ export function OnboardingPage(): JSX.Element {
       </div>
 
       {optional && (
-        <div className="mx-auto mt-10 flex w-full max-w-3xl justify-between">
+        <div className="sticky bottom-0 -mx-8 mt-10 border-t border-white/10 bg-bg/95 px-8 py-4 backdrop-blur">
+          <div className="mx-auto flex w-full max-w-3xl justify-between">
           <Button variant="ghost" onClick={() => setIndex((i) => Math.max(0, i - 1))}>{it.common.back}</Button>
           <Button size="lg" onClick={go}>{it.onboarding.skipStep}</Button>
+          </div>
         </div>
       )}
     </div>

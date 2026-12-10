@@ -145,26 +145,29 @@ export function CatalogRowView({ row }: { row: CatalogRow }): JSX.Element | null
   const [state, dispatch] = useReducer(rowReducer, initialRowState)
   const stateRef = useRef(state)
   stateRef.current = state
-  const alive = useRef(true)
+  // Bumped on every (re)mount / row change so late responses of a previous run are ignored.
+  const generation = useRef(0)
 
   const loadMore = useCallback(() => {
     const s = stateRef.current
     if (s.status === 'loading' || !s.hasMore) return
+    const gen = generation.current
     dispatch({ type: 'loadStart' })
     stateRef.current = { ...s, status: 'loading' }
     api()
       .catalogsLoadPage(row.key, s.skip)
-      .then((page) => alive.current && dispatch({ type: 'loadOk', page }))
-      .catch(() => alive.current && dispatch({ type: 'loadFail' }))
+      .then((page) => gen === generation.current && dispatch({ type: 'loadOk', page }))
+      .catch(() => gen === generation.current && dispatch({ type: 'loadFail' }))
   }, [row.key])
 
   useEffect(() => {
-    alive.current = true
+    const counter = generation
+    counter.current++
     dispatch({ type: 'reset' })
     stateRef.current = initialRowState
     loadMore()
     return () => {
-      alive.current = false
+      counter.current++
     }
   }, [loadMore])
 

@@ -79,7 +79,7 @@ export function TorrentioPage(): JSX.Element {
       <SectionTitle back title={it.torrentio.title} intro={it.torrentio.intro} />
 
       <Field label={it.torrentio.providers} help={it.torrentio.providersHelp}>
-        <CheckGroup options={TORRENTIO_PROVIDERS} value={cfg.providers} onChange={(v) => set({ providers: v })} cols="md:grid-cols-2 xl:grid-cols-3" />
+        <CheckGroup options={TORRENTIO_PROVIDERS} value={cfg.providers} onChange={(v) => set({ providers: v })} cols="md:grid-cols-2" />
       </Field>
 
       <Field label={it.torrentio.sort} help={it.torrentio.sortHelp}>
@@ -97,7 +97,7 @@ export function TorrentioPage(): JSX.Element {
       </Field>
 
       <Field label={it.torrentio.languages} help={it.torrentio.languagesHelp} description={it.torrentio.languagesHelp}>
-        <CheckGroup options={TORRENTIO_LANGUAGES} value={cfg.languages} onChange={(v) => set({ languages: v })} cols="md:grid-cols-3 xl:grid-cols-4" />
+        <CheckGroup options={TORRENTIO_LANGUAGES} value={cfg.languages} onChange={(v) => set({ languages: v })} cols="md:grid-cols-2 xl:grid-cols-3" />
       </Field>
 
       <Field label={it.torrentio.exclude} help={it.torrentio.excludeHelp} description={it.torrentio.excludeHelp}>
@@ -134,7 +134,7 @@ export function TorrentioPage(): JSX.Element {
         <CheckGroup options={TORRENTIO_DEBRID_OPTIONS} value={cfg.debridoptions} onChange={(v) => set({ debridoptions: v })} cols="" />
       </Field>
 
-      <div className="sticky bottom-0 -mx-2 flex flex-wrap items-center gap-4 rounded-2xl bg-bg/90 p-4 backdrop-blur">
+      <div className="sticky bottom-0 -mx-2 flex flex-wrap items-center gap-4 rounded-2xl border border-white/10 bg-surface-2 p-4 shadow-2xl">
         <Button size="lg" variant="primary" loading={busy} onClick={() => void save()}>{it.torrentio.save}</Button>
         <Button size="lg" icon={<ExternalLink className="h-5 w-5" />} onClick={() => void openOfficial()}>{it.torrentio.official}</Button>
         <span className="text-base text-text-muted">{it.torrentio.officialHelp}</span>
