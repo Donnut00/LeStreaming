@@ -1,7 +1,7 @@
 {
   "name": "lestreaming",
   "version": "0.1.0",
-  "description": "LeStreaming \u2014 Desktop media streaming app",
+  "description": "LeStreaming — Desktop media streaming app",
   "private": true,
   "main": "./out/main/index.js",
   "scripts": {
@@ -20,6 +20,9 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

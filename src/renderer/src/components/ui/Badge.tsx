@@ -1,17 +1,27 @@
 import type { BadgeTone } from '../../lib/streamBadges'
 
 const TONES: Record<BadgeTone, string> = {
-  quality: 'bg-white/15 text-white',
-  hdr: 'bg-amber-500/20 text-amber-200',
-  remux: 'bg-purple-500/20 text-purple-200',
-  info: 'bg-white/10 text-text-muted',
-  ready: 'bg-good/20 text-good',
-  lang: 'bg-sky-500/15 text-sky-200'
+  quality: 'border-white/[0.14] bg-white/[0.10] text-ink-primary font-semibold',
+  hdr: 'border-white/[0.12] bg-white/[0.07] text-ink-primary font-medium',
+  remux: 'border-white/[0.10] bg-white/[0.05] text-ink-muted font-medium',
+  info: 'border-white/[0.08] bg-white/[0.04] text-ink-muted font-mono tabular-nums',
+  ready: 'border-brand/35 bg-brand/15 text-semantic-good font-semibold',
+  lang: 'border-white/[0.08] bg-white/[0.04] text-ink-muted'
 }
 
-export function Badge({ label, tone = 'info' }: { label: string; tone?: BadgeTone }): JSX.Element {
+export function Badge({
+  label,
+  tone = 'info',
+  className = ''
+}: {
+  label: string
+  tone?: BadgeTone
+  className?: string
+}): JSX.Element {
   return (
-    <span className={`inline-flex items-center rounded-lg px-2.5 py-1 text-[0.9rem] font-semibold ${TONES[tone]}`}>
+    <span
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[0.8125rem] leading-snug ${TONES[tone]} ${className}`}
+    >
       {label}
     </span>
   )

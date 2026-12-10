@@ -5,15 +5,22 @@ interface Props {
   title: string
   body?: string
   action?: ReactNode
+  className?: string
 }
 
-export function EmptyState({ icon, title, body, action }: Props): JSX.Element {
+export function EmptyState({ icon, title, body, action, className = '' }: Props): JSX.Element {
   return (
-    <div className="mx-auto flex max-w-xl flex-col items-center gap-4 rounded-3xl border border-dashed border-white/15 bg-white/[0.02] px-8 py-14 text-center">
-      {icon && <div className="text-text-muted">{icon}</div>}
-      <h3 className="text-2xl font-bold">{title}</h3>
-      {body && <p className="text-lg leading-relaxed text-text-muted">{body}</p>}
-      {action}
+    <div
+      className={`mx-auto flex max-w-lg flex-col items-center gap-4 rounded-xl border border-line bg-panel px-8 py-12 text-center ${className}`}
+    >
+      {icon && (
+        <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-line bg-elevated text-ink-muted">
+          {icon}
+        </div>
+      )}
+      <h3 className="font-display text-xl font-semibold text-ink-primary">{title}</h3>
+      {body && <p className="max-w-[52ch] text-base leading-relaxed text-ink-muted">{body}</p>}
+      {action && <div className="mt-1">{action}</div>}
     </div>
   )
 }

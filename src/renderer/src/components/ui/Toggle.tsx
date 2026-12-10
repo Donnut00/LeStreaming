@@ -5,7 +5,7 @@ interface Props {
   disabled?: boolean
 }
 
-/** Big on/off switch with visible state text. */
+/** Accessible on/off switch with visible state text. */
 export function Toggle({ checked, onChange, label, disabled }: Props): JSX.Element {
   return (
     <button
@@ -15,17 +15,25 @@ export function Toggle({ checked, onChange, label, disabled }: Props): JSX.Eleme
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="flex shrink-0 items-center gap-3 rounded-full disabled:opacity-50"
+      className="inline-flex min-h-[44px] shrink-0 items-center gap-3 rounded-lg disabled:cursor-not-allowed disabled:opacity-45"
     >
       <span
-        className={`relative h-9 w-16 rounded-full transition-colors ${checked ? 'bg-good' : 'bg-white/20'}`}
+        className={`text-sm font-semibold ${
+          checked ? 'text-semantic-good' : 'text-ink-muted'
+        }`}
+      >
+        {checked ? 'Sì' : 'No'}
+      </span>
+      <span
+        className={`relative h-7 w-12 rounded-full border transition-colors duration-150 ease-out ${
+          checked ? 'border-brand bg-brand' : 'border-line-strong bg-elevated'
+        }`}
       >
         <span
-          className={`absolute top-1 h-7 w-7 rounded-full bg-white shadow transition-all ${checked ? 'left-8' : 'left-1'}`}
+          className={`absolute top-0.5 h-5 w-5 rounded-full shadow-sm transition-all duration-150 ease-out ${
+            checked ? 'left-6 bg-[#09090B]' : 'left-0.5 bg-ink-muted'
+          }`}
         />
-      </span>
-      <span className={`w-14 text-left text-base font-semibold ${checked ? 'text-good' : 'text-text-muted'}`}>
-        {checked ? 'Sì' : 'No'}
       </span>
     </button>
   )

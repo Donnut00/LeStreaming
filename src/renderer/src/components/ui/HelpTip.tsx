@@ -35,14 +35,14 @@ export function HelpTip({ text }: { text: string }): JSX.Element {
         aria-label={it.help.label}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="rounded-full p-1 text-text-muted hover:text-white"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted transition duration-150 ease-out hover:bg-white/[0.08] hover:text-ink-primary"
       >
-        <HelpCircle className="h-6 w-6" />
+        <HelpCircle className="h-5 w-5" />
       </button>
       {open && (
         <span
           role="tooltip"
-          className="absolute left-1/2 top-full z-40 mt-2 w-80 -translate-x-1/2 animate-fade-in rounded-2xl border border-white/15 bg-surface-2 p-4 text-base font-normal leading-relaxed text-text-primary shadow-2xl"
+          className="absolute left-1/2 top-full z-40 mt-2 w-80 -translate-x-1/2 animate-fade-in rounded-xl border border-line-strong bg-elevated p-3.5 text-sm font-normal leading-relaxed text-ink-primary shadow-[0_16px_40px_rgba(0,0,0,0.6)]"
         >
           {text}
         </span>

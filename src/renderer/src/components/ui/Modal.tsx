@@ -22,7 +22,7 @@ export function Modal({ open, title, onClose, children, footer, wide, locked }: 
   if (!open) return null
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !locked) onClose()
       }}
@@ -33,23 +33,25 @@ export function Modal({ open, title, onClose, children, footer, wide, locked }: 
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className={`max-h-[90vh] w-full animate-fade-in overflow-y-auto rounded-3xl border border-white/10 bg-surface p-8 shadow-2xl outline-none ${wide ? 'max-w-4xl' : 'max-w-xl'}`}
+        className={`max-h-[90vh] w-full animate-fade-in overflow-y-auto rounded-xl border border-line-strong bg-panel p-6 shadow-[0_24px_64px_rgba(0,0,0,0.75)] outline-none md:p-7 ${
+          wide ? 'max-w-4xl' : 'max-w-xl'
+        }`}
       >
-        <div className="mb-5 flex items-start justify-between gap-4">
-          <h2 className="text-2xl font-bold">{title}</h2>
+        <div className="mb-5 flex items-center justify-between gap-4">
+          <h2 className="font-display text-2xl font-bold text-ink-primary">{title}</h2>
           {!locked && (
             <button
               type="button"
               onClick={onClose}
               aria-label={it.common.close}
-              className="rounded-full p-2 text-text-muted hover:bg-white/10 hover:text-white"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted transition duration-150 ease-out hover:bg-white/[0.08] hover:text-ink-primary"
             >
-              <X className="h-7 w-7" />
+              <X className="h-5 w-5" />
             </button>
           )}
         </div>
-        <div className="text-lg">{children}</div>
-        {footer && <div className="mt-7 flex flex-wrap justify-end gap-3">{footer}</div>}
+        <div className="text-base text-ink-primary">{children}</div>
+        {footer && <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-line pt-5">{footer}</div>}
       </div>
     </div>
   )

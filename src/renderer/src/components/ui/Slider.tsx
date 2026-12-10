@@ -19,9 +19,11 @@ export function Slider({ value, min, max, step = 1, onChange, label, format }: P
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="h-3 w-64 cursor-pointer"
+        className="h-2 w-60 cursor-pointer accent-brand"
       />
-      <span className="min-w-[4.5rem] text-lg font-semibold tabular-nums">{format ? format(value) : value}</span>
+      <span className="min-w-[4.5rem] font-mono text-base font-semibold tabular-nums text-ink-primary">
+        {format ? format(value) : value}
+      </span>
     </div>
   )
 }

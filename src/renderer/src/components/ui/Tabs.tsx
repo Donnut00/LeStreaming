@@ -3,6 +3,7 @@ import { useRef } from 'react'
 interface Tab<T extends string> {
   id: T
   label: string
+  count?: number
 }
 
 interface Props<T extends string> {
@@ -12,6 +13,7 @@ interface Props<T extends string> {
   tourId?: string
   idPrefix?: string
   label?: string
+  variant?: 'underline' | 'segmented'
 }
 
 export function Tabs<T extends string>({
@@ -20,7 +22,8 @@ export function Tabs<T extends string>({
   onChange,
   tourId,
   idPrefix = 'tabs',
-  label
+  label,
+  variant = 'underline'
 }: Props<T>): JSX.Element {
   const btnRefs = useRef<Array<HTMLButtonElement | null>>([])
 
@@ -37,8 +40,19 @@ export function Tabs<T extends string>({
     btnRefs.current[nextIdx]?.focus()
   }
 
+  const isSegmented = variant === 'segmented'
+
   return (
-    <div role="tablist" aria-label={label} data-tour={tourId} className="flex flex-wrap gap-2">
+    <div
+      role="tablist"
+      aria-label={label}
+      data-tour={tourId}
+      className={
+        isSegmented
+          ? 'inline-flex flex-wrap gap-1 rounded-lg border border-line bg-panel p-1'
+          : 'flex flex-wrap gap-6 border-b border-line'
+      }
+    >
       {tabs.map((t, i) => {
         const active = value === t.id
         return (
@@ -55,11 +69,24 @@ export function Tabs<T extends string>({
             aria-controls={`${idPrefix}-panel-${t.id}`}
             onClick={() => onChange(t.id)}
             onKeyDown={(e) => onKeyDown(e, i)}
-            className={`min-h-[48px] rounded-full px-6 py-2 text-lg font-semibold transition ${
-              active ? 'bg-white text-black' : 'bg-white/10 text-text-primary hover:bg-white/20'
-            }`}
+            className={
+              isSegmented
+                ? `inline-flex min-h-[40px] items-center gap-2 rounded-md px-3.5 py-1.5 text-base font-medium transition duration-150 ease-out ${
+                    active
+                      ? 'bg-elevated text-ink-primary shadow-sm'
+                      : 'text-ink-muted hover:text-ink-primary'
+                  }`
+                : `-mb-px inline-flex min-h-[44px] items-center gap-2 border-b-2 px-1 py-2.5 text-base font-medium transition duration-150 ease-out ${
+                    active
+                      ? 'border-brand font-semibold text-ink-primary'
+                      : 'border-transparent text-ink-muted hover:border-line-strong hover:text-ink-primary'
+                  }`
+            }
           >
-            {t.label}
+            <span>{t.label}</span>
+            {typeof t.count === 'number' && (
+              <span className="font-mono text-xs tabular-nums text-ink-subtle">{t.count}</span>
+            )}
           </button>
         )
       })}

@@ -2,46 +2,106 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --bg-canvas: #0d0d0e;
+  --bg-surface: #141416;
+  --bg-surface-2: #1c1c1f;
+  --bg-surface-hover: #242428;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #f5f5f4;
+  --text-muted: #a6a6ab;
+  --text-subtle: #848489;
+  --accent: #10b981;
+  --accent-hover: #34d399;
+  --accent-ink: #09090b;
+  --hero-cta: #f5f5f4;
+  --hero-cta-ink: #0d0d0e;
+  --state-good: #34d399;
+  --state-warn: #fbbf24;
+  --state-danger: #f87171;
+  --state-info: #93c5fd;
+}
+
 @layer base {
   html {
     font-size: 18px;
-    background-color: #0b0b0f;
-    color: #f4f4f6;
-    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: 'DM Sans Variable', system-ui, -apple-system, sans-serif;
+    color-scheme: dark;
   }
 
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: #0b0b0f;
-    color: #f4f4f6;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    line-height: 1.5;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: 'Plus Jakarta Sans Variable', system-ui, -apple-system, sans-serif;
+    letter-spacing: -0.015em;
+  }
+
+  ::selection {
+    background-color: rgba(16, 185, 129, 0.28);
+    color: #f5f5f4;
   }
 
   :focus-visible {
-    outline: 3px solid #ffffff;
-    outline-offset: 3px;
+    outline: 2px solid #f5f5f4;
+    outline-offset: 2px;
     border-radius: 8px;
   }
 
   ::-webkit-scrollbar {
-    width: 12px;
-    height: 12px;
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #2c2c3a;
-    border-radius: 8px;
-    border: 3px solid #0b0b0f;
+    background: #27272a;
+    border-radius: 9999px;
+    border: 2px solid var(--bg-canvas);
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #3b3b4d;
+    background: #3f3f46;
   }
 
-  input[type='range'] {
-    accent-color: #e50914;
-  }
+  input[type='range'],
   input[type='checkbox'],
   input[type='radio'] {
-    accent-color: #e50914;
+    accent-color: var(--accent);
+  }
+}
+
+@layer components {
+  .app-container {
+    margin-left: auto;
+    margin-right: auto;
+    width: 100%;
+    max-width: 1440px;
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+  }
+  @media (min-width: 768px) {
+    .app-container {
+      padding-left: 2.5rem;
+      padding-right: 2.5rem;
+    }
+  }
+  @media (min-width: 1024px) {
+    .app-container {
+      padding-left: 3rem;
+      padding-right: 3rem;
+    }
   }
 }
 
@@ -51,5 +111,16 @@
   }
   .no-scrollbar::-webkit-scrollbar {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
