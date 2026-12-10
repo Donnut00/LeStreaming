@@ -1,9 +1,12 @@
-import type { Episode, MediaType, MetaDetail, MetaPreview, Progress, WatchLaterItem } from '@shared/types'
+import type { Episode, MediaType, MetaDetail, MetaPreview, Progress, Rating, SetRatingInput, WatchLaterItem } from '@shared/types'
 import type { LibraryService, MetaService } from '../services'
 import { createJsonStore } from '../store/jsonStore'
 import { orderByIds } from '../addons/order'
 import { mapLimited } from '../meta/async'
-import { blankLibrary, continueWatching, dayMs, isWatched, stats, watchSec, type LibraryData } from './domain'
+import { blankLibrary, continueWatching, dayMs, isWatched, knownRuntimeSec, stats, watchSec, type LibraryData } from './domain'
+
+/** Maximum time (ms) a metadata lookup may block a library IPC reply. */
+export const META_RESOLVE_TIMEOUT_MS = 5_000
 
 interface LibraryDeps {
   filePath: string
@@ -20,13 +23,23 @@ const extractPreview = ({ id, type, name, poster, background, year, rating, genr
 const remember = (data: LibraryData, id: string, item: MetaPreview, videos?: Episode[]): void => {
   const previous = data.meta[id]
   const current = Object.fromEntries(Object.entries(extractPreview(item)).filter(([, value]) => value !== undefined))
-  data.meta[id] = { meta: { ...previous?.meta, ...current, id } as MetaPreview, videos: videos?.length ? videos : previous?.videos }
+  const runtimeMin = (item as Partial<MetaDetail>).runtimeMin ?? previous?.runtimeMin
+  data.meta[id] = {
+    meta: { ...previous?.meta, ...current, id } as MetaPreview,
+    videos: videos?.length ? videos : previous?.videos,
+    ...(runtimeMin !== undefined ? { runtimeMin } : {})
+  }
 }
 
 function recordWatched(data: LibraryData, metaId: string, videoId: string, meta: MetaPreview, at: number, episode?: Episode): void {
-  if (data.watched[videoId]) return
+  const existing = data.watched[videoId]
+  const runtimeSec = knownRuntimeSec(data, metaId, videoId, episode)
+  if (existing) {
+    if (!existing.runtimeSec && runtimeSec) existing.runtimeSec = runtimeSec
+    return
+  }
   const ids = meta.type === 'series' ? videoId.match(/:(\d+):(\d+)$/) : null
-  data.watched[videoId] = { metaId, videoId, watchedAt: at }
+  data.watched[videoId] = { metaId, videoId, watchedAt: at, ...(runtimeSec ? { runtimeSec } : {}) }
   data.history.push({ metaId, videoId, type: meta.type, title: meta.name, poster: meta.poster, watchedAt: at, season: episode?.season ?? (ids ? Number(ids[1]) : undefined), episode: episode?.episode ?? (ids ? Number(ids[2]) : undefined) })
 }
 
@@ -45,15 +58,31 @@ function recordProgress(data: LibraryData, p: Progress, now: number): void {
   }
 }
 
+const withTimeout = <T>(promise: Promise<T>, ms = META_RESOLVE_TIMEOUT_MS): Promise<T | null> => {
+  let timer: NodeJS.Timeout | undefined
+  return Promise.race([
+    promise.catch(() => null),
+    new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ms) })
+  ]).finally(() => { if (timer) clearTimeout(timer) })
+}
+
 export function createLibrary({ filePath, meta, changed, now = Date.now }: LibraryDeps) {
-  const store = createJsonStore({ filePath, schemaVersion: 1, defaults: blankLibrary() })
+  const store = createJsonStore<LibraryData>({
+    filePath,
+    schemaVersion: 1,
+    defaults: blankLibrary(),
+    decode: (raw) => {
+      const obj = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Partial<LibraryData>
+      return { ...blankLibrary(), ...obj, ratings: obj.ratings ?? {} }
+    }
+  })
   const commit = async (update: (data: LibraryData) => void, id?: string): Promise<LibraryData> => {
     const next = store.update((data) => { update(data); return data })
     await store.flush()
     changed(id)
     return next
   }
-  const loadDetail = (type: MediaType, id: string): Promise<MetaDetail | null> => meta.get(type, id).catch(() => null)
+  const loadDetail = (type: MediaType, id: string): Promise<MetaDetail | null> => withTimeout(meta.get(type, id), META_RESOLVE_TIMEOUT_MS)
   const lookupIds = async (id: string): Promise<Set<string>> => {
     checkId(id)
     const type = id.startsWith('tmdb:series:') ? 'series' : id.startsWith('tmdb:movie:') ? 'movie' : null
@@ -166,6 +195,93 @@ export function createLibrary({ filePath, meta, changed, now = Date.now }: Libra
     },
     flush: () => store.flush(),
     async getHistory() { return store.get().history.sort((a, b) => b.watchedAt - a.watchedAt) },
-    async getStats() { return stats(store.get(), now()) }
+    async getStats() {
+      const initial = store.get()
+      const missingMetaIds = new Set<string>()
+      for (const w of Object.values(initial.watched)) {
+        if (w.runtimeSec && w.runtimeSec > 0) continue
+        if (knownRuntimeSec(initial, w.metaId, w.videoId)) continue
+        missingMetaIds.add(w.metaId)
+      }
+      if (missingMetaIds.size) {
+        const resolved = await mapLimited([...missingMetaIds], async (id) => {
+          const type = initial.meta[id]?.meta.type ?? mediaType(id, Object.values(initial.watched).find((w) => w.metaId === id)?.videoId ?? id)
+          return { id, detail: await loadDetail(type, id) }
+        })
+        if (resolved.some(({ detail }) => detail)) {
+          store.update((data) => {
+            for (const { id, detail } of resolved) {
+              if (!detail) continue
+              remember(data, id, detail, detail.videos)
+            }
+            for (const w of Object.values(data.watched)) {
+              if (w.runtimeSec && w.runtimeSec > 0) continue
+              const sec = knownRuntimeSec(data, w.metaId, w.videoId)
+              if (sec) w.runtimeSec = sec
+            }
+            return data
+          })
+          await store.flush()
+        }
+      }
+      return stats(store.get(), now())
+    },
+    async getRatings(metaId: string): Promise<Rating[]> {
+      const ids = await lookupIds(metaId)
+      return Object.values(store.get().ratings)
+        .filter((r) => ids.has(r.metaId))
+        .sort((a, b) => b.ratedAt - a.ratedAt)
+    },
+    async getTitleRatings(): Promise<Rating[]> {
+      return Object.values(store.get().ratings)
+        .filter((r) => r.kind === 'title')
+        .sort((a, b) => b.ratedAt - a.ratedAt)
+    },
+    async setRating(input: SetRatingInput): Promise<Rating | null> {
+      checkId(input.metaId)
+      if (input.videoId !== undefined) checkId(input.videoId)
+      if (input.stars !== null && (!Number.isInteger(input.stars) || input.stars < 1 || input.stars > 5)) {
+        throw new Error('Valutazione non valida: deve essere un intero tra 1 e 5 o null')
+      }
+      const aliases = await lookupIds(input.metaId)
+      const canonicalMetaId = [...aliases].find((id) => /^tt\d+$/.test(id)) ?? input.metaId
+      const kind: Rating['kind'] = input.videoId ? 'episode' : 'title'
+      const id = input.videoId ?? canonicalMetaId
+      let saved: Rating | null = null
+      await commit((data) => {
+        if (input.stars === null) {
+          delete data.ratings[id]
+          if (kind === 'title') {
+            for (const [k, r] of Object.entries(data.ratings)) {
+              if (r.kind === 'title' && aliases.has(r.metaId)) delete data.ratings[k]
+            }
+          }
+          return
+        }
+        let metaPreview: MetaPreview | undefined
+        if (kind === 'title') {
+          if (input.meta) remember(data, canonicalMetaId, { ...input.meta, id: canonicalMetaId })
+          const cached = data.meta[canonicalMetaId]?.meta ?? [...aliases].map((a) => data.meta[a]?.meta).find(Boolean)
+          metaPreview = input.meta
+            ? extractPreview({ ...input.meta, id: canonicalMetaId })
+            : cached ? extractPreview({ ...cached, id: canonicalMetaId }) : undefined
+          for (const [k, r] of Object.entries(data.ratings)) {
+            if (k !== id && r.kind === 'title' && aliases.has(r.metaId)) delete data.ratings[k]
+          }
+        }
+        saved = {
+          id,
+          metaId: canonicalMetaId,
+          kind,
+          stars: input.stars,
+          ratedAt: now(),
+          ...(input.season !== undefined ? { season: input.season } : {}),
+          ...(input.episode !== undefined ? { episode: input.episode } : {}),
+          ...(kind === 'title' && metaPreview ? { meta: metaPreview } : {})
+        }
+        data.ratings[id] = saved
+      }, canonicalMetaId)
+      return saved
+    }
   }
 }

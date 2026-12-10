@@ -1,18 +1,27 @@
-import type { ContinueWatchingItem, Episode, HistoryItem, MetaPreview, Progress, SeriesWatchStat, Stats, Watched, WatchLaterItem } from '@shared/types'
+import type { ContinueWatchingItem, Episode, HistoryItem, MediaType, MetaPreview, Progress, Rating, SeriesWatchStat, Stats, Watched, WatchLaterItem } from '@shared/types'
 import { episodeOrder } from '../meta/domain'
 
 export const dayMs = 86_400_000
-export interface Snapshot { meta: MetaPreview; videos?: Episode[] }
+/** Fallback runtime in seconds for watched episodes whose duration is unknown (45 minutes). */
+export const DEFAULT_EPISODE_RUNTIME_SEC = 45 * 60
+/** Fallback runtime in seconds for watched movies whose duration is unknown (110 minutes). */
+export const DEFAULT_MOVIE_RUNTIME_SEC = 110 * 60
+
+export interface StoredWatched extends Watched {
+  runtimeSec?: number
+}
+export interface Snapshot { meta: MetaPreview; videos?: Episode[]; runtimeMin?: number }
 export interface LibraryData {
   progress: Record<string, Progress>
   peaks: Record<string, Progress>
   recent: Record<string, Record<string, Progress>>
-  watched: Record<string, Watched>
+  watched: Record<string, StoredWatched>
   watchLater: WatchLaterItem[]
   history: HistoryItem[]
   meta: Record<string, Snapshot>
+  ratings: Record<string, Rating>
 }
-export const blankLibrary = (): LibraryData => ({ progress: {}, peaks: {}, recent: {}, watched: {}, watchLater: [], history: [], meta: {} })
+export const blankLibrary = (): LibraryData => ({ progress: {}, peaks: {}, recent: {}, watched: {}, watchLater: [], history: [], meta: {}, ratings: {} })
 const pct = ({ positionSec, durationSec }: Progress): number => durationSec > 0 ? positionSec / durationSec : 0
 export const isWatched = (p: Progress): boolean => pct(p) >= 0.9
 export const watchSec = (p: Progress): number => Math.max(0, Math.min(p.positionSec, p.durationSec))
@@ -62,6 +71,25 @@ export function continueWatching(data: LibraryData, now: number): ContinueWatchi
   return [...ongoing.sort(newest), ...next.sort(newest)]
 }
 
+const positiveSec = (sec: number | undefined): number | undefined =>
+  typeof sec === 'number' && Number.isFinite(sec) && sec > 0 ? sec : undefined
+
+export function knownRuntimeSec(data: LibraryData, metaId: string, videoId: string, episode?: Episode): number | undefined {
+  const epMin = episode?.runtimeMin ?? data.meta[metaId]?.videos?.find((v) => v.id === videoId)?.runtimeMin
+  if (epMin && Number.isFinite(epMin) && epMin > 0) return epMin * 60
+  const progressDur = positiveSec(data.progress[videoId]?.durationSec) ?? positiveSec(data.peaks[videoId]?.durationSec)
+  if (progressDur) return progressDur
+  const metaMin = data.meta[metaId]?.runtimeMin
+  if (metaMin && Number.isFinite(metaMin) && metaMin > 0) return metaMin * 60
+  return undefined
+}
+
+export function watchedRuntimeSec(data: LibraryData, w: StoredWatched, type: MediaType): number {
+  return positiveSec(w.runtimeSec)
+    ?? knownRuntimeSec(data, w.metaId, w.videoId)
+    ?? (type === 'movie' ? DEFAULT_MOVIE_RUNTIME_SEC : DEFAULT_EPISODE_RUNTIME_SEC)
+}
+
 export function stats(data: LibraryData, now: number): Stats {
   let moviesCount = 0, episodesCount = 0, totalWatchSec = 0, last30DaysSec = 0
   const series = new Map<string, SeriesWatchStat>()
@@ -74,17 +102,20 @@ export function stats(data: LibraryData, now: number): Stats {
     return entry
   }
   for (const watched of Object.values(data.watched)) {
-    const type = data.meta[watched.metaId]?.meta.type ?? data.progress[watched.videoId]?.type
+    const type: MediaType = data.meta[watched.metaId]?.meta.type
+      ?? data.progress[watched.videoId]?.type
+      ?? data.peaks[watched.videoId]?.type
+      ?? (watched.metaId.startsWith('tmdb:series:') || watched.videoId !== watched.metaId ? 'series' : 'movie')
+    const sec = watchedRuntimeSec(data, watched, type)
+    totalWatchSec += sec
+    if (watched.watchedAt >= now - 30 * dayMs && watched.watchedAt <= now) last30DaysSec += sec
     if (type === 'movie') moviesCount++
-    if (type === 'series') { episodesCount++; getSeries(watched.metaId).episodesWatched++ }
-  }
-  for (const p of Object.values(data.peaks)) {
-    const seconds = watchSec(p)
-    totalWatchSec += seconds
-    if (p.type === 'series') getSeries(p.metaId).watchSec += seconds
-  }
-  for (const bucket of Object.values(data.recent)) {
-    last30DaysSec += Math.max(0, ...Object.values(bucket).filter((p) => p.updatedAt >= now - 30 * dayMs && p.updatedAt <= now).map(watchSec))
+    if (type === 'series') {
+      episodesCount++
+      const entry = getSeries(watched.metaId)
+      entry.episodesWatched++
+      entry.watchSec += sec
+    }
   }
   return { totalWatchSec, moviesCount, episodesCount, perSeries: [...series.values()].sort((a, b) => b.watchSec - a.watchSec || b.episodesWatched - a.episodesWatched), last30DaysSec }
 }

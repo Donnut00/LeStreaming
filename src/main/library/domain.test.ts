@@ -20,16 +20,40 @@ it('prefers partial playback and otherwise queues the next episode', () => {
   expect(d.continueWatching(state, 200)).toMatchObject([{ videoId: 'tt9:1:2', progress: { positionSec: 5 }, updatedAt: 123 }])
 })
 
-it('caps peaks by duration and separates the rolling 30-day window', () => {
-  const state = d?.blankLibrary()
-  expect(state?.history).toEqual([])
-  if (!d || !state) return
+it('computes stats from watched items using runtime hierarchy, 30-day window, and movie vs episode defaults', () => {
+  const state = d.blankLibrary()
   const now = 40 * 86_400_000
-  state.meta.tt9 = { meta }
-  state.watched['tt9:1:1'] = { metaId: 'tt9', videoId: 'tt9:1:1', watchedAt: now }
-  state.peaks['tt9:1:1'] = progress(120)
-  state.recent['tt9:1:1'] = { '0': progress(120), '39': { ...progress(25), updatedAt: now - 86_400_000 } }
-  expect(d.stats(state, now)).toEqual({ totalWatchSec: 100, last30DaysSec: 25, moviesCount: 0, episodesCount: 1, perSeries: [{ metaId: 'tt9', name: 'Serie', poster: undefined, watchSec: 100, episodesWatched: 1 }] })
+  // Series A: ep1 has episode runtimeMin (50m = 3000s), ep2 has progress durationSec (2400s), ep3 uses series runtimeMin (40m = 2400s, watched > 30d ago)
+  state.meta.ttA = {
+    meta: { id: 'ttA', name: 'Serie A', type: 'series', poster: 'pA' },
+    runtimeMin: 40,
+    videos: [{ id: 'ttA:1:1', title: 'E1', season: 1, episode: 1, runtimeMin: 50 }]
+  }
+  state.watched['ttA:1:1'] = { metaId: 'ttA', videoId: 'ttA:1:1', watchedAt: now - 1000 }
+  state.watched['ttA:1:2'] = { metaId: 'ttA', videoId: 'ttA:1:2', watchedAt: now - 5 * 86_400_000 }
+  state.progress['ttA:1:2'] = { type: 'series', metaId: 'ttA', videoId: 'ttA:1:2', positionSec: 2300, durationSec: 2400, updatedAt: now - 5 * 86_400_000 }
+  state.watched['ttA:1:3'] = { metaId: 'ttA', videoId: 'ttA:1:3', watchedAt: now - 35 * 86_400_000 }
+
+  // Series B: ep1 has no runtime anywhere -> falls back to DEFAULT_EPISODE_RUNTIME_SEC (45m = 2700s)
+  state.meta.ttB = { meta: { id: 'ttB', name: 'Serie B', type: 'series' } }
+  state.watched['ttB:1:1'] = { metaId: 'ttB', videoId: 'ttB:1:1', watchedAt: now - 2 * 86_400_000 }
+
+  // Movie M1: has explicit runtimeSec (7200s); Movie M2: unknown runtime -> falls back to DEFAULT_MOVIE_RUNTIME_SEC (110m = 6600s)
+  state.meta.ttM1 = { meta: { id: 'ttM1', name: 'Film 1', type: 'movie' } }
+  state.watched['ttM1'] = { metaId: 'ttM1', videoId: 'ttM1', watchedAt: now - 10 * 86_400_000, runtimeSec: 7200 }
+  state.meta.ttM2 = { meta: { id: 'ttM2', name: 'Film 2', type: 'movie' } }
+  state.watched['ttM2'] = { metaId: 'ttM2', videoId: 'ttM2', watchedAt: now - 31 * 86_400_000 }
+
+  expect(d.stats(state, now)).toEqual({
+    totalWatchSec: 3000 + 2400 + 2400 + 2700 + 7200 + 6600,
+    last30DaysSec: 3000 + 2400 + 2700 + 7200,
+    moviesCount: 2,
+    episodesCount: 4,
+    perSeries: [
+      { metaId: 'ttA', name: 'Serie A', poster: 'pA', watchSec: 3000 + 2400 + 2400, episodesWatched: 3 },
+      { metaId: 'ttB', name: 'Serie B', poster: undefined, watchSec: 2700, episodesWatched: 1 }
+    ]
+  })
 })
 
 it('shows a single card per series, using the most recent in-progress episode (core#9)', () => {
