@@ -1,0 +1,81 @@
+import type { InstalledAddon, StremioManifest } from '@shared/types'
+import type { AddonRegistryService, AddonResource } from '../services'
+import { createJsonStore } from '../store/jsonStore'
+import { manifestUrl } from './client'
+import { seeds } from './manifests'
+import { orderByIds } from './order'
+
+export interface RegistryDeps {
+  filePath: string
+  fetchManifest(url: string, name?: string): Promise<StremioManifest>
+  changed(): void
+}
+
+export function supportsResource(addon: InstalledAddon, resource: AddonResource, type?: string, id?: string): boolean {
+  return addon.manifest.resources.some((entry) => {
+    if (!entry || (typeof entry === 'string' ? entry : entry.name) !== resource) return false
+    const types = typeof entry === 'string' ? addon.manifest.types : entry.types ?? addon.manifest.types
+    const prefixes = typeof entry === 'string' ? addon.manifest.idPrefixes : entry.idPrefixes
+    return (!type || types.includes(type)) && (!id || !prefixes?.length || prefixes.some((prefix) => id.startsWith(prefix)))
+  })
+}
+
+export function createAddonRegistry({ filePath, fetchManifest, changed }: RegistryDeps): AddonRegistryService & {
+  toggle(id: string, enabled: boolean): Promise<InstalledAddon>
+  reorder(ids: string[]): Promise<InstalledAddon[]>
+} {
+  const store = createJsonStore<InstalledAddon[] | null>({ filePath, defaults: null, schemaVersion: 1 })
+  const ready = store.get() !== null ? Promise.resolve() : Promise.all(seeds.map(async ({ url, fallback }, order): Promise<InstalledAddon> => {
+    const manifest = url ? await fetchManifest(url, fallback.name).catch(() => fallback) : fallback
+    return { id: manifest.id, manifestUrl: url, manifest, enabled: true, kind: url ? 'stremio' : 'native', order, configurable: Boolean(manifest.behaviorHints?.configurable) }
+  })).then(async (addons) => {
+    store.set(addons)
+    await store.flush()
+    changed()
+  })
+
+  const commit = async (update: (addons: InstalledAddon[]) => InstalledAddon[]): Promise<InstalledAddon[]> => {
+    await ready
+    const next = store.update((addons) => update(addons ?? []).map((addon, order) => ({ ...addon, order })))!
+    await store.flush()
+    changed()
+    return next
+  }
+  const list = async (): Promise<InstalledAddon[]> => {
+    await ready
+    return (store.get() ?? []).sort((a, b) => a.order - b.order)
+  }
+  return {
+    list,
+    async listFor(resource, type, id) {
+      return (await list()).filter((addon) => addon.enabled && supportsResource(addon, resource, type, id))
+    },
+    async installFromUrl(input, opts) {
+      const url = manifestUrl(input).href
+      const manifest = await fetchManifest(url)
+      if (seeds.some((seed) => !seed.url && seed.fallback.id === manifest.id)) throw new Error('Identificatore riservato')
+      if (manifest.behaviorHints?.configurationRequired) throw new Error(`${manifest.name}: configurazione necessaria`)
+      const next = await commit((addons) => {
+        const existing = addons.find((a) => a.id === opts?.replaceId && a.kind !== 'native') ?? addons.find((a) => a.id === manifest.id)
+        const addon: InstalledAddon = {
+          id: manifest.id, manifestUrl: url, manifest, kind: opts?.kind ?? 'stremio',
+          enabled: existing?.enabled ?? true, order: existing?.order ?? addons.length,
+          configurable: Boolean(manifest.behaviorHints?.configurable)
+        }
+        return existing ? addons.flatMap((a) => a.id === existing.id ? [addon] : a.id === addon.id ? [] : [a]) : [...addons, addon]
+      })
+      return next.find((a) => a.id === manifest.id)!
+    },
+    async remove(id) {
+      await commit((addons) => addons.filter((a) => a.id !== id))
+    },
+    async toggle(id, enabled) {
+      const next = await commit((addons) => {
+        if (!addons.some((a) => a.id === id)) throw new Error('Componente aggiuntivo non trovato')
+        return addons.map((a) => a.id === id ? { ...a, enabled } : a)
+      })
+      return next.find((a) => a.id === id)!
+    },
+    reorder: (ids) => commit((addons) => orderByIds(addons, ids))
+  }
+}

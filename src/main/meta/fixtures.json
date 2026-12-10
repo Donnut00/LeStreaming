@@ -1,0 +1,5 @@
+{
+  "cinemeta": {"id":"tt0903747","type":"series","name":"Breaking Bad","runtime":"49 min","imdbRating":"9.5","releaseInfo":"2008–2013","videos":[{"id":"tt0903747:1:1","season":1,"episode":1,"name":"Pilot","description":"A chemistry teacher.","runtime":"58 min","thumbnail":"https://example.test/pilot.jpg"}]},
+  "tmdb": {"id":1396,"name":"Breaking Bad","overview":"Un insegnante di chimica.","first_air_date":"2008-01-20","poster_path":"/poster.jpg","external_ids":{"imdb_id":"tt0903747"}},
+  "season": {"episodes":[{"season_number":1,"episode_number":1,"name":"Questione di chimica","runtime":58,"air_date":"2008-01-20","still_path":"/pilot.jpg"}]}
+}

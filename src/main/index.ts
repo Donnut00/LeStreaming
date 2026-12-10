@@ -5,12 +5,16 @@ import { registerIpcHandlers, sendIpcEvent } from './ipc/registry'
 import { createElectronSafeStorageCrypto, createSecretStore } from './store/secrets'
 import { createSettingsStore, type SettingsStore } from './store/settings'
 import { createMainWindow } from './windows'
+// --- WP1 wiring ---
+import { net } from 'electron'
+import { createWp1Module } from './ipc/handlers/wp1'
+// --- end WP1 wiring ---
 // --- WP3 wiring ---
 import { execFile } from 'node:child_process'
 import { screen } from 'electron'
 import type { PlayRequest } from '@shared/types'
 import { createWp3Module, type Wp3Module } from './ipc/handlers/wp3'
-import type { LibraryService, TraktScrobbleService } from './services'
+import type { TraktScrobbleService } from './services'
 // --- end WP3 wiring ---
 
 let mainWindow: BrowserWindow | null = null
@@ -27,29 +31,38 @@ app.whenReady().then(() => {
     crypto: createElectronSafeStorageCrypto(safeStorage)
   })
 
+  // --- WP1 wiring ---
+  const wp1Module = createWp1Module({
+    userDataDir,
+    settings: settingsStore,
+    secrets: secretStore,
+    request: net.fetch,
+    emit: (event, payload) => {
+      for (const window of BrowserWindow.getAllWindows()) sendIpcEvent(window.webContents, event, payload)
+    }
+  })
+  // --- end WP1 wiring ---
+
   // --- WP3 wiring ---
-  // WIRING: replace at merge
-  const noopLibrary: LibraryService = {
-    saveProgress: async () => {},
-    markWatched: async () => {},
-    getProgress: async () => null
-  }
   // WIRING: replace at merge
   const noopTrakt: TraktScrobbleService = {
     scrobble: async () => {}
   }
   wp3Module = createWp3Module({
     settingsStore,
-    library: noopLibrary,
+    library: wp1Module.services.library,
     trakt: noopTrakt,
     getMainWindow: () => mainWindow,
     emit: (event, payload) => sendIpcEvent(mainWindow?.webContents, event, payload)
   })
+  // --- end WP3 wiring ---
+  // --- WP1 wiring ---
   const handlers = buildAppHandlers(
     { settings: settingsStore, secrets: secretStore },
+    wp1Module.handlers,
     wp3Module.handlers
   )
-  // --- end WP3 wiring ---
+  // --- end WP1 wiring ---
   registerIpcHandlers(ipcMain, handlers)
 
   mainWindow = createMainWindow()

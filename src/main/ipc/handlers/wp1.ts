@@ -1,0 +1,88 @@
+import { join } from 'node:path'
+import type { LeEvents } from '@shared/ipc'
+import type { InstalledAddon } from '@shared/types'
+import type { SettingsReader } from '../../services'
+import type { SecretStore } from '../../store/secrets'
+import { createAddonClient, type FetchJsonTransport } from '../../addons/client'
+import { CINEMETA, TMDB, TRAKT } from '../../addons/manifests'
+import { createAddonRegistry } from '../../addons/registry'
+import { createTmdb } from '../../addons/native/tmdb'
+import { createTrakt } from '../../addons/native/trakt'
+import { createMeta } from '../../meta/aggregate'
+import { createCatalogs } from '../../meta/catalogs'
+import { createLibrary } from '../../library'
+import type { PartialLeApiHandlers } from '../registry'
+
+interface Wp1Deps {
+  userDataDir: string
+  settings: SettingsReader
+  secrets: Pick<SecretStore, 'get'>
+  emit<E extends 'addons:changed' | 'library:changed'>(event: E, payload: LeEvents[E]): void
+  request?: FetchJsonTransport
+}
+
+// Keep the existing renderer contract, but never send private installation URLs over IPC.
+export const publicAddon = (addon: InstalledAddon): InstalledAddon => ({ ...addon, manifestUrl: '' })
+
+export function createWp1Module({ userDataDir, settings, secrets, emit, request = fetch }: Wp1Deps) {
+  const client = createAddonClient(request)
+  const registry = createAddonRegistry({
+    filePath: join(userDataDir, 'addons.json'), fetchManifest: client.fetchManifest, changed: () => {
+      meta.invalidate()
+      catalogs.invalidate()
+      emit('addons:changed', {})
+    }
+  })
+  const tmdb = createTmdb(() => secrets.get('tmdb:apiKey'), request)
+  const meta = createMeta(registry, client, tmdb)
+  const trakt = createTrakt({
+    request, clientId: () => settings.get().keys.traktClientId, accessToken: () => secrets.get('trakt:accessToken'),
+    async artwork(type, imdb, tmdbId) {
+      if (tmdb.available()) {
+        const id = tmdbId ?? (imdb ? await tmdb.find(type, imdb).catch(() => null) : null)
+        const tmdbArtwork = id ? await tmdb.artwork(type, id).catch(() => null) : null
+        if (tmdbArtwork?.poster) return tmdbArtwork
+      }
+      return imdb ? meta.cinemetaArtwork(type, imdb) : null
+    }
+  })
+  const catalogs = createCatalogs(registry, client, meta, tmdb, trakt)
+  const library = createLibrary({ filePath: join(userDataDir, 'library.json'), meta, changed: (metaId) => emit('library:changed', metaId ? { metaId } : {}) })
+  const handlers: PartialLeApiHandlers = {
+    addonsList: async () => (await registry.list()).map(publicAddon),
+    addonsInstall: async (url) => publicAddon(await registry.installFromUrl(url)),
+    addonsUninstall: registry.remove,
+    addonsToggle: async (id, enabled) => publicAddon(await registry.toggle(id, enabled)),
+    addonsReorder: async (ids) => (await registry.reorder(ids)).map(publicAddon),
+    async addonsGetConfig(id) {
+      const addon = (await registry.list()).find((a) => a.id === id)
+      if (!addon) return {}
+      if (id === TMDB) return { hasApiKey: Boolean(secrets.get('tmdb:apiKey')) }
+      if (id === TRAKT) return { hasClientId: Boolean(settings.get().keys.traktClientId), connected: Boolean(secrets.get('trakt:accessToken')) }
+      if (id.toLowerCase().includes('torrentio')) return { ...settings.get().torrentio }
+      if (id.toLowerCase().includes('aiostreams')) {
+        const { hasPassword, lastSyncedAt } = settings.get().aiostreams
+        return { hasPassword, lastSyncedAt }
+      }
+      if (id === CINEMETA) return {}
+      return { configurable: addon.configurable }
+    },
+    catalogsListRows: catalogs.listRows,
+    catalogsLoadPage: catalogs.loadPage,
+    metaGet: meta.get,
+    search: catalogs.search,
+    libraryGetContinueWatching: library.getContinueWatching,
+    libraryGetWatchLater: library.getWatchLater,
+    libraryAddWatchLater: library.addWatchLater,
+    libraryRemoveWatchLater: library.removeWatchLater,
+    libraryReorderWatchLater: library.reorderWatchLater,
+    libraryMarkWatched: library.markWatched,
+    libraryMarkUnwatched: library.markUnwatched,
+    libraryMarkSeasonWatched: library.markSeasonWatched,
+    libraryGetWatchedForMeta: library.getWatchedForMeta,
+    libraryGetHistory: library.getHistory,
+    libraryGetStats: library.getStats,
+    libraryGetProgressForMeta: library.getProgressForMeta
+  }
+  return { handlers, services: { registry, client, meta, library } }
+}
