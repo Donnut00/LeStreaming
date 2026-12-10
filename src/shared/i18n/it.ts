@@ -40,6 +40,7 @@ export const it = {
     off: 'Non attivo',
     open: 'Apri',
     seeMore: 'Mostra di più',
+    seeLess: 'Mostra meno',
     unknownError: 'Qualcosa non ha funzionato. Riprova tra poco.'
   },
   errors: {

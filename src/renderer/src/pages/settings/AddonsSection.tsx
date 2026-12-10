@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, ArrowDown, ArrowUp, FileUp, Link2, Puzzle, Settings2, Trash2 } from 'lucide-react'
 import { it } from '@shared/i18n/it'
@@ -22,6 +22,43 @@ const SERVICES = [
   { to: 'trakt', label: 'Trakt', text: 'Cosa hai visto e consigli' },
   { to: 'aiostreams', label: 'AIOStreams', text: 'Tante fonti video in una' }
 ] as const
+
+function AddonDescription({ text }: { text?: string }): JSX.Element | null {
+  const [expanded, setExpanded] = useState(false)
+  const [clamped, setClamped] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!text || expanded) return
+    const el = ref.current
+    if (!el) return
+    const measure = (): void => {
+      setClamped(el.clientHeight > 0 ? el.scrollHeight > el.clientHeight + 1 : text.length > 100)
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [text, expanded])
+
+  if (!text) return null
+  return (
+    <>
+      <div ref={ref} className={`text-base text-text-muted ${expanded ? '' : 'line-clamp-2'}`}>
+        {text}
+      </div>
+      {(clamped || expanded) && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+          className="mt-1 inline-flex min-h-[36px] items-center text-base font-semibold text-accent hover:underline"
+        >
+          {expanded ? it.common.seeLess : it.common.seeMore}
+        </button>
+      )}
+    </>
+  )
+}
 
 export function AddonsSection(): JSX.Element {
   const q = useAsync(() => api().addonsList(), [], ['addons:changed'])
@@ -127,7 +164,7 @@ export function AddonsSection(): JSX.Element {
                 </div>
                 <div className="min-w-[14rem] flex-1">
                   <div className="text-xl font-bold">{a.manifest.name}</div>
-                  <div className="line-clamp-2 text-base text-text-muted">{a.manifest.description}</div>
+                  <AddonDescription text={a.manifest.description} />
                   {host && <div className="mt-0.5 text-sm text-text-muted/80">{host}</div>}
                 </div>
                 <Toggle label={`${it.addons.enabled}: ${a.manifest.name}`} checked={a.enabled} onChange={(v) => void run(() => api().addonsToggle(a.id, v))} />
