@@ -1,5 +1,4 @@
 import type {
-  Chapter,
   Episode,
   MediaTrack,
   Settings,
@@ -93,35 +92,7 @@ export function formatEpisodeSubtitle(episode?: Episode): string {
   return episode.title ? `${tag} – ${episode.title}` : tag
 }
 
-// MERGE: switch to shared/skipChapters
-const INTRO_RE = /(^|\s)(Intro|Introduction|OP|Opening|Sigla)(?![\s:]+End)(\s|:|$)/i
-const RECAP_RE = /(^|\s)(Recap|Riassunto|Previously(?:\s+on)?)(?![\s:]+End)(\s|:|$)/i
-const CREDITS_RE = /(^|\s)(Credits?|ED|Ending|Outro|Titoli\s+di\s+coda)(?![\s:]+End)(\s|:|$)/i
-
-// MERGE: switch to shared/skipChapters
-export function detectChapterSegments(chapters: Chapter[], durationSec: number): SkipSegments {
-  if (!chapters.length) return {}
-  const sorted = [...chapters].sort((a, b) => a.timeSec - b.timeSec)
-  const result: SkipSegments = {}
-
-  for (let i = 0; i < sorted.length; i++) {
-    const ch = sorted[i]
-    const startSec = Math.max(0, ch.timeSec)
-    const nextStart = i + 1 < sorted.length ? sorted[i + 1].timeSec : durationSec
-    const endSec = Math.max(startSec, nextStart)
-    if (endSec <= startSec) continue
-
-    if (!result.recap && RECAP_RE.test(ch.title)) {
-      result.recap = { startSec, endSec }
-    } else if (!result.intro && INTRO_RE.test(ch.title)) {
-      result.intro = { startSec, endSec }
-    } else if (!result.credits && CREDITS_RE.test(ch.title)) {
-      result.credits = { startSec, endSec }
-    }
-  }
-
-  return result
-}
+export { detectChapterSegments } from '@shared/skipChapters'
 
 export function mergeSkipSegments(
   remote: SkipSegments | null | undefined,

@@ -1,0 +1,25 @@
+import type { Chapter, SkipSegments } from './types'
+
+const patterns = {
+  intro: /(^|\s)(Intro|Introduction|OP|Opening|Sigla)(?![\s:]+End)(\s|:|$)/i,
+  recap: /(^|\s)(Recap|Riassunto|Previously(?:\s+on)?)(?![\s:]+End)(\s|:|$)/i,
+  credits: /(^|\s)(Credits?|ED|Ending|Outro|Titoli\s+di\s+coda)(?![\s:]+End)(\s|:|$)/i
+} as const
+
+export function detectChapterSegments(chapters: Chapter[], durationSec: number): SkipSegments {
+  const sorted = chapters.filter((chapter) => Number.isFinite(chapter.timeSec)).sort((a, b) => a.timeSec - b.timeSec)
+  const result: SkipSegments = {}
+  for (const [index, chapter] of sorted.entries()) {
+    const startSec = Math.max(0, chapter.timeSec)
+    const next = sorted[index + 1]?.timeSec ?? durationSec
+    const endSec = durationSec > 0 ? Math.min(next, durationSec) : next
+    if (!Number.isFinite(endSec) || endSec <= startSec) continue
+    for (const kind of ['recap', 'intro', 'credits'] as const) {
+      if (!result[kind] && patterns[kind].test(chapter.title)) {
+        result[kind] = { startSec, endSec }
+        break
+      }
+    }
+  }
+  return result
+}
