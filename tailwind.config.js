@@ -1,4 +1,6 @@
 /** @type {import('tailwindcss').Config} */
+// Colours come from CSS variables; color-mix makes Tailwind opacity modifiers (bg-brand/30) work with them.
+const v = (name) => `color-mix(in srgb, var(${name}) calc(<alpha-value> * 100%), transparent)`
 module.exports = {
   content: ['./src/renderer/index.html', './src/renderer/src/**/*.{ts,tsx}'],
   theme: {
@@ -9,29 +11,29 @@ module.exports = {
         mono: ["'JetBrains Mono Variable'", 'ui-monospace', 'SFMono-Regular', 'monospace']
       },
       colors: {
-        canvas: 'var(--bg-canvas)',
-        panel: 'var(--bg-surface)',
-        elevated: 'var(--bg-surface-2)',
-        'panel-hover': 'var(--bg-surface-hover)',
+        canvas: v('--bg-canvas'),
+        panel: v('--bg-surface'),
+        elevated: v('--bg-surface-2'),
+        'panel-hover': v('--bg-surface-hover'),
         line: {
-          DEFAULT: 'var(--border-subtle)',
-          strong: 'var(--border-strong)'
+          DEFAULT: v('--border-subtle'),
+          strong: v('--border-strong')
         },
         ink: {
-          primary: 'var(--text-primary)',
-          muted: 'var(--text-muted)',
-          subtle: 'var(--text-subtle)'
+          primary: v('--text-primary'),
+          muted: v('--text-muted'),
+          subtle: v('--text-subtle')
         },
         brand: {
-          DEFAULT: 'var(--accent)',
-          hover: 'var(--accent-hover)',
-          ink: 'var(--accent-ink)'
+          DEFAULT: v('--accent'),
+          hover: v('--accent-hover'),
+          ink: v('--accent-ink')
         },
         semantic: {
-          good: 'var(--state-good)',
-          warn: 'var(--state-warn)',
-          danger: 'var(--state-danger)',
-          info: 'var(--state-info)'
+          good: v('--state-good'),
+          warn: v('--state-warn'),
+          danger: v('--state-danger'),
+          info: v('--state-info')
         },
       },
       transitionTimingFunction: {
