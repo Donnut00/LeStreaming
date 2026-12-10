@@ -1,8 +1,8 @@
 import { join } from 'node:path'
-import { BrowserWindow, screen, type Rectangle } from 'electron'
+import { BaseWindow, BrowserWindow, screen, type Rectangle } from 'electron'
 
 export interface PlayerWindows {
-  playerWin: BrowserWindow
+  playerWin: BaseWindow
   overlayWin: BrowserWindow
   syncBounds: () => void
   setFullscreen: (enabled: boolean) => boolean
@@ -36,7 +36,9 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
   const initialBounds = getInitialBounds(options.mainWindow)
   const preloadPath = join(__dirname, '../preload/index.js')
 
-  const playerWin = new BrowserWindow({
+  // BaseWindow with transparent: true hosts mpv --wid directly without an opaque
+  // Chromium DirectComposition surface occluding mpv's D3D11 flip-model swapchain.
+  const playerWin = new BaseWindow({
     x: initialBounds.x,
     y: initialBounds.y,
     width: initialBounds.width,
@@ -44,17 +46,12 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
     minWidth: 640,
     minHeight: 360,
     frame: false,
-    backgroundColor: '#000000',
+    transparent: true,
     autoHideMenuBar: true,
     show: true,
     resizable: true,
     minimizable: true,
-    maximizable: true,
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true
-    }
+    maximizable: true
   })
 
   const overlayWin = new BrowserWindow({
@@ -70,7 +67,6 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
     hasShadow: false,
     resizable: false,
     show: false,
-    backgroundColor: '#00000000',
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,
@@ -80,6 +76,8 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
   })
 
   let destroyed = false
+  let fullscreen = false
+  let restoreBounds: Rectangle | null = null
   let delayedSyncTimer: ReturnType<typeof setTimeout> | null = null
 
   const syncBounds = (): void => {
@@ -117,13 +115,19 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
   }
 
   const onEnterFullscreen = (): void => {
+    if (!fullscreen) {
+      fullscreen = true
+      options.onFullscreenChanged(true)
+    }
     scheduleDelayedSync()
-    options.onFullscreenChanged(true)
   }
 
   const onLeaveFullscreen = (): void => {
+    if (fullscreen) {
+      fullscreen = false
+      options.onFullscreenChanged(false)
+    }
     scheduleDelayedSync()
-    options.onFullscreenChanged(false)
   }
 
   const onDisplayMetricsChanged = (): void => {
@@ -179,14 +183,33 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
 
   const setFullscreen = (enabled: boolean): boolean => {
     if (destroyed || playerWin.isDestroyed()) return false
-    playerWin.setFullScreen(enabled)
+    if (enabled === fullscreen) return fullscreen
+    if (enabled) {
+      restoreBounds = playerWin.getBounds()
+      const display = screen.getDisplayMatching(restoreBounds)
+      fullscreen = true
+      playerWin.setFullScreen(true)
+      // On Windows, transparent frameless BaseWindow may not toggle isFullScreen()
+      // or emit enter-full-screen; ensure exact display bounds explicitly.
+      playerWin.setBounds(display.bounds, false)
+      options.onFullscreenChanged(true)
+      scheduleDelayedSync()
+      return true
+    }
+    fullscreen = false
+    playerWin.setFullScreen(false)
+    if (restoreBounds) {
+      playerWin.setBounds(restoreBounds, false)
+      restoreBounds = null
+    }
+    options.onFullscreenChanged(false)
     scheduleDelayedSync()
-    return playerWin.isFullScreen()
+    return false
   }
 
   const isFullscreen = (): boolean => {
     if (destroyed || playerWin.isDestroyed()) return false
-    return playerWin.isFullScreen()
+    return fullscreen || playerWin.isFullScreen()
   }
 
   const destroy = (): void => {

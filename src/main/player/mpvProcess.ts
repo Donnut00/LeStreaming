@@ -204,6 +204,9 @@ export class MpvProcess extends EventEmitter {
     }
     const binary = mpvPath ?? getMpvPath()
     const args = buildMpvArgs(settings, hwnd, pipe)
+    if (process.env['LESTREAMING_MPV_DEBUG'] === '1') {
+      args.push('--msg-level=vo=v,cplayer=v')
+    }
     this.expectedExit = false
     this.stderrLines = []
 
@@ -213,8 +216,14 @@ export class MpvProcess extends EventEmitter {
     })
     this.child = child
 
+    const debugMpv = process.env['LESTREAMING_MPV_DEBUG'] === '1'
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      if (debugMpv) process.stdout.write(`[mpv:out] ${chunk}`)
+    })
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (chunk: string) => {
+      if (debugMpv) process.stderr.write(`[mpv:err] ${chunk}`)
       for (const line of chunk.split(/\r?\n/)) {
         const trimmed = line.trim()
         if (!trimmed) continue

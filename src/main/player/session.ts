@@ -1,4 +1,4 @@
-import type { BrowserWindow } from 'electron'
+import type { BaseWindow, BrowserWindow } from 'electron'
 import type { LeEventName, LeEvents, PlayerEndedEvent } from '@shared/ipc'
 import type {
   MetaPreview,
@@ -223,7 +223,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     }
   }
 
-  const spawnAndConnectMpv = async (playerWin: BrowserWindow): Promise<void> => {
+  const spawnAndConnectMpv = async (playerWin: BaseWindow): Promise<void> => {
     cleanupMpv()
     const settings = deps.settingsStore.get()
     const hwnd = readWindowHwnd(playerWin.getNativeWindowHandle())
@@ -331,7 +331,11 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
       throw new Error('Lettore video non connesso')
     }
     const headerFields = formatHeaderFields(req.stream.proxyHeaders?.request)
-    await mpvIpc.setProperty('http-header-fields', headerFields)
+    if (headerFields.length > 0) {
+      await mpvIpc.setProperty('http-header-fields', headerFields)
+    } else {
+      await mpvIpc.setProperty('http-header-fields', []).catch(() => {})
+    }
 
     const options: Record<string, string> = {}
     if (typeof req.startAtSec === 'number' && Number.isFinite(req.startAtSec) && req.startAtSec > 0) {
