@@ -58,3 +58,18 @@ export function defaultGenreForRow(row: Pick<CatalogRow, 'genres' | 'genreRequir
   if (!row.genres || row.genres.length === 0) return undefined
   return allowsAllGenres(row) ? undefined : row.genres[0]
 }
+
+/**
+ * Genre to use for a row given what the user chose earlier in this session.
+ * `stored`: undefined = never chosen, null = "Tutti" chosen, string = a genre.
+ * Falls back to the row default when the stored choice is no longer valid (addon changed).
+ */
+export function resolveRowGenre(
+  row: Pick<CatalogRow, 'genres' | 'genreRequired'>,
+  stored: string | null | undefined
+): string | undefined {
+  const fallback = defaultGenreForRow(row)
+  if (stored === undefined) return fallback
+  if (stored === null) return allowsAllGenres(row) ? undefined : fallback
+  return row.genres?.includes(stored) ? stored : fallback
+}

@@ -5,6 +5,7 @@ import { it } from '@shared/i18n/it'
 import type { MetaPreview } from '@shared/types'
 import { ProgressBar } from './ui/ProgressBar'
 import { Skeleton } from './ui/Skeleton'
+import { useCardMenu } from './useCardMenu'
 
 interface Props {
   meta: Pick<MetaPreview, 'id' | 'type' | 'name' | 'poster' | 'year'>
@@ -18,6 +19,8 @@ interface Props {
   /** Explicit resume position in seconds (respects backend Continue Watching progress). */
   autoplayResumeSec?: number
   className?: string
+  /** Right-click / ContextMenu key menu (Apri scheda, Guarda dopo, Segna come visto). */
+  contextMenu?: boolean
 }
 
 export function PosterCard({
@@ -27,17 +30,22 @@ export function PosterCard({
   sublabel,
   autoplayVideoId,
   autoplayResumeSec,
-  className = 'w-40 md:w-44'
+  className = 'w-40 md:w-44',
+  contextMenu = false
 }: Props): JSX.Element {
   const [broken, setBroken] = useState(false)
+  const menu = useCardMenu(meta, contextMenu)
   const showImage = !!meta.poster && !broken
   return (
+    <>
     <Link
       to={`/detail/${meta.type}/${encodeURIComponent(meta.id)}`}
       state={autoplayVideoId ? { autoplayVideoId, autoplayResumeSec } : undefined}
       draggable={false}
       className={`group relative block shrink-0 rounded-lg ${className}`}
       title={meta.name}
+      onContextMenu={contextMenu ? menu.onContextMenu : undefined}
+      onKeyDown={contextMenu ? menu.onKeyDown : undefined}
     >
       <div className="relative aspect-[2/3] overflow-hidden rounded-lg border border-line bg-elevated transition duration-150 ease-out group-hover:scale-[1.03] group-hover:border-white/40 group-focus-visible:scale-[1.03] group-focus-visible:border-white/40">
         {showImage ? (
@@ -45,6 +53,8 @@ export function PosterCard({
             src={meta.poster}
             alt=""
             loading="lazy"
+            width={264}
+            height={396}
             draggable={false}
             onError={() => setBroken(true)}
             className="h-full w-full object-cover"
@@ -56,7 +66,7 @@ export function PosterCard({
           </div>
         )}
         {watched && (
-          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md border border-brand/35 bg-canvas/90 px-2 py-0.5 text-xs font-semibold text-semantic-good">
+          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md border border-[rgba(16,185,129,0.35)] bg-[rgba(13,13,14,0.9)] px-2 py-0.5 text-xs font-semibold text-semantic-good">
             <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />
             {it.common.watched}
           </span>
@@ -80,6 +90,8 @@ export function PosterCard({
         )}
       </div>
     </Link>
+    {menu.popup}
+    </>
   )
 }
 

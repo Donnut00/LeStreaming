@@ -97,6 +97,20 @@
     max-width: none;
     padding: 0;
   }
+  /* Carousels are clipped exactly to the page gutters (8px slack for hover scale/focus ring) and
+     dissolve into the gutter instead of being cut by the window edge. */
+  .row-scroller {
+    --fade-l: 0px;
+    --fade-r: 0px;
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%);
+  }
+  .row-scroller[data-can-left='true'] {
+    --fade-l: 2.5rem;
+  }
+  .row-scroller[data-can-right='true'] {
+    --fade-r: 2.25rem;
+  }
 }
 
 @layer utilities {

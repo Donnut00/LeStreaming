@@ -33,11 +33,14 @@ function TopSearch(): JSX.Element {
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
       <input
         type="search"
+        name="q"
+        autoComplete="off"
+        spellCheck={false}
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder={it.nav.searchPlaceholder}
         aria-label={it.nav.search}
-        className="h-10 w-full rounded-lg border border-line-strong bg-panel/90 pl-9 pr-3 text-sm text-ink-primary placeholder:text-ink-muted/80 transition duration-150 ease-out hover:border-white/25 focus:border-ink-primary focus:bg-panel focus:outline-none"
+        className="h-10 w-full rounded-lg border border-line-strong bg-[rgba(20,20,22,0.9)] pl-9 pr-3 text-sm text-ink-primary placeholder:text-ink-muted/80 transition duration-150 ease-out hover:border-white/25 focus:border-ink-primary focus:bg-panel focus:outline-none"
       />
     </form>
   )
@@ -115,7 +118,7 @@ export function NavShell(): JSX.Element {
           className={`sticky top-0 z-40 h-16 transition-[background-color,border-color] duration-150 ease-out ${
             transparentTop
               ? 'border-b border-transparent bg-gradient-to-b from-black/80 via-black/45 to-transparent'
-              : 'border-b border-line bg-canvas/95'
+              : 'border-b border-line bg-canvas'
           }`}
         >
           <div className="app-container flex h-full items-center justify-between gap-6">
@@ -130,7 +133,7 @@ export function NavShell(): JSX.Element {
                 >
                   <Play className="ml-0.5 h-4 w-4 fill-current" />
                 </span>
-                <span>{it.appName}</span>
+                <span translate="no">{it.appName}</span>
               </Link>
               <nav className="flex items-center gap-1" aria-label="Navigazione principale">
                 {NAV_ITEMS.map(({ to, label, end }) => (
@@ -170,7 +173,7 @@ export function NavShell(): JSX.Element {
                   onClick={() => startTour(tourId)}
                   aria-label={it.nav.help}
                   title={it.nav.help}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-line bg-panel/80 px-3.5 text-sm font-medium text-ink-muted transition duration-150 ease-out hover:border-line-strong hover:text-ink-primary"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-line bg-[rgba(20,20,22,0.8)] px-3.5 text-sm font-medium text-ink-muted transition duration-150 ease-out hover:border-line-strong hover:text-ink-primary"
                 >
                   <HelpCircle className="h-4 w-4" aria-hidden="true" />
                   <span>{it.nav.helpShort}</span>

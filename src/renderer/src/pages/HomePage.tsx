@@ -25,12 +25,15 @@ export function HomePage(): JSX.Element {
   const [settled, setSettled] = useState<Record<string, { count: number; isError: boolean }>>({})
   const [retryKey, setRetryKey] = useState(0)
 
+  // Only a different first row resets the Hero: a plain refresh ('addons:changed') returns a new
+  // array with the same rows, which must not blank the Hero or remount/reset any row.
   const firstKey = rows.data?.[0]?.key
+  const hasRows = rows.data !== undefined
   useEffect(() => {
-    if (rows.data === undefined) return
+    if (!hasRows) return
     setSettled({})
     setHero(firstKey ? undefined : null)
-  }, [firstKey, rows.data])
+  }, [firstKey, hasRows])
 
   const handleRetry = useCallback(() => {
     setRetryKey((k) => k + 1)
@@ -89,7 +92,7 @@ export function HomePage(): JSX.Element {
 
       <div className="app-container flex flex-col gap-10">
         {cont.data && cont.data.length > 0 && (
-        <ScrollRow title={it.home.continueWatching}>
+        <ScrollRow title={it.home.continueWatching} persistKey="home:continue">
           {cont.data.map((c) => {
             const rawCode = c.nextEpisode
               ? `${it.home.nextEpisode} ${episodeCode(c.nextEpisode).replace(' ', ' · ')}`
@@ -105,6 +108,7 @@ export function HomePage(): JSX.Element {
                 sublabel={rawCode}
                 autoplayVideoId={c.nextEpisode?.id ?? c.videoId}
                 autoplayResumeSec={resumeSec}
+                contextMenu
               />
             )
           })}
@@ -120,8 +124,8 @@ export function HomePage(): JSX.Element {
       )}
 
       {later.data && later.data.length > 0 && (
-        <ScrollRow title={it.home.watchLater}>
-          {later.data.map((m) => <PosterCard key={m.id} meta={m} />)}
+        <ScrollRow title={it.home.watchLater} persistKey="home:later">
+          {later.data.map((m) => <PosterCard key={m.id} meta={m} contextMenu />)}
         </ScrollRow>
       )}
 

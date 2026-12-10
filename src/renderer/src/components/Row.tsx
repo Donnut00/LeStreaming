@@ -3,14 +3,20 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { CatalogRow, MetaPreview } from '@shared/types'
 import { api } from '../lib/api'
-import { allowsAllGenres, defaultGenreForRow, genreLabelIt } from '../lib/genres'
+import { allowsAllGenres, resolveRowGenre } from '../lib/genres'
 import { initialRowState, MAX_DOM_CARDS, rowReducer } from '../lib/rowState'
+import { useGenreFilters } from '../store/genreFilters'
 import { Button } from './ui/Button'
+import { GenreFilter } from './GenreFilter'
 import { PosterCard, PosterSkeleton } from './PosterCard'
 
 interface ScrollRowProps {
   title: string
+  /** Replaces the default <h2> title (e.g. person heading with photo). */
+  header?: ReactNode
   headerExtra?: ReactNode
+  /** Remembers the horizontal scroll offset under this key while the session lasts. */
+  persistKey?: string
   children: ReactNode
   /** Called when the user nears the end of the scroller. */
   onNearEnd?: () => void
@@ -25,7 +31,6 @@ interface ScrollRowProps {
 }
 
 const NEAR_END_PX = 700
-const QUICK_GENRE_CHIPS = 7
 
 function cleanRowTitle(title: string): string {
   return title.replace(/\s*·\s*Cinemeta$/i, '').trim()
@@ -34,7 +39,9 @@ function cleanRowTitle(title: string): string {
 /** Horizontal scroller: wheel -> horizontal, pointer-capture drag, edge arrows, skeletons, error state. */
 export function ScrollRow({
   title,
+  header,
   headerExtra,
+  persistKey,
   children,
   onNearEnd,
   loading,
@@ -52,6 +59,13 @@ export function ScrollRow({
   const drag = useRef({ active: false, pointerId: -1, moved: false, suppressClick: false, startX: 0, startLeft: 0 })
   const nearEndRef = useRef(onNearEnd)
   nearEndRef.current = onNearEnd
+  // Offset to restore once enough cards are loaded (returning to Home keeps the row where it was).
+  const pendingRestore = useRef(persistKey ? (useGenreFilters.getState().scroll[persistKey] ?? 0) : 0)
+  const restoreTries = useRef(0)
+  const lastLeft = useRef(0)
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const persistRef = useRef(persistKey)
+  persistRef.current = persistKey
 
   const check = useCallback(() => {
     const el = ref.current
@@ -69,13 +83,43 @@ export function ScrollRow({
     if (el.scrollLeft + el.clientWidth > el.scrollWidth - NEAR_END_PX) nearEndRef.current?.()
   }, [])
 
+  // Debounced save of the scroll offset (and a last save on unmount).
+  const queueSave = useCallback(() => {
+    clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(() => {
+      if (persistRef.current) useGenreFilters.getState().setScroll(persistRef.current, lastLeft.current)
+    }, 200)
+  }, [])
+  useEffect(
+    () => () => {
+      clearTimeout(saveTimer.current)
+      if (persistRef.current && pendingRestore.current === 0) {
+        useGenreFilters.getState().setScroll(persistRef.current, lastLeft.current)
+      }
+    },
+    []
+  )
+
   useEffect(() => {
+    const el = ref.current
+    if (el && pendingRestore.current > 0) {
+      el.scrollLeft = pendingRestore.current
+      restoreTries.current++
+      // Done once reached, or when more cards stop arriving after a few attempts.
+      if (el.scrollLeft >= pendingRestore.current - 2 || restoreTries.current > 12) pendingRestore.current = 0
+    }
     check()
   }, [check, contentKey, loading])
 
+  // A genre change shows a different list: start from the left (not on first mount, which may restore).
+  const prevResetKey = useRef(resetScrollKey)
   useEffect(() => {
-    if (resetScrollKey !== undefined && ref.current) {
+    if (prevResetKey.current === resetScrollKey) return
+    prevResetKey.current = resetScrollKey
+    pendingRestore.current = 0
+    if (ref.current) {
       ref.current.scrollLeft = 0
+      lastLeft.current = 0
       check()
     }
   }, [resetScrollKey, check])
@@ -98,6 +142,7 @@ export function ScrollRow({
     const el = ref.current
     if (!el) return
     const onWheel = (e: WheelEvent): void => {
+      pendingRestore.current = 0
       if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
       const atStart = el.scrollLeft <= 0 && e.deltaY < 0
       const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 && e.deltaY > 0
@@ -126,6 +171,7 @@ export function ScrollRow({
 
   // Pointer-capture drag to scroll (only mouse primary button; keyboard clicks are never suppressed).
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
+    pendingRestore.current = 0
     if (e.pointerType !== 'mouse' || e.button !== 0 || !ref.current) return
     drag.current = {
       active: true,
@@ -177,15 +223,18 @@ export function ScrollRow({
   const scrollByPage = (dir: 1 | -1): void => {
     const el = ref.current
     if (!el) return
+    pendingRestore.current = 0
     el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: 'smooth' })
   }
 
   return (
     <section className="group/row relative" data-tour={tourId}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-[1.375rem] font-semibold tracking-tight text-ink-primary">
-          {cleanRowTitle(title)}
-        </h2>
+      <div className="relative mb-3 flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
+        {header ?? (
+          <h2 className="min-w-0 font-display text-[1.375rem] font-semibold tracking-tight text-ink-primary">
+            {cleanRowTitle(title)}
+          </h2>
+        )}
         {headerExtra}
       </div>
       <div className="relative">
@@ -195,7 +244,7 @@ export function ScrollRow({
             type="button"
             aria-label={it.row.scrollLeft}
             onClick={() => scrollByPage(-1)}
-            className="absolute -left-[var(--gutter)] bottom-10 top-1.5 z-20 flex w-12 items-center justify-center rounded-l-lg bg-gradient-to-r from-canvas/95 via-canvas/65 to-transparent text-ink-primary opacity-0 transition duration-150 ease-out hover:opacity-100 focus-visible:opacity-100 group-hover/row:opacity-100"
+            className="absolute -left-[var(--gutter)] bottom-10 top-1.5 z-20 flex w-[var(--gutter)] items-center justify-center text-ink-primary opacity-0 transition-[opacity,background-color] duration-150 ease-out hover:bg-white/[0.06] focus-visible:opacity-100 group-hover/row:opacity-100"
           >
             <ChevronLeft className="h-8 w-8" aria-hidden="true" />
           </button>
@@ -203,7 +252,13 @@ export function ScrollRow({
         <div
           ref={ref}
           tabIndex={-1}
-          onScroll={check}
+          data-can-left={canLeft}
+          data-can-right={canRight}
+          onScroll={() => {
+            if (ref.current) lastLeft.current = ref.current.scrollLeft
+            queueSave()
+            check()
+          }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
@@ -216,7 +271,7 @@ export function ScrollRow({
               drag.current.suppressClick = false
             }
           }}
-          className="no-scrollbar -ml-1.5 -mr-[var(--gutter)] flex cursor-grab gap-4 overflow-x-auto pb-3 pl-1.5 pr-[var(--gutter)] pt-1.5 outline-none active:cursor-grabbing"
+          className="row-scroller no-scrollbar -mx-2 flex select-none cursor-grab gap-4 overflow-x-auto px-2 pb-3 pt-1.5 outline-none active:cursor-grabbing"
         >
           {children}
           {loading && Array.from({ length: 8 }, (_, i) => <PosterSkeleton key={`sk${i}`} />)}
@@ -237,84 +292,13 @@ export function ScrollRow({
             type="button"
             aria-label={it.row.scrollRight}
             onClick={() => scrollByPage(1)}
-            className="absolute -right-[var(--gutter)] bottom-10 top-1.5 z-20 flex w-12 items-center justify-center rounded-r-lg bg-gradient-to-l from-canvas/95 via-canvas/65 to-transparent text-ink-primary opacity-0 transition duration-150 ease-out hover:opacity-100 focus-visible:opacity-100 group-hover/row:opacity-100"
+            className="absolute -right-[var(--gutter)] bottom-10 top-1.5 z-20 flex w-[var(--gutter)] items-center justify-center text-ink-primary opacity-0 transition-[opacity,background-color] duration-150 ease-out hover:bg-white/[0.06] focus-visible:opacity-100 group-hover/row:opacity-100"
           >
             <ChevronRight className="h-8 w-8" aria-hidden="true" />
           </button>
         )}
       </div>
     </section>
-  )
-}
-
-interface GenreSelectorProps {
-  genres: string[]
-  selected: string | undefined
-  allowAll: boolean
-  rowTitle: string
-  onSelect: (genre: string | undefined) => void
-}
-
-function GenreSelector({ genres, selected, allowAll, rowTitle, onSelect }: GenreSelectorProps): JSX.Element {
-  const quick = genres.slice(0, QUICK_GENRE_CHIPS)
-  const extra = genres.slice(QUICK_GENRE_CHIPS)
-  const selectedInExtra = selected !== undefined && extra.includes(selected)
-
-  return (
-    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`${it.row.genreFilter}: ${rowTitle}`}>
-      {allowAll && (
-        <button
-          type="button"
-          aria-pressed={selected === undefined}
-          onClick={() => onSelect(undefined)}
-          className={`min-h-[38px] whitespace-nowrap rounded-md border px-3 py-1.5 text-sm transition duration-150 ease-out ${
-            selected === undefined
-              ? 'border-transparent bg-[#F5F5F4] font-semibold text-[#0D0D0E]'
-              : 'border-line bg-white/[0.06] font-medium text-ink-muted hover:bg-white/[0.12] hover:text-ink-primary'
-          }`}
-        >
-          {it.row.allGenres}
-        </button>
-      )}
-      {quick.map((g) => (
-        <button
-          key={g}
-          type="button"
-          aria-pressed={selected === g}
-          onClick={() => onSelect(g)}
-          className={`min-h-[38px] whitespace-nowrap rounded-md border px-3 py-1.5 text-sm transition duration-150 ease-out ${
-            selected === g
-              ? 'border-transparent bg-[#F5F5F4] font-semibold text-[#0D0D0E]'
-              : 'border-line bg-white/[0.06] font-medium text-ink-muted hover:bg-white/[0.12] hover:text-ink-primary'
-          }`}
-        >
-          {genreLabelIt(g)}
-        </button>
-      ))}
-      {extra.length > 0 && (
-        <select
-          aria-label={`${it.row.moreGenres}: ${rowTitle}`}
-          value={selectedInExtra ? selected : ''}
-          onChange={(e) => {
-            if (e.target.value) onSelect(e.target.value)
-          }}
-          className={`min-h-[38px] cursor-pointer rounded-md border px-3 py-1.5 text-sm transition duration-150 ease-out ${
-            selectedInExtra
-              ? 'border-transparent bg-[#F5F5F4] font-semibold text-[#0D0D0E]'
-              : 'border-line-strong bg-elevated font-medium text-ink-primary hover:bg-panel-hover'
-          }`}
-        >
-          <option value="" disabled>
-            {it.row.moreGenres}…
-          </option>
-          {extra.map((g) => (
-            <option key={g} value={g} className="bg-panel text-ink-primary">
-              {genreLabelIt(g)}
-            </option>
-          ))}
-        </select>
-      )}
-    </div>
   )
 }
 
@@ -330,8 +314,10 @@ interface CatalogRowViewProps {
 export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: CatalogRowViewProps): JSX.Element | null {
   const genres = row.genres && row.genres.length > 0 ? row.genres : undefined
   const allowAll = allowsAllGenres(row)
-  const initialGenre = defaultGenreForRow(row)
-  const [selectedGenre, setSelectedGenre] = useState<string | undefined>(initialGenre)
+  // Session-persistent choice: survives leaving Home and library/addons refreshes.
+  const storedGenre = useGenreFilters((s) => s.genres[row.key])
+  const setStoredGenre = useGenreFilters((s) => s.setGenre)
+  const selectedGenre = resolveRowGenre(row, storedGenre)
   const [inView, setInView] = useState(eager)
   const [windowStart, setWindowStart] = useState(0)
   const [state, dispatch] = useReducer(rowReducer, initialRowState)
@@ -379,12 +365,12 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
         if (gen !== generation.current) return
         dispatch({ type: 'loadOk', page })
         if (page.failed) {
-          if (isInitial && !reportedFirstPage.current && selectedGenre === initialGenre) {
+          if (isInitial && !reportedFirstPage.current) {
             onFirstPageRef.current?.([])
           }
           return
         }
-        if (isInitial && !reportedFirstPage.current && selectedGenre === initialGenre) {
+        if (isInitial && !reportedFirstPage.current) {
           reportedFirstPage.current = true
           onFirstPageRef.current?.(page.items)
         }
@@ -392,11 +378,11 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
       .catch(() => {
         if (gen !== generation.current) return
         dispatch({ type: 'loadFail' })
-        if (isInitial && !reportedFirstPage.current && selectedGenre === initialGenre) {
+        if (isInitial && !reportedFirstPage.current) {
           onFirstPageRef.current?.([])
         }
       })
-  }, [row.key, selectedGenre, initialGenre])
+  }, [row.key, selectedGenre])
 
   useEffect(() => {
     if (!inView) return
@@ -421,7 +407,7 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
   if (!inView) {
     return (
       <div ref={sentinelRef} className="min-h-[20rem]">
-        <h2 className="mb-4 font-display text-[1.375rem] font-semibold tracking-tight text-ink-primary">
+        <h2 className="mb-3 font-display text-[1.375rem] font-semibold tracking-tight text-ink-primary">
           {cleanRowTitle(row.title)}
         </h2>
         <div className="flex gap-4 overflow-hidden">
@@ -451,14 +437,15 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
   return (
     <ScrollRow
       title={row.title}
+      persistKey={row.key}
       headerExtra={
         genres ? (
-          <GenreSelector
+          <GenreFilter
             genres={genres}
             selected={selectedGenre}
             allowAll={allowAll}
-            rowTitle={row.title}
-            onSelect={(g) => setSelectedGenre(g)}
+            rowTitle={cleanRowTitle(row.title)}
+            onSelect={(g) => setStoredGenre(row.key, g)}
           />
         ) : undefined
       }
@@ -480,7 +467,7 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
         </div>
       )}
       {visibleItems.map((m) => (
-        <PosterCard key={m.id} meta={m} />
+        <PosterCard key={m.id} meta={m} contextMenu />
       ))}
       {hasNextWindow && (
         <div className="flex w-40 shrink-0 items-center justify-center md:w-44">

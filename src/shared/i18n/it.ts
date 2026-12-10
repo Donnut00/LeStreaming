@@ -423,6 +423,23 @@ export const it = {
   },
   help: {
     label: 'Cos’è questo?'
+  },
+  homeFx: {
+    genreLabel: 'Genere',
+    yearLabel: 'Anno',
+    genrePickerTitle: (row: string) => `Scegli il genere: ${row}`,
+    cardOpen: 'Apri scheda',
+    cardAddLater: 'Aggiungi a Guarda dopo',
+    cardRemoveLater: 'Rimuovi da Guarda dopo',
+    cardMarkWatched: 'Segna come visto',
+    cardAddedLater: (name: string) => `“${name}” aggiunto a Guarda dopo`,
+    cardRemovedLater: (name: string) => `“${name}” rimosso da Guarda dopo`,
+    cardMarkedWatched: (name: string) => `“${name}” segnato come visto`,
+    cardActionFailed: 'Non sono riuscito a completare l’azione. Riprova tra poco.',
+    peopleTitle: 'Attori e attrici',
+    peopleMaybe: 'Forse cercavi:',
+    peopleTitlesCount: (n: number) => (n === 1 ? '1 titolo' : `${n} titoli`),
+    peopleOthers: 'Altri risultati'
   }
 } as const
 

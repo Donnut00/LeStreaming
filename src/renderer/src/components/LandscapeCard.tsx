@@ -4,6 +4,7 @@ import { Film, Play } from 'lucide-react'
 import type { MetaPreview } from '@shared/types'
 import { ProgressBar } from './ui/ProgressBar'
 import { Skeleton } from './ui/Skeleton'
+import { useCardMenu } from './useCardMenu'
 
 interface Props {
   meta: Pick<MetaPreview, 'id' | 'type' | 'name' | 'poster' | 'background' | 'year'>
@@ -13,6 +14,7 @@ interface Props {
   autoplayVideoId?: string
   autoplayResumeSec?: number
   className?: string
+  contextMenu?: boolean
 }
 
 export function LandscapeCard({
@@ -22,19 +24,24 @@ export function LandscapeCard({
   sublabel,
   autoplayVideoId,
   autoplayResumeSec,
-  className = 'w-72 md:w-80'
+  className = 'w-72 md:w-80',
+  contextMenu = false
 }: Props): JSX.Element {
   const [broken, setBroken] = useState(false)
+  const menu = useCardMenu(meta, contextMenu)
   const imgSrc = backdrop ?? meta.background ?? meta.poster
   const showImage = !!imgSrc && !broken
 
   return (
+    <>
     <Link
       to={`/detail/${meta.type}/${encodeURIComponent(meta.id)}`}
       state={autoplayVideoId ? { autoplayVideoId, autoplayResumeSec } : undefined}
       draggable={false}
       className={`group relative block shrink-0 rounded-lg ${className}`}
       title={meta.name}
+      onContextMenu={contextMenu ? menu.onContextMenu : undefined}
+      onKeyDown={contextMenu ? menu.onKeyDown : undefined}
     >
       <div className="relative aspect-video overflow-hidden rounded-lg border border-line bg-elevated transition duration-150 ease-out group-hover:scale-[1.03] group-hover:border-white/40 group-focus-visible:scale-[1.03] group-focus-visible:border-white/40">
         {showImage ? (
@@ -42,6 +49,8 @@ export function LandscapeCard({
             src={imgSrc}
             alt=""
             loading="lazy"
+            width={640}
+            height={360}
             draggable={false}
             onError={() => setBroken(true)}
             className="h-full w-full object-cover"
@@ -75,6 +84,8 @@ export function LandscapeCard({
         </div>
       </div>
     </Link>
+    {menu.popup}
+    </>
   )
 }
 

@@ -8,6 +8,7 @@ import { PosterCard, PosterSkeleton } from '../components/PosterCard'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
+import { PeopleSection, peopleFirst } from './search/PeopleSection'
 
 const DEBOUNCE_MS = 400
 
@@ -21,7 +22,7 @@ function Grid({ title, items }: { title: string; items: MetaPreview[] }): JSX.El
       </h2>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-5 gap-y-7">
         {items.map((m) => (
-          <PosterCard key={m.id} meta={m} className="w-full" />
+          <PosterCard key={m.id} meta={m} className="w-full" contextMenu />
         ))}
       </div>
     </section>
@@ -90,7 +91,10 @@ export function SearchPage(): JSX.Element {
   const confirmedQuery = urlQuery.trim()
   const results = confirmedQuery.length >= 2 && resultState?.query === confirmedQuery ? resultState.data : null
   const error = confirmedQuery.length >= 2 && errorState?.query === confirmedQuery ? errorState.message : null
-  const empty = Boolean(results && results.movies.length === 0 && results.series.length === 0)
+  const hasTitles = Boolean(results && (results.movies.length > 0 || results.series.length > 0))
+  const people = results?.people ?? []
+  const hasPeople = people.some((p) => p.movies.length + p.series.length > 0)
+  const empty = Boolean(results && !hasTitles && !hasPeople)
   const hasFailedProviders = Boolean(results?.failedProviders && results.failedProviders.length > 0)
 
   return (
@@ -106,6 +110,9 @@ export function SearchPage(): JSX.Element {
         <input
           ref={inputRef}
           type="search"
+          name="q"
+          autoComplete="off"
+          spellCheck={false}
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={it.search.placeholder}
@@ -164,7 +171,7 @@ export function SearchPage(): JSX.Element {
           {hasFailedProviders && (
             <div
               role="status"
-              className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-semantic-warn/30 bg-semantic-warn/10 px-4 py-3 text-sm text-semantic-warn"
+              className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[rgba(251,191,36,0.3)] bg-[rgba(251,191,36,0.1)] px-4 py-3 text-sm text-semantic-warn"
             >
               <span>{it.search.partialError}</span>
               <Button variant="secondary" onClick={() => setRetryTick((t) => t + 1)}>
@@ -172,8 +179,10 @@ export function SearchPage(): JSX.Element {
               </Button>
             </div>
           )}
+          {hasPeople && peopleFirst(people, hasTitles) && <PeopleSection people={people} />}
           <Grid title={it.search.movies} items={results.movies} />
           <Grid title={it.search.series} items={results.series} />
+          {hasPeople && !peopleFirst(people, hasTitles) && <PeopleSection people={people} />}
         </>
       )}
     </div>
