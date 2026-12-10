@@ -6,6 +6,7 @@ import type { LeApi, LeEventName, LeEvents } from '@shared/ipc'
 import { createAioStreams } from '../../aiostreams'
 import { verifyAllDebrid } from '../../debrid/verify'
 import type { AddonClientService, AddonRegistryService, MetaService } from '../../services'
+import type { Redactor } from '../../redact'
 import { createSkipIntroGetter } from '../../skipintro'
 import type { SecretStore } from '../../store/secrets'
 import type { SettingsStore } from '../../store/settings'
@@ -42,6 +43,7 @@ export function createWp2Module(deps: {
   emit: <E extends LeEventName>(event: E, payload: LeEvents[E]) => void
   /** Transport for all WP2 network calls (Electron net.fetch in production). */
   fetcher?: typeof fetch
+  redactor?: Redactor
 }) {
   const { registry, settings, secrets } = deps
   const aio = createAioStreams(deps)
@@ -53,7 +55,8 @@ export function createWp2Module(deps: {
       settings.update({ torrentio: { ...config, limit: config.limit ?? 0, minseeders: config.minseeders ?? 0, sizefilter: config.sizefilter ?? '' } })
       await settings.flush()
       // registry.installFromUrl already emitted addons:changed
-      return { ...addon, manifestUrl: '' }
+      const redact = await deps.redactor?.current()
+      return redact ? redact({ ...addon, manifestUrl: '' }) : { ...addon, manifestUrl: '' }
     } catch { throw new Error('Impossibile salvare la configurazione di Torrentio') }
   }
   async function refreshDebridDependentAddons(): Promise<void> {

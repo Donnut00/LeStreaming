@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ipcChannel, LE_API_METHODS } from '@shared/ipc'
+import { redactWith } from '../redact'
 import { mergeHandlers, registerIpcHandlers } from './registry'
 
 describe('IPC registry', () => {
@@ -23,5 +24,13 @@ describe('IPC registry', () => {
     await expect(registered.get(ipcChannel('playerClose'))!(null)).rejects.toThrow(
       'Non ancora implementato: playerClose'
     )
+  })
+
+  it('redacts configured secrets from error messages (N04)', async () => {
+    const registered = new Map<string, (_e: unknown, ...args: unknown[]) => Promise<unknown>>()
+    registerIpcHandlers({ handle: (channel: string, listener: never) => { registered.set(channel, listener) } } as never,
+      mergeHandlers({ addonsList: async () => { throw new Error('boom https://t.test/KEY123456/manifest.json') } }),
+      { current: async () => redactWith(['https://t.test/KEY123456']) })
+    await expect(registered.get(ipcChannel('addonsList'))!(null)).rejects.toThrow('boom ***/manifest.json')
   })
 })

@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS } from '@shared/types'
-import { createWp1Module } from './wp1'
+import { redactWith } from '../../redact'
+import { createWp1Module, publicAddon } from './wp1'
 
 it('connects private addon storage, IPC paging and the player library', async () => {
   const userDataDir = await mkdtemp(join(process.env['TMPDIR'] ?? tmpdir(), 'ls-wp1-'))
@@ -41,4 +42,11 @@ it('connects private addon storage, IPC paging and the player library', async ()
   } finally {
     await rm(userDataDir, { recursive: true, force: true })
   }
+})
+
+it('scrubs configured secrets from the public addon manifest text (N04)', () => {
+  const addon = { id: 'a', manifestUrl: 'https://t.test/KEY123456/manifest.json', manifest: { id: 'a', name: 'A', version: '1', description: 'open https://t.test/KEY123456 now', types: [], resources: [], catalogs: [] }, enabled: true, order: 0, kind: 'stremio', configurable: false } as const
+  const pub = publicAddon(addon as never, redactWith(['https://t.test/KEY123456']))
+  expect(pub.manifestUrl).toBe('')
+  expect(JSON.stringify(pub)).not.toContain('KEY123456')
 })

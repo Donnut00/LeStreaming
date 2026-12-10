@@ -88,6 +88,8 @@ export interface CatalogPage {
   items: MetaPreview[]
   hasMore: boolean
   nextSkip: number
+  /** True when the provider errored (distinct from an empty page). */
+  failed?: boolean
 }
 
 export interface InstalledAddon {
@@ -458,6 +460,8 @@ export interface AioImportResult {
 export interface SearchResults {
   movies: MetaPreview[]
   series: MetaPreview[]
+  /** Names of providers whose search failed (results may be incomplete). */
+  failedProviders?: string[]
 }
 
 export interface OpenFileOptions {

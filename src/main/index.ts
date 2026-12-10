@@ -67,6 +67,7 @@ app.whenReady().then(() => {
     settings: settingsStore,
     secrets: secretStore,
     fetcher: netFetch,
+    redactor: wp1Module.services.redactor,
     emit: broadcast
   })
   traktToken = () => wp2Module.services.trakt.getAccessToken()
@@ -99,7 +100,7 @@ app.whenReady().then(() => {
     wp2Module.handlers,
     wp3Module.handlers
   )
-  registerIpcHandlers(ipcMain, handlers)
+  registerIpcHandlers(ipcMain, handlers, wp1Module.services.redactor)
 
   mainWindow = createMainWindow()
   mainWindow.on('closed', () => {

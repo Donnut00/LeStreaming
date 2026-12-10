@@ -8,6 +8,7 @@ import { CINEMETA, TMDB, TRAKT } from '../../addons/manifests'
 import { createAddonRegistry } from '../../addons/registry'
 import { createTmdb } from '../../addons/native/tmdb'
 import { createTrakt } from '../../addons/native/trakt'
+import { createRedactor, type Redact } from '../../redact'
 import { createMeta } from '../../meta/aggregate'
 import { createCatalogs } from '../../meta/catalogs'
 import { createLibrary } from '../../library'
@@ -26,7 +27,11 @@ interface Wp1Deps {
 }
 
 // Keep the existing renderer contract, but never send private installation URLs over IPC.
-export const publicAddon = (addon: InstalledAddon): InstalledAddon => ({ ...addon, manifestUrl: '' })
+// Provider-supplied manifest text (name/description/...) is scrubbed of any configured secret too.
+export const publicAddon = (addon: InstalledAddon, redact?: Redact): InstalledAddon => {
+  const pub = { ...addon, manifestUrl: '' }
+  return redact ? redact(pub) : pub
+}
 
 export function createWp1Module({ userDataDir, settings, secrets, emit, request = fetch, traktToken, crypto }: Wp1Deps) {
   const client = createAddonClient(request)
@@ -52,12 +57,13 @@ export function createWp1Module({ userDataDir, settings, secrets, emit, request 
   })
   const catalogs = createCatalogs(registry, client, meta, tmdb, trakt)
   const library = createLibrary({ filePath: join(userDataDir, 'library.json'), meta, changed: (metaId) => emit('library:changed', metaId ? { metaId } : {}) })
+  const redactor = createRedactor({ registry, secrets })
   const handlers: PartialLeApiHandlers = {
-    addonsList: async () => (await registry.list()).map(publicAddon),
-    addonsInstall: async (url) => publicAddon(await registry.installFromUrl(url)),
+    addonsList: async () => { const addons = await registry.list(); const redact = await redactor.current(); return addons.map((a) => publicAddon(a, redact)) },
+    addonsInstall: async (url) => { const addon = await registry.installFromUrl(url); return publicAddon(addon, await redactor.current()) },
     addonsUninstall: registry.remove,
-    addonsToggle: async (id, enabled) => publicAddon(await registry.toggle(id, enabled)),
-    addonsReorder: async (ids) => (await registry.reorder(ids)).map(publicAddon),
+    addonsToggle: async (id, enabled) => { const addon = await registry.toggle(id, enabled); return publicAddon(addon, await redactor.current()) },
+    addonsReorder: async (ids) => { const addons = await registry.reorder(ids); const redact = await redactor.current(); return addons.map((a) => publicAddon(a, redact)) },
     async addonsGetConfig(id) {
       const addon = (await registry.list()).find((a) => a.id === id)
       if (!addon) return {}
@@ -88,5 +94,5 @@ export function createWp1Module({ userDataDir, settings, secrets, emit, request 
     libraryGetStats: library.getStats,
     libraryGetProgressForMeta: library.getProgressForMeta
   }
-  return { handlers, services: { registry, client, meta, library } }
+  return { handlers, services: { registry, client, meta, library, redactor } }
 }

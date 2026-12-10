@@ -35,11 +35,19 @@ export function mergeHandlers(...modules: PartialLeApiHandlers[]): LeApiHandlers
 
 export function registerIpcHandlers(
   ipcMain: Pick<IpcMain, 'handle'>,
-  handlers: LeApiHandlers
+  handlers: LeApiHandlers,
+  /** Scrubs configured secrets from error messages before they cross to the renderer. */
+  redactor?: { current(): Promise<<T>(value: T) => T> }
 ): void {
   for (const method of LE_API_METHODS) {
     const fn = handlers[method] as (...args: unknown[]) => Promise<unknown>
-    ipcMain.handle(ipcChannel(method), (_event, ...args: unknown[]) => fn(...args))
+    ipcMain.handle(ipcChannel(method), async (_event, ...args: unknown[]) => {
+      try { return await fn(...args) } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        const clean = redactor ? (await redactor.current().catch(() => null))?.(message) ?? message : message
+        throw clean === message && error instanceof Error ? error : new Error(clean)
+      }
+    })
   }
 }
 

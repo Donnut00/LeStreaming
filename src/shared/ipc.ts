@@ -98,7 +98,8 @@ export interface LeApi {
 
   // --- Streams, subtitles, skip intro (WP2) ---
   /** Owner: WP2. Query all stream addons in parallel; emits 'streams:partial' progressively. */
-  streamsFind(type: MediaType, videoId: string): Promise<StreamCandidate[]>
+  /** `requestId` (optional) is echoed in every `streams:partial` event of this search so callers can ignore stale searches. */
+  streamsFind(type: MediaType, videoId: string, requestId?: string): Promise<StreamCandidate[]>
   /** Owner: WP2. Find external subtitles for a video using hints or OSHash. */
   subtitlesFind(params: {
     type: MediaType
@@ -216,6 +217,8 @@ export function ipcChannel(method: LeApiMethod): string {
 
 export interface StreamsPartialEvent {
   videoId: string
+  /** Echo of the `requestId` passed to streamsFind (absent when the caller sent none). */
+  requestId?: string
   addonName: string
   streams: StreamCandidate[]
   done: boolean
