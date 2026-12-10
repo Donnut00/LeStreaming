@@ -42,8 +42,10 @@ export interface SettingsStore {
   get(): Settings
   update(patch: DeepPartial<Settings>): Settings
   flush(): Promise<void>
-  /** One-shot: returns (and removes from disk data) a legacy plaintext aiostreams.uuid, if any. */
-  takeLegacyAioUuid(): string | null
+  /** Returns a legacy plaintext aiostreams.uuid without removing it (it survives other updates until cleared). */
+  peekLegacyAioUuid(): string | null
+  /** Removes the legacy uuid from disk data; call only after it was stored safely elsewhere. */
+  clearLegacyAioUuid(): void
 }
 
 export function createSettingsStore(options: SettingsStoreOptions): SettingsStore {
@@ -60,18 +62,21 @@ export function createSettingsStore(options: SettingsStoreOptions): SettingsStor
     },
     update(patch: DeepPartial<Settings>): Settings {
       const merged = withoutUuid(deepMerge(this.get(), patch))
-      store.set(merged)
+      const legacy = (store.get().aiostreams as { uuid?: unknown } | undefined)?.uuid
+      // A not-yet-migrated legacy uuid must survive unrelated updates.
+      store.set(legacy === undefined ? merged : { ...merged, aiostreams: { ...merged.aiostreams, uuid: legacy } } as Partial<Settings>)
       return merged
     },
     flush(): Promise<void> {
       return store.flush()
     },
-    takeLegacyAioUuid(): string | null {
-      const raw = store.get()
-      const uuid = (raw.aiostreams as { uuid?: unknown } | undefined)?.uuid
-      if (uuid === undefined) return null
-      store.set(withoutUuid(raw))
+    peekLegacyAioUuid(): string | null {
+      const uuid = (store.get().aiostreams as { uuid?: unknown } | undefined)?.uuid
       return typeof uuid === 'string' && uuid ? uuid : null
+    },
+    clearLegacyAioUuid(): void {
+      const raw = store.get()
+      if ((raw.aiostreams as { uuid?: unknown } | undefined)?.uuid !== undefined) store.set(withoutUuid(raw))
     }
   }
 }

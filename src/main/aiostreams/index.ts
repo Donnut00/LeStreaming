@@ -28,11 +28,12 @@ class HttpFailure extends Error {
 }
 
 /** Moves a legacy plaintext `settings.aiostreams.uuid` into the SecretStore (idempotent). */
-export async function migrateLegacyAioUuid(settings: Pick<SettingsStore, 'takeLegacyAioUuid' | 'update' | 'flush' | 'get'>, secrets: Pick<SecretStore, 'set'>): Promise<void> {
-  const uuid = settings.takeLegacyAioUuid()
+export async function migrateLegacyAioUuid(settings: Pick<SettingsStore, 'peekLegacyAioUuid' | 'clearLegacyAioUuid' | 'update' | 'flush' | 'get'>, secrets: Pick<SecretStore, 'set'>): Promise<void> {
+  const uuid = settings.peekLegacyAioUuid()
   if (!uuid) return
-  await secrets.set('aiostreams:uuid', uuid)
+  await secrets.set('aiostreams:uuid', uuid) // throws (legacy uuid kept) when the secret store is unavailable
   settings.update({ aiostreams: { configured: true, provisionedInstance: settings.get().aiostreams.instance } })
+  settings.clearLegacyAioUuid()
   await settings.flush()
 }
 

@@ -62,3 +62,22 @@ describe('settings store', () => {
     expect(reloaded.get()).toEqual(updated)
   })
 })
+
+describe('legacy aiostreams uuid (N02)', () => {
+  it('survives unrelated updates until explicitly cleared', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lestreaming-settings-'))
+    try {
+      const filePath = join(dir, 'settings.json')
+      writeFileSync(filePath, JSON.stringify({ schemaVersion: 1, data: { aiostreams: { uuid: 'legacy-uuid' } } }), 'utf8')
+      const store = createSettingsStore({ filePath, debounceMs: 10 })
+      expect(store.peekLegacyAioUuid()).toBe('legacy-uuid')
+      expect(JSON.stringify(store.get())).not.toContain('legacy-uuid')
+      store.update({ player: { volume: 50 } })
+      await store.flush()
+      expect(createSettingsStore({ filePath }).peekLegacyAioUuid()).toBe('legacy-uuid')
+      store.clearLegacyAioUuid()
+      await store.flush()
+      expect(createSettingsStore({ filePath }).peekLegacyAioUuid()).toBeNull()
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+})

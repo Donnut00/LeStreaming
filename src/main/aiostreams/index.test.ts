@@ -10,7 +10,7 @@ function setup(options: { putStatus?: number; body?: Record<string, unknown> } =
   let created = 0
   const body = options.body ?? { presets: [], services: [{ id: 'another-service', enabled: false }] }
   const aio = createAioStreams({
-    settings: { get: () => settings, update: (patch) => { settings = { ...settings, aiostreams: { ...settings.aiostreams, ...patch.aiostreams } }; return settings }, flush: async () => {}, takeLegacyAioUuid: () => null },
+    settings: { get: () => settings, update: (patch) => { settings = { ...settings, aiostreams: { ...settings.aiostreams, ...patch.aiostreams } }; return settings }, flush: async () => {}, peekLegacyAioUuid: () => null, clearLegacyAioUuid: () => {} },
     secrets: { get: (key) => values.get(key) ?? null, set: async (key, value) => { values.set(key, value); return { exists: true, masked: null } }, has: () => ({ exists: false, masked: null }), clear: async (key) => { values.delete(key) }, flush: async () => {} },
     registry: { installFromUrl }, fetcher: async (input, init) => {
       const request = new Request(input, init)
@@ -72,13 +72,28 @@ test('updates the AllDebrid service in place, keeping its other properties (core
 
 test('migrates a legacy settings uuid into the secret store once (core#5)', async () => {
   const values = new Map<SecretKey, string>()
-  const take = vi.fn().mockReturnValueOnce('legacy-uuid').mockReturnValue(null)
+  let legacy: string | null = 'legacy-uuid'
+  const take = vi.fn(() => legacy)
   const update = vi.fn()
   const store = { set: async (key: SecretKey, value: string) => { values.set(key, value); return { exists: true, masked: null } } }
-  const settings = { takeLegacyAioUuid: take, update, flush: async () => {}, get: () => ({ ...DEFAULT_SETTINGS, aiostreams: { ...DEFAULT_SETTINGS.aiostreams, instance: 'https://x.test' } }) }
+  const settings = { peekLegacyAioUuid: take, clearLegacyAioUuid: () => { legacy = null }, update, flush: async () => {}, get: () => ({ ...DEFAULT_SETTINGS, aiostreams: { ...DEFAULT_SETTINGS.aiostreams, instance: 'https://x.test' } }) }
   await migrateLegacyAioUuid(settings, store)
   await migrateLegacyAioUuid(settings, store)
   expect(values.get('aiostreams:uuid')).toBe('legacy-uuid')
   expect(update).toHaveBeenCalledTimes(1)
   expect(update).toHaveBeenCalledWith({ aiostreams: { configured: true, provisionedInstance: 'https://x.test' } })
+})
+
+test('keeps the legacy uuid when the secret store fails and migrates it on the next launch (N02)', async () => {
+  let legacy: string | null = 'legacy-uuid'
+  const values = new Map<SecretKey, string>()
+  let available = false
+  const store = { set: async (key: SecretKey, value: string) => { if (!available) throw new Error('unavailable'); values.set(key, value); return { exists: true, masked: null } } }
+  const settings = { peekLegacyAioUuid: () => legacy, clearLegacyAioUuid: () => { legacy = null }, update: vi.fn(), flush: async () => {}, get: () => ({ ...DEFAULT_SETTINGS, aiostreams: { ...DEFAULT_SETTINGS.aiostreams, instance: 'https://x.test' } }) }
+  await expect(migrateLegacyAioUuid(settings, store)).rejects.toThrow()
+  expect(legacy).toBe('legacy-uuid')
+  available = true
+  await migrateLegacyAioUuid(settings, store)
+  expect(values.get('aiostreams:uuid')).toBe('legacy-uuid')
+  expect(legacy).toBeNull()
 })
