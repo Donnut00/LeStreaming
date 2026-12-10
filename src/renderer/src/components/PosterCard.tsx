@@ -14,16 +14,18 @@ interface Props {
   sublabel?: string
   /** Detail page autoplay hint (used by "Continua a guardare"). */
   autoplayVideoId?: string
+  /** Explicit resume position in seconds (respects backend Continue Watching progress). */
+  autoplayResumeSec?: number
   className?: string
 }
 
-export function PosterCard({ meta, progress, watched, sublabel, autoplayVideoId, className = 'w-44' }: Props): JSX.Element {
+export function PosterCard({ meta, progress, watched, sublabel, autoplayVideoId, autoplayResumeSec, className = 'w-44' }: Props): JSX.Element {
   const [broken, setBroken] = useState(false)
   const showImage = !!meta.poster && !broken
   return (
     <Link
       to={`/detail/${meta.type}/${encodeURIComponent(meta.id)}`}
-      state={autoplayVideoId ? { autoplayVideoId } : undefined}
+      state={autoplayVideoId ? { autoplayVideoId, autoplayResumeSec } : undefined}
       draggable={false}
       className={`group relative block shrink-0 rounded-xl ${className}`}
       title={meta.name}

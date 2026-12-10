@@ -89,6 +89,8 @@ export const it = {
     episode: (n: number) => `Episodio ${n}`,
     notReleased: (d: string) => (d ? `Esce il ${d}` : 'Non ancora uscito'),
     noEpisodes: 'Non ci sono episodi disponibili per questo titolo.',
+    noReleasedEpisodes: 'Gli episodi di questa serie non sono ancora usciti.',
+    episodeNotFound: 'Non ho trovato quell’episodio. Scegline uno dall’elenco qui sotto.',
     seasons: 'Stagioni',
     season: 'Stagione',
     watchedBadge: 'Visto',

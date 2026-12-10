@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { Episode, Progress } from '@shared/types'
 import {
+  episodeLongLabel,
   groupSeasons,
   nextEpisodeToPlay,
+  resolveEpisode,
   resumePosition,
   seasonLabel,
   videoIdToCode,
+  videoIdToLongLabel,
   watchedSummary
 } from './episodes'
 
@@ -82,13 +85,27 @@ describe('nextEpisodeToPlay', () => {
     expect(n?.episode.id).toBe('tt1:1:1')
   })
   it('null without episodes', () => expect(nextEpisodeToPlay([], new Set(), [])).toBeNull())
+  it('returns null when only future/unreleased episodes exist', () => {
+    const futureOnly = [ep(1, 1, '2030-01-01T00:00:00Z'), ep(1, 2, '2030-02-01T00:00:00Z')]
+    expect(nextEpisodeToPlay(futureOnly, new Set(), [], NOW)).toBeNull()
+  })
 })
 
-describe('videoIdToCode', () => {
+describe('resolveEpisode', () => {
+  it('matches by exact id or season/episode fallback for migrated ids', () => {
+    expect(resolveEpisode(videos, 'tt1:2:1')?.id).toBe('tt1:2:1')
+    expect(resolveEpisode(videos, 'tmdb:series:99:2:1')?.id).toBe('tt1:2:1')
+    expect(resolveEpisode(videos, 'tmdb:series:99:9:9')).toBeUndefined()
+  })
+})
+
+describe('videoIdToCode & long labels', () => {
   it('parses series ids', () => {
     expect(videoIdToCode('tt123:2:3')).toBe('S2 E3')
     expect(videoIdToCode('tmdb:series:55:1:10')).toBe('S1 E10')
     expect(videoIdToCode('tt123')).toBeUndefined()
     expect(videoIdToCode('tmdb:movie:55')).toBeUndefined()
+    expect(episodeLongLabel({ season: 2, episode: 3 })).toBe('Stagione 2, episodio 3')
+    expect(videoIdToLongLabel('tt123:2:3')).toBe('Stagione 2, episodio 3')
   })
 })

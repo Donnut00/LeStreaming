@@ -13,3 +13,25 @@ export function moveById<T extends { id: string }>(list: readonly T[], id: strin
   if (i < 0) return [...list]
   return moveIndex(list, i, dir === 'up' ? i - 1 : i + 1)
 }
+
+/** Checks whether a title is in watch-later under either its route alias (e.g. tmdb:*) or canonical id (tt*). */
+export function isInWatchLaterList(
+  list: ReadonlyArray<{ id: string }>,
+  routeId: string,
+  canonicalId?: string
+): boolean {
+  return list.some((m) => m.id === routeId || (canonicalId !== undefined && m.id === canonicalId))
+}
+
+/** Returns every matching watch-later id (alias and/or canonical) so removal cleans up legacy entries too. */
+export function watchLaterIdsToRemove(
+  list: ReadonlyArray<{ id: string }>,
+  routeId: string,
+  canonicalId?: string
+): string[] {
+  const targets = new Set<string>([routeId])
+  if (canonicalId) targets.add(canonicalId)
+  const found = list.filter((m) => targets.has(m.id)).map((m) => m.id)
+  if (found.length > 0) return [...new Set(found)]
+  return [canonicalId ?? routeId]
+}

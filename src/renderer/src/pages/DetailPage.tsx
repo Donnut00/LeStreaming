@@ -7,13 +7,16 @@ import { api, errorMessage } from '../lib/api'
 import { formatClock, formatRuntime, percent } from '../lib/format'
 import {
   episodeCode,
+  episodeLongLabel,
   groupSeasons,
   isReleased,
   nextEpisodeToPlay,
+  resolveEpisode,
   resumePosition,
   seasonLabel,
   watchedSummary
 } from '../lib/episodes'
+import { isInWatchLaterList, watchLaterIdsToRemove } from '../lib/watchLater'
 import { useAsync } from '../hooks/useAsync'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
@@ -26,13 +29,20 @@ import { PlayFlowModal, type PlayTarget } from './detail/PlayFlowModal'
 
 interface NavState {
   autoplayVideoId?: string
+  autoplayResumeSec?: number
   autoplayNext?: boolean
 }
+
+type WatchLaterCheckApi = { libraryIsInWatchLater?: (metaId: string) => Promise<boolean> }
 
 export function DetailPage(): JSX.Element {
   const params = useParams()
   const type = (params.type === 'series' ? 'series' : 'movie') as MediaType
   const id = decodeURIComponent(params.id ?? '')
+  return <DetailContent key={`${type}:${id}`} type={type} id={id} />
+}
+
+function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Element {
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -40,6 +50,15 @@ export function DetailPage(): JSX.Element {
   const watchedQ = useAsync(() => api().libraryGetWatchedForMeta(id), [id], ['library:changed'])
   const progressQ = useAsync(() => api().libraryGetProgressForMeta(id), [id], ['library:changed'])
   const laterQ = useAsync(() => api().libraryGetWatchLater(), [], ['library:changed'])
+  const laterCheckQ = useAsync(
+    async () => {
+      const fn = (api() as unknown as WatchLaterCheckApi).libraryIsInWatchLater
+      if (typeof fn !== 'function') return null
+      return fn(id)
+    },
+    [id],
+    ['library:changed']
+  )
 
   const [target, setTarget] = useState<PlayTarget | null>(null)
   const [season, setSeason] = useState<number | null>(null)
@@ -49,7 +68,8 @@ export function DetailPage(): JSX.Element {
   const progress = useMemo(() => progressQ.data ?? [], [progressQ.data])
   const seasons = useMemo(() => groupSeasons(meta?.videos), [meta?.videos])
   const isSeries = type === 'series' && seasons.length > 0
-  const inLater = (laterQ.data ?? []).some((m) => m.id === id)
+  const inLater =
+    laterCheckQ.data === true || isInWatchLaterList(laterQ.data ?? [], id, meta?.id)
 
   const next = useMemo(
     () => (isSeries ? nextEpisodeToPlay(meta?.videos, watchedIds, progress) : null),
@@ -93,30 +113,54 @@ export function DetailPage(): JSX.Element {
     autoplayDone.current = true
     navigate(location.pathname, { replace: true, state: null })
     if (st.autoplayVideoId) {
-      const ep = meta.videos?.find((v) => v.id === st.autoplayVideoId)
-      play(meta, ep, 'auto')
-    } else if (next) {
-      play(meta, next.episode, 'auto', next.resumeSec)
+      if (type === 'series') {
+        const ep = resolveEpisode(meta.videos, st.autoplayVideoId)
+        if (ep && isReleased(ep)) {
+          play(meta, ep, 'auto', st.autoplayResumeSec)
+        } else {
+          toast.info(it.detail.episodeNotFound)
+        }
+      } else {
+        play(meta, undefined, 'auto', st.autoplayResumeSec)
+      }
+    } else if (type === 'series') {
+      if (next) play(meta, next.episode, 'auto', next.resumeSec)
+      else toast.info(it.detail.noReleasedEpisodes)
     } else {
       play(meta, undefined, 'auto')
     }
-  }, [meta, location, navigate, play, next, watchedQ.loading, progressQ.loading])
+  }, [meta, type, location, navigate, play, next, watchedQ.loading, progressQ.loading])
 
   const toggleLater = async (): Promise<void> => {
     if (!meta) return
     try {
-      if (inLater) await api().libraryRemoveWatchLater(meta.id)
-      else await api().libraryAddWatchLater({ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster, background: meta.background, year: meta.year, rating: meta.rating, genres: meta.genres })
+      if (inLater) {
+        const ids = watchLaterIdsToRemove(laterQ.data ?? [], id, meta.id)
+        for (const targetId of ids) await api().libraryRemoveWatchLater(targetId)
+      } else {
+        await api().libraryAddWatchLater({
+          id: meta.id,
+          type: meta.type,
+          name: meta.name,
+          poster: meta.poster,
+          background: meta.background,
+          year: meta.year,
+          rating: meta.rating,
+          genres: meta.genres
+        })
+      }
       laterQ.reload()
+      laterCheckQ.reload()
     } catch (e) {
       toast.error(errorMessage(e))
     }
   }
 
   const setWatched = async (videoId: string, watched: boolean): Promise<void> => {
+    if (!meta) return
     try {
-      if (watched) await api().libraryMarkWatched(id, videoId)
-      else await api().libraryMarkUnwatched(id, videoId)
+      if (watched) await api().libraryMarkWatched(meta.id, videoId)
+      else await api().libraryMarkUnwatched(meta.id, videoId)
       watchedQ.reload()
       progressQ.reload()
     } catch (e) {
@@ -125,9 +169,10 @@ export function DetailPage(): JSX.Element {
   }
 
   const markSeason = async (s: number): Promise<void> => {
+    if (!meta) return
     const eps = seasons.find((g) => g.season === s)?.episodes.filter((e) => isReleased(e)) ?? []
     try {
-      await api().libraryMarkSeasonWatched(id, s, eps.map((e) => e.id))
+      await api().libraryMarkSeasonWatched(meta.id, s, eps.map((e) => e.id))
       watchedQ.reload()
     } catch (e) {
       toast.error(errorMessage(e))
@@ -158,11 +203,14 @@ export function DetailPage(): JSX.Element {
   }
 
   // ---- main action ----
+  const canPlay = type === 'movie' || Boolean(next)
   let mainLabel: string = it.detail.play
-  let mainAction = (): void => play(meta, undefined, 'auto')
+  let mainAction = (): void => {
+    if (type === 'movie') play(meta, undefined, 'auto')
+  }
   let movieResume = 0
-  if (isSeries && next) {
-    const code = episodeCode(next.episode)
+  if (type === 'series' && next) {
+    const code = episodeLongLabel(next.episode)
     mainLabel =
       next.resumeSec > 0
         ? it.detail.resumeEpisode(code, formatClock(next.resumeSec))
@@ -170,12 +218,19 @@ export function DetailPage(): JSX.Element {
           ? it.detail.rewatch(code)
           : it.detail.playEpisode(code)
     mainAction = (): void => play(meta, next.episode, 'auto', next.resumeSec)
-  } else if (!isSeries) {
+  } else if (type === 'series') {
+    mainLabel = it.detail.noReleasedEpisodes
+  } else {
     movieResume = startAt(meta.id)
     if (movieResume > 0) mainLabel = it.detail.resumeFrom(formatClock(movieResume))
   }
-  const chooseAction = (): void =>
-    isSeries && next ? play(meta, next.episode, 'choose', next.resumeSec) : play(meta, undefined, 'choose')
+  const chooseAction = (): void => {
+    if (type === 'series') {
+      if (next) play(meta, next.episode, 'choose', next.resumeSec)
+      return
+    }
+    play(meta, undefined, 'choose')
+  }
 
   const summary = isSeries ? watchedSummary(meta.videos, watchedIds) : null
   const movieWatched = !isSeries && watchedIds.has(meta.id)
@@ -218,11 +273,11 @@ export function DetailPage(): JSX.Element {
           )}
           <div className="mt-2 flex flex-wrap gap-3">
             <span data-tour="detail-play">
-              <Button size="lg" variant="primary" icon={<Play className="h-6 w-6 fill-current" />} onClick={mainAction}>
+              <Button size="lg" variant="primary" disabled={!canPlay} icon={<Play className="h-6 w-6 fill-current" />} onClick={mainAction}>
                 {mainLabel}
               </Button>
             </span>
-            <Button size="lg" icon={<ListVideo className="h-6 w-6" />} onClick={chooseAction}>{it.common.chooseSource}</Button>
+            <Button size="lg" disabled={!canPlay} icon={<ListVideo className="h-6 w-6" />} onClick={chooseAction}>{it.common.chooseSource}</Button>
             <span data-tour="detail-later">
               <Button
                 size="lg"

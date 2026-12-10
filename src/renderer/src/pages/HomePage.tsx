@@ -4,7 +4,7 @@ import { it } from '@shared/i18n/it'
 import type { CatalogRow, MetaPreview } from '@shared/types'
 import { api } from '../lib/api'
 import { percent } from '../lib/format'
-import { videoIdToCode } from '../lib/episodes'
+import { episodeLongLabel, videoIdToLongLabel } from '../lib/episodes'
 import { useAsync } from '../hooks/useAsync'
 import { CatalogRowView, ScrollRow } from '../components/Row'
 import { PosterCard, PosterSkeleton } from '../components/PosterCard'
@@ -65,9 +65,10 @@ export function HomePage(): JSX.Element {
         <ScrollRow title={it.home.continueWatching}>
           {cont.data.map((c) => {
             const code = c.nextEpisode
-              ? `${it.home.nextEpisode} S${c.nextEpisode.season} E${c.nextEpisode.episode}`
-              : videoIdToCode(c.videoId)
+              ? `${it.home.nextEpisode} ${episodeLongLabel(c.nextEpisode)}`
+              : videoIdToLongLabel(c.videoId)
             const pct = c.progress ? percent(c.progress.positionSec, c.progress.durationSec) : undefined
+            const resumeSec = c.nextEpisode ? 0 : c.progress ? Math.floor(c.progress.positionSec) : undefined
             return (
               <PosterCard
                 key={`${c.meta.id}-${c.videoId}`}
@@ -75,6 +76,7 @@ export function HomePage(): JSX.Element {
                 progress={pct}
                 sublabel={code}
                 autoplayVideoId={c.nextEpisode?.id ?? c.videoId}
+                autoplayResumeSec={resumeSec}
               />
             )
           })}
