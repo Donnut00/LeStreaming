@@ -323,6 +323,8 @@ export type SecretKey =
   | 'trakt:accessToken'
   | 'trakt:refreshToken'
   | 'aiostreams:encryptedPassword'
+  | 'aiostreams:password'
+  | 'trakt:tokenExpiresAt'
 
 export interface SecretStatus {
   exists: boolean
