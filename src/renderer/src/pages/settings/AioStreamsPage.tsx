@@ -12,23 +12,29 @@ export function AioStreamsPage(): JSX.Element {
   const configured = isAioStreamsConfigured(aio)
   const instanceHost = safeHost(aio.instance) ?? aio.instance
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <SectionTitle back title={it.aio.title} intro={it.aio.intro} />
-      <div className="grid gap-3 rounded-2xl bg-surface p-6 text-lg md:grid-cols-3">
-        <div>
-          <div className="text-base text-text-muted">{it.aio.status}</div>
-          <div className={`flex items-center gap-2 font-bold ${configured ? 'text-good' : 'text-amber-300'}`}>
-            {configured ? <CheckCircle2 className="h-6 w-6" /> : <CircleSlash className="h-6 w-6" />}
-            {configured ? it.aio.configured : it.aio.notConfigured}
+      <div className="grid divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel md:grid-cols-3 md:divide-x md:divide-y-0">
+        <div className="px-5 py-4">
+          <div className="text-sm text-ink-muted">{it.aio.status}</div>
+          <div
+            className={`mt-1 flex items-center gap-2 text-base font-semibold ${
+              configured ? 'text-semantic-good' : 'text-semantic-warn'
+            }`}
+          >
+            {configured ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <CircleSlash className="h-4 w-4 shrink-0" />}
+            <span>{configured ? it.aio.configured : it.aio.notConfigured}</span>
           </div>
         </div>
-        <div>
-          <div className="text-base text-text-muted">{it.aio.instance}</div>
-          <div className="break-all font-semibold">{instanceHost}</div>
+        <div className="px-5 py-4">
+          <div className="text-sm text-ink-muted">{it.aio.instance}</div>
+          <div className="mt-1 break-all font-mono text-sm font-medium text-ink-primary">{instanceHost}</div>
         </div>
-        <div>
-          <div className="text-base text-text-muted">{it.aio.lastSync}</div>
-          <div className="font-semibold">{aio.lastSyncedAt ? formatDate(new Date(aio.lastSyncedAt).toISOString()) : it.aio.never}</div>
+        <div className="px-5 py-4">
+          <div className="text-sm text-ink-muted">{it.aio.lastSync}</div>
+          <div className="mt-1 font-mono text-sm font-medium tabular-nums text-ink-primary">
+            {aio.lastSyncedAt ? formatDate(new Date(aio.lastSyncedAt).toISOString()) : it.aio.never}
+          </div>
         </div>
       </div>
       <AioImportForm onDone={() => void reload()} />

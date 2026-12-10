@@ -4,7 +4,7 @@ import { SectionTitle } from './SectionTitle'
 
 export function TmdbPage(): JSX.Element {
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       <SectionTitle back title={it.tmdb.title} intro={it.tmdb.intro} />
       <TmdbKeyForm />
     </div>

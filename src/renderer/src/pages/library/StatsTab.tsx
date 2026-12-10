@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, BarChart3, CalendarDays, Clapperboard, Clock, Tv } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { it } from '@shared/i18n/it'
@@ -11,20 +11,33 @@ import { Skeleton } from '../../components/ui/Skeleton'
 
 function StatCard({ icon, label, value }: { icon: ReactNode; label: string; value: string }): JSX.Element {
   return (
-    <div className="flex flex-col gap-3 rounded-2xl bg-gradient-to-br from-surface-2 to-surface p-6 ring-1 ring-white/10">
-      <div className="flex items-center gap-3 text-lg text-text-muted">{icon}{label}</div>
-      <div className="text-4xl font-extrabold tracking-tight">{value}</div>
+    <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-5">
+      <div className="flex items-center gap-2.5 text-sm font-medium text-ink-muted">
+        <span className="text-ink-subtle">{icon}</span>
+        <span>{label}</span>
+      </div>
+      <div className="font-mono text-3xl font-bold tracking-tight tabular-nums text-ink-primary">{value}</div>
     </div>
   )
 }
 
 export function StatsTab(): JSX.Element {
+  const navigate = useNavigate()
   const q = useAsync(() => api().libraryGetStats(), [], ['library:changed'])
-  if (q.loading && !q.data) return <Skeleton className="h-64 w-full" />
+
+  if (q.loading && !q.data) {
+    return (
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} className="h-28 w-full" />
+        ))}
+      </div>
+    )
+  }
   if (q.error && !q.data) {
     return (
       <EmptyState
-        icon={<AlertTriangle className="h-14 w-14 text-amber-400" />}
+        icon={<AlertTriangle className="h-7 w-7 text-semantic-warn" />}
         title={it.errors.loadFailed}
         body={q.error}
         action={<Button variant="primary" onClick={q.reload}>{it.common.retry}</Button>}
@@ -33,39 +46,58 @@ export function StatsTab(): JSX.Element {
   }
   const s = q.data
   if (!s || (s.totalWatchSec === 0 && s.moviesCount === 0 && s.episodesCount === 0)) {
-    return <EmptyState icon={<BarChart3 className="h-14 w-14" />} title={it.library.noStats} />
+    return (
+      <EmptyState
+        icon={<BarChart3 className="h-7 w-7" />}
+        title={it.library.noStats}
+        action={
+          <Button variant="primary" onClick={() => navigate('/')}>
+            {it.library.browseTitles}
+          </Button>
+        }
+      />
+    )
   }
   const top = [...s.perSeries].sort((a, b) => b.watchSec - a.watchSec).slice(0, 5)
   return (
     <div className="flex flex-col gap-10">
       {q.error && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/15 px-4 py-3 text-base text-amber-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-semantic-warn/30 bg-panel px-4 py-3 text-base text-semantic-warn">
           <span>{it.errors.staleWarning}</span>
           <Button onClick={q.reload}>{it.common.retry}</Button>
         </div>
       )}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-5">
-        <StatCard icon={<Clock className="h-6 w-6" />} label={it.library.statTotal} value={formatHoursMinutes(s.totalWatchSec)} />
-        <StatCard icon={<CalendarDays className="h-6 w-6" />} label={it.library.stat30} value={formatHoursMinutes(s.last30DaysSec)} />
-        <StatCard icon={<Clapperboard className="h-6 w-6" />} label={it.library.statMovies} value={String(s.moviesCount)} />
-        <StatCard icon={<Tv className="h-6 w-6" />} label={it.library.statEpisodes} value={String(s.episodesCount)} />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard icon={<Clock className="h-4 w-4" />} label={it.library.statTotal} value={formatHoursMinutes(s.totalWatchSec)} />
+        <StatCard icon={<CalendarDays className="h-4 w-4" />} label={it.library.stat30} value={formatHoursMinutes(s.last30DaysSec)} />
+        <StatCard icon={<Clapperboard className="h-4 w-4" />} label={it.library.statMovies} value={String(s.moviesCount)} />
+        <StatCard icon={<Tv className="h-4 w-4" />} label={it.library.statEpisodes} value={String(s.episodesCount)} />
       </div>
       {top.length > 0 && (
         <section>
-          <h2 className="mb-4 text-2xl font-bold">{it.library.topSeries}</h2>
-          <ol className="flex flex-col gap-3">
+          <h2 className="mb-4 font-display text-xl font-semibold tracking-tight text-ink-primary">
+            {it.library.topSeries}
+          </h2>
+          <ol className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
             {top.map((t, i) => (
               <li key={t.metaId}>
-                <Link to={`/detail/series/${encodeURIComponent(t.metaId)}`} className="flex items-center gap-5 rounded-2xl bg-surface p-3 pr-6 hover:bg-surface-hover">
-                  <span className="w-8 text-center text-2xl font-extrabold text-text-muted">{i + 1}</span>
-                  <div className="h-24 w-16 shrink-0 overflow-hidden rounded-lg bg-surface-2">
+                <Link
+                  to={`/detail/series/${encodeURIComponent(t.metaId)}`}
+                  className="flex items-center gap-4 px-4 py-3 transition-colors duration-150 ease-out hover:bg-panel-hover"
+                >
+                  <span className="w-7 shrink-0 text-center font-mono text-base font-semibold tabular-nums text-ink-subtle">
+                    {i + 1}
+                  </span>
+                  <div className="h-16 w-11 shrink-0 overflow-hidden rounded-md border border-line bg-elevated">
                     {t.poster && <img src={t.poster} alt="" className="h-full w-full object-cover" />}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xl font-bold">{t.name}</div>
-                    <div className="text-base text-text-muted">{it.library.episodesSeen(t.episodesWatched)}</div>
+                    <div className="truncate text-base font-semibold text-ink-primary">{t.name}</div>
+                    <div className="mt-0.5 text-sm text-ink-muted">{it.library.episodesSeen(t.episodesWatched)}</div>
                   </div>
-                  <div className="text-xl font-bold">{formatHoursMinutes(t.watchSec)}</div>
+                  <div className="shrink-0 font-mono text-base font-semibold tabular-nums text-ink-primary">
+                    {formatHoursMinutes(t.watchSec)}
+                  </div>
                 </Link>
               </li>
             ))}

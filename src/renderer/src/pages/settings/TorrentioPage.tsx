@@ -7,7 +7,7 @@ import { parseLimitInput, parseSize, validateAndBuildSize } from '../../lib/torr
 import { useSettings } from '../../store/settingsStore'
 import { toast } from '../../store/toastStore'
 import { Button } from '../../components/ui/Button'
-import { Field, TextInput } from '../../components/ui/Field'
+import { Field, FieldGroup, TextInput } from '../../components/ui/Field'
 import { SectionTitle } from './SectionTitle'
 import {
   TORRENTIO_DEBRID_OPTIONS,
@@ -18,16 +18,41 @@ import {
   type Option
 } from '@shared/torrentioOptions'
 
-function CheckGroup({ options, value, onChange, cols = 'md:grid-cols-2' }: { options: Option[]; value: string[]; onChange: (v: string[]) => void; cols?: string }): JSX.Element {
+function CheckGroup({
+  options,
+  value,
+  onChange,
+  cols = 'md:grid-cols-2'
+}: {
+  options: Option[]
+  value: string[]
+  onChange: (v: string[]) => void
+  cols?: string
+}): JSX.Element {
   const toggle = (v: string): void => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v])
   return (
     <div className={`grid gap-2 ${cols}`}>
-      {options.map((o) => (
-        <label key={o.value} className="flex min-h-[48px] cursor-pointer items-center gap-3 rounded-xl bg-white/5 px-4 py-2 text-lg hover:bg-white/10">
-          <input type="checkbox" className="h-6 w-6 shrink-0" checked={value.includes(o.value)} onChange={() => toggle(o.value)} />
-          {o.label}
-        </label>
-      ))}
+      {options.map((o) => {
+        const checked = value.includes(o.value)
+        return (
+          <label
+            key={o.value}
+            className={`flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg border px-3.5 py-2 text-sm font-medium transition duration-150 ease-out ${
+              checked
+                ? 'border-line-strong bg-elevated text-ink-primary'
+                : 'border-line bg-canvas text-ink-muted hover:border-line-strong hover:text-ink-primary'
+            }`}
+          >
+            <input
+              type="checkbox"
+              className="h-4 w-4 shrink-0"
+              checked={checked}
+              onChange={() => toggle(o.value)}
+            />
+            <span>{o.label}</span>
+          </label>
+        )
+      })}
     </div>
   )
 }
@@ -83,92 +108,119 @@ export function TorrentioPage(): JSX.Element {
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <SectionTitle back title={it.torrentio.title} intro={it.torrentio.intro} />
 
-      <Field label={it.torrentio.providers} help={it.torrentio.providersHelp}>
-        <CheckGroup options={TORRENTIO_PROVIDERS} value={cfg.providers} onChange={(v) => set({ providers: v })} cols="md:grid-cols-2" />
-      </Field>
+      <FieldGroup>
+        <Field grouped label={it.torrentio.providers} description={it.torrentio.providersHelp}>
+          <CheckGroup options={TORRENTIO_PROVIDERS} value={cfg.providers} onChange={(v) => set({ providers: v })} cols="md:grid-cols-2" />
+        </Field>
 
-      <Field label={it.torrentio.sort} help={it.torrentio.sortHelp}>
-        <div className="flex flex-col gap-2" role="radiogroup" aria-label={it.torrentio.sort}>
-          {TORRENTIO_SORT.map((o) => (
-            <label key={o.value} className="flex min-h-[56px] cursor-pointer items-center gap-4 rounded-xl bg-white/5 px-4 py-2 hover:bg-white/10">
-              <input type="radio" name="torrentio-sort" className="h-6 w-6" checked={cfg.sort === o.value} onChange={() => set({ sort: o.value as TorrentioConfig['sort'] })} />
-              <span>
-                <span className="block text-lg font-semibold">{o.label}</span>
-                <span className="block text-base text-text-muted">{o.help}</span>
-              </span>
+        <Field grouped label={it.torrentio.sort} description={it.torrentio.sortHelp}>
+          <div className="flex flex-col gap-2" role="radiogroup" aria-label={it.torrentio.sort}>
+            {TORRENTIO_SORT.map((o) => {
+              const selected = cfg.sort === o.value
+              return (
+                <label
+                  key={o.value}
+                  className={`flex min-h-[48px] cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 transition duration-150 ease-out ${
+                    selected
+                      ? 'border-line-strong bg-elevated text-ink-primary'
+                      : 'border-line bg-canvas text-ink-muted hover:border-line-strong hover:text-ink-primary'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="torrentio-sort"
+                    className="mt-1 h-4 w-4 shrink-0"
+                    checked={selected}
+                    onChange={() => set({ sort: o.value as TorrentioConfig['sort'] })}
+                  />
+                  <span>
+                    <span className="block text-base font-medium text-ink-primary">{o.label}</span>
+                    <span className="block text-sm text-ink-muted">{o.help}</span>
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+        </Field>
+
+        <Field grouped label={it.torrentio.languages} description={it.torrentio.languagesHelp}>
+          <CheckGroup options={TORRENTIO_LANGUAGES} value={cfg.languages} onChange={(v) => set({ languages: v })} cols="md:grid-cols-2 xl:grid-cols-3" />
+        </Field>
+
+        <Field grouped label={it.torrentio.exclude} description={it.torrentio.excludeHelp}>
+          <CheckGroup options={TORRENTIO_QUALITY_FILTER} value={cfg.qualityfilter} onChange={(v) => set({ qualityfilter: v })} />
+        </Field>
+
+        <Field inline grouped label={it.torrentio.limit} description={it.torrentio.limitHelp}>
+          <div className="w-44">
+            <TextInput
+              type="number"
+              min={0}
+              inputMode="numeric"
+              className="font-mono tabular-nums"
+              placeholder={it.torrentio.limitPlaceholder}
+              aria-label={it.torrentio.limit}
+              value={cfg.limit ?? ''}
+              onChange={(e) => set({ limit: parseLimitInput(e.target.value) })}
+            />
+          </div>
+        </Field>
+
+        <Field grouped label={`${it.torrentio.sizeMovie} / ${it.torrentio.sizeSeries}`} description={it.torrentio.sizeHelp}>
+          <div className="flex flex-wrap gap-4">
+            <label className="flex flex-col gap-1.5 text-sm font-medium text-ink-muted">
+              {it.torrentio.sizeMovie}
+              <TextInput
+                className="w-40 font-mono tabular-nums"
+                inputMode="decimal"
+                value={size.movie}
+                onChange={(e) => {
+                  setSizeError(null)
+                  setSize((s) => ({ ...s, movie: e.target.value }))
+                }}
+              />
             </label>
-          ))}
+            <label className="flex flex-col gap-1.5 text-sm font-medium text-ink-muted">
+              {it.torrentio.sizeSeries}
+              <TextInput
+                className="w-40 font-mono tabular-nums"
+                inputMode="decimal"
+                value={size.series}
+                onChange={(e) => {
+                  setSizeError(null)
+                  setSize((s) => ({ ...s, series: e.target.value }))
+                }}
+              />
+            </label>
+          </div>
+          {Boolean(size.movie.trim()) !== Boolean(size.series.trim()) && (
+            <p className="mt-2 text-sm text-ink-muted">{it.torrentio.sizeSingleNote}</p>
+          )}
+          {sizeError && (
+            <p className="mt-2 text-sm font-medium text-semantic-danger" role="alert">
+              {sizeError}
+            </p>
+          )}
+        </Field>
+
+        <Field grouped label={it.torrentio.debridOpts} description={it.torrentio.debridOptsHelp}>
+          <CheckGroup options={TORRENTIO_DEBRID_OPTIONS} value={cfg.debridoptions} onChange={(v) => set({ debridoptions: v })} cols="" />
+        </Field>
+      </FieldGroup>
+
+      <div className="sticky bottom-0 bg-canvas pb-2 pt-3">
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line-strong bg-panel p-4 shadow-[0_16px_40px_rgba(0,0,0,0.6)]">
+          <Button variant="primary" loading={busy} onClick={() => void save()}>
+            {it.torrentio.save}
+          </Button>
+          <Button disabled={busy} icon={<ExternalLink className="h-4 w-4" />} onClick={() => void openOfficial()}>
+            {it.torrentio.official}
+          </Button>
+          <span className="text-sm text-ink-muted">{it.torrentio.officialHelp}</span>
         </div>
-      </Field>
-
-      <Field label={it.torrentio.languages} help={it.torrentio.languagesHelp} description={it.torrentio.languagesHelp}>
-        <CheckGroup options={TORRENTIO_LANGUAGES} value={cfg.languages} onChange={(v) => set({ languages: v })} cols="md:grid-cols-2 xl:grid-cols-3" />
-      </Field>
-
-      <Field label={it.torrentio.exclude} help={it.torrentio.excludeHelp} description={it.torrentio.excludeHelp}>
-        <CheckGroup options={TORRENTIO_QUALITY_FILTER} value={cfg.qualityfilter} onChange={(v) => set({ qualityfilter: v })} />
-      </Field>
-
-      <Field label={it.torrentio.limit} help={it.torrentio.limitHelp} description={it.torrentio.limitHelp}>
-        <div className="w-48">
-          <TextInput
-            type="number"
-            min={0}
-            inputMode="numeric"
-            placeholder={it.torrentio.limitPlaceholder}
-            aria-label={it.torrentio.limit}
-            value={cfg.limit ?? ''}
-            onChange={(e) => set({ limit: parseLimitInput(e.target.value) })}
-          />
-        </div>
-      </Field>
-
-      <Field label={`${it.torrentio.sizeMovie} / ${it.torrentio.sizeSeries}`} help={it.torrentio.sizeHelp} description={it.torrentio.sizeHelp}>
-        <div className="flex flex-wrap gap-5">
-          <label className="flex flex-col gap-1 text-base font-semibold">
-            {it.torrentio.sizeMovie}
-            <TextInput
-              className="w-44"
-              inputMode="decimal"
-              value={size.movie}
-              onChange={(e) => {
-                setSizeError(null)
-                setSize((s) => ({ ...s, movie: e.target.value }))
-              }}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-base font-semibold">
-            {it.torrentio.sizeSeries}
-            <TextInput
-              className="w-44"
-              inputMode="decimal"
-              value={size.series}
-              onChange={(e) => {
-                setSizeError(null)
-                setSize((s) => ({ ...s, series: e.target.value }))
-              }}
-            />
-          </label>
-        </div>
-        {(Boolean(size.movie.trim()) !== Boolean(size.series.trim())) && (
-          <p className="mt-2 text-sm text-text-muted">{it.torrentio.sizeSingleNote}</p>
-        )}
-        {sizeError && (
-          <p className="mt-2 text-base font-semibold text-red-300" role="alert">{sizeError}</p>
-        )}
-      </Field>
-
-      <Field label={it.torrentio.debridOpts} help={it.torrentio.debridOptsHelp} description={it.torrentio.debridOptsHelp}>
-        <CheckGroup options={TORRENTIO_DEBRID_OPTIONS} value={cfg.debridoptions} onChange={(v) => set({ debridoptions: v })} cols="" />
-      </Field>
-
-      <div className="sticky bottom-0 -mx-2 flex flex-wrap items-center gap-4 rounded-2xl border border-white/10 bg-surface-2 p-4 shadow-2xl">
-        <Button size="lg" variant="primary" loading={busy} onClick={() => void save()}>{it.torrentio.save}</Button>
-        <Button size="lg" disabled={busy} icon={<ExternalLink className="h-5 w-5" />} onClick={() => void openOfficial()}>{it.torrentio.official}</Button>
-        <span className="text-base text-text-muted">{it.torrentio.officialHelp}</span>
       </div>
     </div>
   )

@@ -83,27 +83,27 @@ export function CoachMarks(): JSX.Element | null {
   return (
     <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true" aria-live="polite">
       <div
-        className="pointer-events-none absolute rounded-2xl transition-all duration-300"
+        className="pointer-events-none absolute rounded-xl transition-all duration-200 ease-out"
         style={{
-          top: rect.top - 8,
-          left: rect.left - 8,
-          width: rect.width + 16,
-          height: rect.height + 16,
-          boxShadow: '0 0 0 9999px rgba(0,0,0,0.72), 0 0 0 4px #ffffff'
+          top: rect.top - 6,
+          left: rect.left - 6,
+          width: rect.width + 12,
+          height: rect.height + 12,
+          boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.75), 0 0 0 2px #F5F5F4'
         }}
       />
       <div
         ref={bubbleRef}
         tabIndex={-1}
-        className="absolute w-[26rem] max-w-[calc(100vw-2rem)] animate-fade-in overflow-y-auto rounded-2xl bg-white p-6 text-black shadow-2xl outline-none"
+        className="absolute w-[25rem] max-w-[calc(100vw-2rem)] animate-fade-in overflow-y-auto rounded-xl border border-line-strong bg-panel p-6 text-ink-primary shadow-[0_24px_64px_rgba(0,0,0,0.75)] outline-none"
         style={{ top: pos.top, left: pos.left, maxHeight: pos.maxHeight }}
       >
-        <p className="mb-5 text-xl font-medium leading-snug">{step.text}</p>
+        <p className="mb-5 text-base font-medium leading-relaxed text-ink-primary">{step.text}</p>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => finish(true)}
-            className="rounded-lg px-2 py-2 text-base font-medium text-neutral-600 underline hover:text-black"
+            className="min-h-[44px] rounded-lg px-2 py-2 text-sm font-medium text-ink-muted underline underline-offset-4 transition duration-150 ease-out hover:text-ink-primary"
           >
             {it.tour.never}
           </button>
@@ -113,7 +113,9 @@ export function CoachMarks(): JSX.Element | null {
             <Button variant="primary" onClick={next}>{it.tour.next}</Button>
           )}
         </div>
-        <div className="mt-3 text-center text-base text-neutral-500">{position + 1} / {available.length}</div>
+        <div className="mt-3 text-center font-mono text-xs tabular-nums text-ink-subtle">
+          {position + 1} / {available.length}
+        </div>
       </div>
     </div>
   )

@@ -7,7 +7,7 @@ import { useSettings } from '../../store/settingsStore'
 import { useSettingSaver } from '../../hooks/useSettingSaver'
 import { toast } from '../../store/toastStore'
 import { Button } from '../../components/ui/Button'
-import { TextInput } from '../../components/ui/Field'
+import { Field, FieldGroup, TextInput } from '../../components/ui/Field'
 import { SectionTitle } from './SectionTitle'
 
 type Flow =
@@ -104,66 +104,81 @@ export function TraktPage(): JSX.Element {
   const loginActive = flow.kind === 'starting' || flow.kind === 'waiting'
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <SectionTitle back title={it.trakt.title} intro={it.trakt.intro} />
 
-      <div className="rounded-2xl bg-surface p-6">
-        <label htmlFor="trakt-id" className="mb-1 block text-xl font-semibold">{it.trakt.clientId}</label>
-        <p className="mb-4 text-base text-text-muted">{it.trakt.clientIdHelp}</p>
-        <div className="flex flex-wrap gap-3">
-          <div className="min-w-[18rem] flex-1">
-            <TextInput
-              id="trakt-id"
-              value={clientId}
-              disabled={loginActive}
-              onChange={(e) => setClientId(e.target.value)}
-              autoComplete="off"
-            />
-          </div>
-          <Button
-            size="lg"
-            variant="primary"
-            disabled={loginActive || clientId.trim() === savedId}
-            onClick={() => void save({ keys: { traktClientId: clientId.trim() } })}
-          >
-            {it.trakt.saveId}
-          </Button>
-        </div>
-      </div>
-
-      <div className="rounded-2xl bg-surface p-6">
-        {connected && flow.kind === 'idle' ? (
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3 text-xl font-semibold text-good">
-              <CheckCircle2 className="h-7 w-7" /> {username ? it.trakt.connectedAs(username) : it.trakt.connected}
+      <FieldGroup>
+        <Field grouped label={it.trakt.clientId} description={it.trakt.clientIdHelp}>
+          <div className="flex flex-wrap gap-3">
+            <div className="min-w-[16rem] flex-1">
+              <TextInput
+                id="trakt-id"
+                value={clientId}
+                disabled={loginActive}
+                onChange={(e) => setClientId(e.target.value)}
+                autoComplete="off"
+              />
             </div>
-            <Button variant="danger" onClick={() => void disconnect()}>{it.trakt.disconnect}</Button>
+            <Button
+              variant="primary"
+              disabled={loginActive || clientId.trim() === savedId}
+              onClick={() => void save({ keys: { traktClientId: clientId.trim() } })}
+            >
+              {it.trakt.saveId}
+            </Button>
           </div>
-        ) : flow.kind === 'waiting' ? (
-          <div className="flex flex-col gap-5">
-            <h3 className="text-2xl font-bold">{it.trakt.stepTitle}</h3>
-            <div>
-              <div className="mb-2 text-lg">{it.trakt.step1}</div>
-              <div className="flex flex-wrap items-center gap-4">
-                <span className="break-all text-2xl font-bold text-sky-300">{flow.code.verificationUrl}</span>
-                <Button icon={<ExternalLink className="h-5 w-5" />} onClick={() => openExternal(flow.code.verificationUrl)}>{it.trakt.openUrl}</Button>
+        </Field>
+
+        <div className="px-5 py-5">
+          {connected && flow.kind === 'idle' ? (
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5 text-base font-semibold text-semantic-good">
+                <CheckCircle2 className="h-5 w-5 shrink-0" />
+                <span>{username ? it.trakt.connectedAs(username) : it.trakt.connected}</span>
+              </div>
+              <Button variant="danger" onClick={() => void disconnect()}>
+                {it.trakt.disconnect}
+              </Button>
+            </div>
+          ) : flow.kind === 'waiting' ? (
+            <div className="flex flex-col gap-5">
+              <h3 className="font-display text-lg font-semibold text-ink-primary">{it.trakt.stepTitle}</h3>
+              <div>
+                <div className="mb-2 text-sm text-ink-muted">{it.trakt.step1}</div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="break-all font-mono text-base font-semibold text-semantic-info">
+                    {flow.code.verificationUrl}
+                  </span>
+                  <Button icon={<ExternalLink className="h-4 w-4" />} onClick={() => openExternal(flow.code.verificationUrl)}>
+                    {it.trakt.openUrl}
+                  </Button>
+                </div>
+              </div>
+              <div>
+                <div className="mb-2 text-sm text-ink-muted">{it.trakt.step2}</div>
+                <div className="inline-block rounded-lg border border-line-strong bg-canvas px-6 py-3 font-mono text-3xl font-bold tracking-[0.28em] text-ink-primary">
+                  {flow.code.userCode}
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5 text-sm text-ink-muted" role="status">
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-ink-primary" />
+                <span>{it.trakt.waiting}</span>
               </div>
             </div>
-            <div>
-              <div className="mb-2 text-lg">{it.trakt.step2}</div>
-              <div className="inline-block rounded-2xl bg-white px-8 py-4 font-mono text-5xl font-extrabold tracking-[0.3em] text-black">{flow.code.userCode}</div>
+          ) : (
+            <div className="flex flex-col items-start gap-4">
+              {flow.kind === 'failed' && (
+                <div className="w-full rounded-lg border border-semantic-danger/30 bg-canvas px-4 py-3 text-sm text-semantic-danger">
+                  {flow.message}
+                </div>
+              )}
+              <Button variant="primary" loading={flow.kind === 'starting'} onClick={() => void connect()}>
+                {it.trakt.connect}
+              </Button>
             </div>
-            <div className="flex items-center gap-3 text-lg text-text-muted" role="status">
-              <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" /> {it.trakt.waiting}
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-col items-start gap-4">
-            {flow.kind === 'failed' && <div className="rounded-xl bg-red-500/15 p-4 text-lg text-red-200">{flow.message}</div>}
-            <Button size="lg" variant="primary" loading={flow.kind === 'starting'} onClick={() => void connect()}>{it.trakt.connect}</Button>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      </FieldGroup>
     </div>
   )
 }

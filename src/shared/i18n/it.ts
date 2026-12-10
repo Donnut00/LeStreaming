@@ -143,9 +143,13 @@ export const it = {
   },
   library: {
     title: 'Libreria',
+    tabWatching: 'Stai guardando',
     tabLater: 'Guarda dopo',
     tabWatched: 'Già visti',
     tabStats: 'Statistiche',
+    watchingEmptyTitle: 'Non stai guardando nulla al momento',
+    watchingEmptyBody: 'Quando inizi un film o una serie, lo ritroverai qui per riprendere subito.',
+    browseTitles: 'Sfoglia i titoli',
     laterHelp:
       'I titoli che vuoi guardare. Trascinali, oppure usa le frecce ↑ ↓, per decidere cosa vedere per primo.',
     laterEmptyTitle: 'La lista è vuota',
@@ -179,6 +183,7 @@ export const it = {
     tutorialsHelp:
       'Piccoli fumetti che ti spiegano come usare ogni pagina, la prima volta che la apri.',
     tutorialsReset: 'Rivedi i suggerimenti',
+    tutorialsResetHelp: 'Ripristina i fumetti guida per vederli di nuovo su ogni pagina.',
     tutorialsResetDone: 'Ok! I suggerimenti ricompariranno nelle pagine.',
     textSize: 'Dimensione del testo',
     textSizeHelp: 'Ingrandisce tutte le scritte dell’app, se fai fatica a leggere.',

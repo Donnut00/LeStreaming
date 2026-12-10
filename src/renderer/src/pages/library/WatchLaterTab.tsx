@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   DndContext,
   KeyboardSensor,
@@ -38,7 +38,9 @@ function SortableRow({ item, index, last, disabled, onMove, onRemove }: RowProps
     <li
       ref={setNodeRef}
       style={style}
-      className={`flex items-center gap-4 rounded-2xl bg-surface p-3 pr-4 ${isDragging ? 'z-10 opacity-80 shadow-2xl ring-2 ring-white/50' : ''}`}
+      className={`flex items-center gap-4 rounded-xl border border-line bg-panel px-4 py-3 transition-colors duration-150 ease-out hover:border-line-strong ${
+        isDragging ? 'z-10 border-line-strong bg-elevated opacity-90 shadow-[0_16px_40px_rgba(0,0,0,0.6)]' : ''
+      }`}
     >
       <button
         ref={setActivatorNodeRef}
@@ -48,32 +50,35 @@ function SortableRow({ item, index, last, disabled, onMove, onRemove }: RowProps
         disabled={disabled}
         aria-label={it.library.drag}
         title={it.library.drag}
-        className="flex h-14 w-10 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg text-text-muted hover:bg-white/10 hover:text-white active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-30"
+        className="flex h-11 w-9 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg text-ink-muted transition duration-150 ease-out hover:bg-white/[0.08] hover:text-ink-primary active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-30"
       >
-        <GripVertical className="h-7 w-7" />
+        <GripVertical className="h-5 w-5" />
       </button>
-      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-accent text-2xl font-extrabold">{index + 1}</div>
-      <Link to={`/detail/${item.type}/${encodeURIComponent(item.id)}`} className="flex min-w-0 flex-1 items-center gap-4 rounded-xl">
-        <div className="h-24 w-16 shrink-0 overflow-hidden rounded-lg bg-surface-2">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-elevated font-mono text-sm font-semibold tabular-nums text-ink-muted">
+        {index + 1}
+      </div>
+      <Link to={`/detail/${item.type}/${encodeURIComponent(item.id)}`} className="flex min-w-0 flex-1 items-center gap-4 rounded-lg">
+        <div className="h-20 w-14 shrink-0 overflow-hidden rounded-md border border-line bg-elevated">
           {item.poster && <img src={item.poster} alt="" className="h-full w-full object-cover" draggable={false} />}
         </div>
         <div className="min-w-0">
-          <div className="truncate text-xl font-bold">{item.name}</div>
-          <div className="text-base text-text-muted">
-            {item.type === 'movie' ? 'Film' : 'Serie'}{item.year ? ` · ${item.year}` : ''}
+          <div className="truncate text-base font-semibold text-ink-primary">{item.name}</div>
+          <div className="mt-0.5 text-sm text-ink-muted">
+            {item.type === 'movie' ? 'Film' : 'Serie'}
+            {item.year ? <span className="font-mono tabular-nums"> · {item.year}</span> : ''}
           </div>
         </div>
       </Link>
-      <div className="flex shrink-0 gap-2">
+      <div className="flex shrink-0 items-center gap-2">
         <button
           type="button"
           disabled={disabled || index === 0}
           onClick={() => onMove('up')}
           aria-label={`${it.library.moveUp}: ${item.name}`}
           title={it.library.moveUp}
-          className="flex h-14 w-14 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30"
+          className="flex h-11 w-11 items-center justify-center rounded-lg border border-line bg-elevated text-ink-primary transition duration-150 ease-out hover:border-line-strong hover:bg-panel-hover disabled:cursor-not-allowed disabled:opacity-35"
         >
-          <ArrowUp className="h-7 w-7" />
+          <ArrowUp className="h-5 w-5" />
         </button>
         <button
           type="button"
@@ -81,9 +86,9 @@ function SortableRow({ item, index, last, disabled, onMove, onRemove }: RowProps
           onClick={() => onMove('down')}
           aria-label={`${it.library.moveDown}: ${item.name}`}
           title={it.library.moveDown}
-          className="flex h-14 w-14 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-30"
+          className="flex h-11 w-11 items-center justify-center rounded-lg border border-line bg-elevated text-ink-primary transition duration-150 ease-out hover:border-line-strong hover:bg-panel-hover disabled:cursor-not-allowed disabled:opacity-35"
         >
-          <ArrowDown className="h-7 w-7" />
+          <ArrowDown className="h-5 w-5" />
         </button>
         <button
           type="button"
@@ -91,9 +96,9 @@ function SortableRow({ item, index, last, disabled, onMove, onRemove }: RowProps
           onClick={onRemove}
           aria-label={`${it.common.remove}: ${item.name}`}
           title={it.common.remove}
-          className="flex h-14 w-14 items-center justify-center rounded-xl bg-red-900/40 text-red-200 hover:bg-red-800 disabled:opacity-30"
+          className="flex h-11 w-11 items-center justify-center rounded-lg border border-line bg-elevated text-ink-muted transition duration-150 ease-out hover:border-[#EF4444]/40 hover:bg-[#991B1B] hover:text-[#FEF2F2] disabled:cursor-not-allowed disabled:opacity-35"
         >
-          <X className="h-7 w-7" />
+          <X className="h-5 w-5" />
         </button>
       </div>
     </li>
@@ -101,6 +106,7 @@ function SortableRow({ item, index, last, disabled, onMove, onRemove }: RowProps
 }
 
 export function WatchLaterTab(): JSX.Element {
+  const navigate = useNavigate()
   const q = useAsync(() => api().libraryGetWatchLater(), [], ['library:changed'])
   const [items, setItems] = useState<WatchLaterItem[]>([])
   const [saving, setSaving] = useState(false)
@@ -156,12 +162,12 @@ export function WatchLaterTab(): JSX.Element {
   }
 
   if (q.loading && !q.data) {
-    return <div className="flex flex-col gap-3">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-28 w-full" />)}</div>
+    return <div className="flex flex-col gap-3">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-24 w-full" />)}</div>
   }
   if (q.error && !q.data) {
     return (
       <EmptyState
-        icon={<AlertTriangle className="h-14 w-14 text-amber-400" />}
+        icon={<AlertTriangle className="h-7 w-7 text-semantic-warn" />}
         title={it.errors.loadFailed}
         body={q.error}
         action={<Button variant="primary" onClick={q.reload}>{it.common.retry}</Button>}
@@ -169,24 +175,35 @@ export function WatchLaterTab(): JSX.Element {
     )
   }
   if (items.length === 0) {
-    return <EmptyState icon={<BookmarkPlus className="h-14 w-14" />} title={it.library.laterEmptyTitle} body={it.library.laterEmptyBody} />
+    return (
+      <EmptyState
+        icon={<BookmarkPlus className="h-7 w-7" />}
+        title={it.library.laterEmptyTitle}
+        body={it.library.laterEmptyBody}
+        action={
+          <Button variant="primary" onClick={() => navigate('/')}>
+            {it.library.browseTitles}
+          </Button>
+        }
+      />
+    )
   }
 
   return (
     <div>
       {q.error && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/15 px-4 py-3 text-base text-amber-200">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-semantic-warn/30 bg-panel px-4 py-3 text-base text-semantic-warn">
           <span>{it.errors.staleWarning}</span>
           <Button onClick={q.reload}>{it.common.retry}</Button>
         </div>
       )}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-lg text-text-muted">{it.library.laterHelp}</p>
-        {saving && <span className="text-base font-semibold text-text-muted" role="status">{it.library.savingOrder}</span>}
+        <p className="max-w-[65ch] text-base text-ink-muted">{it.library.laterHelp}</p>
+        {saving && <span className="font-mono text-sm font-medium text-ink-muted" role="status">{it.library.savingOrder}</span>}
       </div>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-          <ol className="flex flex-col gap-3">
+          <ol className="flex flex-col gap-2.5">
             {items.map((item, i) => (
               <SortableRow
                 key={item.id}

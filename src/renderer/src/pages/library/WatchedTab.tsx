@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, History } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import { api } from '../../lib/api'
@@ -10,6 +11,7 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { Skeleton } from '../../components/ui/Skeleton'
 
 export function WatchedTab(): JSX.Element {
+  const navigate = useNavigate()
   const q = useAsync(() => api().libraryGetHistory(), [], ['library:changed'])
   const titles = useMemo(() => groupHistory(q.data ?? []), [q.data])
 
@@ -19,7 +21,7 @@ export function WatchedTab(): JSX.Element {
   if (q.error && !q.data) {
     return (
       <EmptyState
-        icon={<AlertTriangle className="h-14 w-14 text-amber-400" />}
+        icon={<AlertTriangle className="h-7 w-7 text-semantic-warn" />}
         title={it.errors.loadFailed}
         body={q.error}
         action={<Button variant="primary" onClick={q.reload}>{it.common.retry}</Button>}
@@ -27,26 +29,37 @@ export function WatchedTab(): JSX.Element {
     )
   }
   if (titles.length === 0) {
-    return <EmptyState icon={<History className="h-14 w-14" />} title={it.library.watchedEmptyTitle} body={it.library.watchedEmptyBody} />
+    return (
+      <EmptyState
+        icon={<History className="h-7 w-7" />}
+        title={it.library.watchedEmptyTitle}
+        body={it.library.watchedEmptyBody}
+        action={
+          <Button variant="primary" onClick={() => navigate('/')}>
+            {it.library.browseTitles}
+          </Button>
+        }
+      />
+    )
   }
   return (
     <div>
       {q.error && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/15 px-4 py-3 text-base text-amber-200">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-semantic-warn/30 bg-panel px-4 py-3 text-base text-semantic-warn">
           <span>{it.errors.staleWarning}</span>
           <Button onClick={q.reload}>{it.common.retry}</Button>
         </div>
       )}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-x-5 gap-y-7">
-      {titles.map((t) => (
-        <PosterCard
-          key={t.metaId}
-          className="w-full"
-          meta={{ id: t.metaId, type: t.type, name: t.title, poster: t.poster }}
-          watched
-          sublabel={t.type === 'series' ? it.library.episodesSeen(t.episodesWatched) : it.library.movieSeen}
-        />
-      ))}
+        {titles.map((t) => (
+          <PosterCard
+            key={t.metaId}
+            className="w-full"
+            meta={{ id: t.metaId, type: t.type, name: t.title, poster: t.poster }}
+            watched
+            sublabel={t.type === 'series' ? it.library.episodesSeen(t.episodesWatched) : it.library.movieSeen}
+          />
+        ))}
       </div>
     </div>
   )

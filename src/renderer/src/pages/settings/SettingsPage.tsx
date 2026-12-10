@@ -24,26 +24,43 @@ const MENU = [
 
 export function SettingsPage(): JSX.Element {
   return (
-    <div className="mx-auto max-w-6xl">
-      <h1 className="mb-6 text-4xl font-extrabold">{it.settings.title}</h1>
-      <div className="flex flex-col gap-8 lg:flex-row">
-        <nav data-tour="settings-menu" aria-label={it.settings.title} className="flex shrink-0 flex-col gap-2 lg:w-64">
+    <div className="w-full">
+      <h1 className="mb-8 font-display text-3xl font-bold tracking-tight text-ink-primary">
+        {it.settings.title}
+      </h1>
+      <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-12">
+        <nav
+          data-tour="settings-menu"
+          aria-label={it.settings.title}
+          className="flex shrink-0 flex-row flex-wrap gap-1.5 lg:sticky lg:top-24 lg:w-60 lg:flex-col"
+        >
           {MENU.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={`/settings/${to}`}
               className={({ isActive }) =>
-                `flex items-center gap-4 rounded-xl px-5 py-4 text-lg font-semibold transition ${
-                  isActive ? 'bg-white text-black' : 'bg-white/5 text-text-primary hover:bg-white/10'
+                `group flex min-h-[44px] items-center gap-3 rounded-lg border px-3.5 py-2.5 text-base transition duration-150 ease-out ${
+                  isActive
+                    ? 'border-line-strong bg-elevated font-semibold text-ink-primary'
+                    : 'border-transparent text-ink-muted hover:bg-panel hover:text-ink-primary'
                 }`
               }
             >
-              <Icon className="h-6 w-6 shrink-0" />
-              {label}
+              {({ isActive }) => (
+                <>
+                  <Icon
+                    className={`h-5 w-5 shrink-0 transition-colors duration-150 ease-out ${
+                      isActive ? 'text-brand' : 'text-ink-subtle group-hover:text-ink-primary'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{label}</span>
+                </>
+              )}
             </NavLink>
           ))}
         </nav>
-        <div data-tour="settings-content" className="min-w-0 flex-1">
+        <div data-tour="settings-content" className="min-w-0 max-w-3xl flex-1">
           <Routes>
             <Route index element={<Navigate to="general" replace />} />
             <Route path="general" element={<GeneralSection />} />
