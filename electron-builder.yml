@@ -1,21 +1,43 @@
 appId: com.lestreaming.app
 productName: LeStreaming
+copyright: LeStreaming
 directories:
   buildResources: build
   output: dist
+asar: true
+afterPack: build/afterPack.cjs
 files:
   - out/**/*
   - package.json
+  - "!**/*.map"
+  - "!src/**"
+  - "!**/*.test.*"
+  - "!**/__tests__/**"
 extraResources:
   - from: resources/mpv
     to: mpv
     filter:
       - "**/*"
+  - from: THIRD_PARTY_NOTICES.txt
+    to: THIRD_PARTY_NOTICES.txt
 win:
+  icon: build/icon.ico
+  signAndEditExecutable: false
   target:
     - target: nsis
       arch:
         - x64
+  artifactName: LeStreaming-Setup-${version}.${ext}
 nsis:
   oneClick: false
+  perMachine: false
+  allowElevation: false
   allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: LeStreaming
+  installerLanguages:
+    - it_IT
+  language: "1040"
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico

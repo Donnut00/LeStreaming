@@ -1,0 +1,12 @@
+LeStreaming - Third-party notices
+
+mpv (https://mpv.io)
+  LeStreaming bundles the unmodified mpv media player (mpv.exe, in the "mpv"
+  folder next to the application resources) and launches it as a separate
+  process. mpv is licensed under the GNU GPL version 2 or later (GPLv2+);
+  some builds are LGPLv2.1+. Licence text: resources/mpv/installer or
+  https://github.com/mpv-player/mpv/blob/master/Copyright
+  Source code: https://github.com/mpv-player/mpv
+
+Electron, Chromium and other runtime libraries are distributed under their
+respective licences (see LICENSE.electron.txt and LICENSES.chromium.html).
