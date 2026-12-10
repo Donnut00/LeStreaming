@@ -222,6 +222,7 @@ export interface StreamsPartialEvent {
   addonName: string
   streams: StreamCandidate[]
   done: boolean
+  requestId?: string
 }
 
 export interface PlayerEndedEvent {

@@ -189,9 +189,9 @@ export function installMockApi(): void {
       const m = PREVIEWS.filter((p) => p.name.toLowerCase().includes(q.toLowerCase()))
       return { movies: m.filter((x) => x.type === 'movie'), series: m.filter((x) => x.type === 'series') }
     },
-    streamsFind: async (_t: string, videoId: string) => {
+    streamsFind: async (_t: string, videoId: string, requestId?: string) => {
       await sleep(600)
-      emit('streams:partial', { videoId, addonName: 'Torrentio', streams: streams.slice(1), done: false })
+      emit('streams:partial', { videoId, addonName: 'Torrentio', streams: streams.slice(1), done: false, requestId })
       await sleep(1200)
       return streams
     },

@@ -82,6 +82,7 @@ export interface CatalogRow {
     genre: boolean
   }
   genres?: string[]
+  genreRequired?: boolean
 }
 
 export interface CatalogPage {
