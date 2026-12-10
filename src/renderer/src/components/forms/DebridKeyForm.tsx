@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CheckCircle2, ExternalLink, KeyRound, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ExternalLink, KeyRound, XCircle } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { DebridVerifyResult } from '@shared/types'
 import { api, errorMessage, openExternal } from '../../lib/api'
@@ -21,11 +21,16 @@ function statusText(r: DebridVerifyResult): string {
 export function DebridKeyForm({ onSaved }: { onSaved?: (ok: boolean) => void }): JSX.Element {
   const [key, setKey] = useState('')
   const [hasKey, setHasKey] = useState(false)
+  const [statusError, setStatusError] = useState<string | null>(null)
+  const [statusTick, setStatusTick] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const [syncError, setSyncError] = useState<string | null>(null)
   const [result, setResult] = useState<DebridVerifyResult | null>(null)
 
   useEffect(() => {
     let alive = true
+    setStatusError(null)
     api()
       .secretsHas('debrid:alldebrid')
       .then((s) => {
@@ -33,16 +38,31 @@ export function DebridKeyForm({ onSaved }: { onSaved?: (ok: boolean) => void }):
         setHasKey(s.exists)
         if (s.exists) api().addonsVerifyDebrid().then((r) => alive && setResult(r)).catch(() => undefined)
       })
-      .catch(() => undefined)
+      .catch((e) => alive && setStatusError(errorMessage(e, it.errors.statusCheckFailed)))
     return () => {
       alive = false
     }
-  }, [])
+  }, [statusTick])
+
+  const retrySync = async (): Promise<void> => {
+    setSyncing(true)
+    setSyncError(null)
+    try {
+      await api().addonsRefreshDebrid()
+      toast.success(it.settings.saved)
+      onSaved?.(true)
+    } catch (e) {
+      setSyncError(errorMessage(e))
+    } finally {
+      setSyncing(false)
+    }
+  }
 
   const save = async (): Promise<void> => {
     const k = key.trim()
     if (!k) return
     setBusy(true)
+    setSyncError(null)
     try {
       const check = await api().addonsVerifyDebrid(k)
       setResult(check)
@@ -53,9 +73,14 @@ export function DebridKeyForm({ onSaved }: { onSaved?: (ok: boolean) => void }):
       await api().secretsSet('debrid:alldebrid', k)
       setHasKey(true)
       setKey('')
-      await api().addonsRefreshDebrid()
-      toast.success(it.settings.saved)
-      onSaved?.(true)
+      try {
+        await api().addonsRefreshDebrid()
+        toast.success(it.settings.saved)
+        onSaved?.(true)
+      } catch (e) {
+        setSyncError(errorMessage(e))
+        toast.info(it.debrid.savedKeyOnly)
+      }
     } catch (e) {
       setResult({ ok: false, error: errorMessage(e) })
     } finally {
@@ -86,12 +111,30 @@ export function DebridKeyForm({ onSaved }: { onSaved?: (ok: boolean) => void }):
             {busy ? it.debrid.saving : it.debrid.save}
           </Button>
         </div>
+        {statusError && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/15 px-4 py-3 text-base text-amber-200">
+            <span>{statusError}</span>
+            <Button onClick={() => setStatusTick((t) => t + 1)}>{it.common.retry}</Button>
+          </div>
+        )}
         {result && (
           <div
             className={`mt-4 flex items-center gap-3 rounded-xl p-4 text-lg font-semibold ${result.ok && result.isPremium !== false ? 'bg-good/15 text-good' : 'bg-red-500/15 text-red-300'}`}
           >
             {result.ok && result.isPremium !== false ? <CheckCircle2 className="h-7 w-7 shrink-0" /> : <XCircle className="h-7 w-7 shrink-0" />}
             {statusText(result)}
+          </div>
+        )}
+        {syncError && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/15 p-4 text-base text-amber-200">
+            <div className="flex items-center gap-3">
+              <AlertTriangle className="h-6 w-6 shrink-0" />
+              <div>
+                <div className="font-semibold">{it.debrid.syncFailed}</div>
+                <div className="text-sm text-amber-200/80">{syncError}</div>
+              </div>
+            </div>
+            <Button loading={syncing} onClick={() => void retrySync()}>{it.debrid.retrySync}</Button>
           </div>
         )}
       </div>

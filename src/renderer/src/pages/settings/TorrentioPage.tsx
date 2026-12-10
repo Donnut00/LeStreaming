@@ -3,6 +3,7 @@ import { ExternalLink } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { TorrentioConfig } from '@shared/types'
 import { api, errorMessage } from '../../lib/api'
+import { parseLimitInput, parseSize, validateAndBuildSize } from '../../lib/torrentioForm'
 import { useSettings } from '../../store/settingsStore'
 import { toast } from '../../store/toastStore'
 import { Button } from '../../components/ui/Button'
@@ -31,32 +32,29 @@ function CheckGroup({ options, value, onChange, cols = 'md:grid-cols-2' }: { opt
   )
 }
 
-/** "15GB,4GB" -> {movie:'15', series:'4'} */
-function parseSize(s: string | undefined): { movie: string; series: string } {
-  if (!s) return { movie: '', series: '' }
-  const parts = s.split(',').map((p) => p.replace(/gb/i, '').trim())
-  return { movie: parts[0] ?? '', series: parts[parts.length - 1] ?? '' }
-}
-function buildSize(movie: string, series: string): string | undefined {
-  const m = movie.trim().replace(',', '.')
-  const s = series.trim().replace(',', '.')
-  if (!m && !s) return undefined
-  return `${m || s}GB,${s || m}GB`
-}
-
 export function TorrentioPage(): JSX.Element {
   const current = useSettings((s) => s.settings.torrentio)
   const reload = useSettings((s) => s.load)
   const [cfg, setCfg] = useState<TorrentioConfig>(current)
   const [size, setSize] = useState(() => parseSize(current.sizefilter))
+  const [sizeError, setSizeError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const set = (patch: Partial<TorrentioConfig>): void => setCfg((c) => ({ ...c, ...patch }))
 
   const save = async (): Promise<void> => {
+    const checked = validateAndBuildSize(size.movie, size.series)
+    if (!checked.ok) {
+      setSizeError(checked.error)
+      return
+    }
+    setSizeError(null)
     setBusy(true)
     try {
-      await api().addonsSaveTorrentioConfig({ ...cfg, sizefilter: buildSize(size.movie, size.series) })
+      await api().addonsSaveTorrentioConfig({ ...cfg, sizefilter: checked.value })
       await reload()
+      const fresh = useSettings.getState().settings.torrentio
+      setCfg(fresh)
+      setSize(parseSize(fresh.sizefilter))
       toast.success(it.torrentio.saved)
     } catch (e) {
       toast.error(errorMessage(e))
@@ -66,11 +64,21 @@ export function TorrentioPage(): JSX.Element {
   }
 
   const openOfficial = async (): Promise<void> => {
+    setBusy(true)
     try {
       const r = await api().addonsOpenTorrentioConfigurator()
-      if (r) toast.success(it.torrentio.officialDone)
+      if (r) {
+        await reload()
+        const fresh = useSettings.getState().settings.torrentio
+        setCfg(fresh)
+        setSize(parseSize(fresh.sizefilter))
+        setSizeError(null)
+        toast.success(it.torrentio.officialDone)
+      }
     } catch (e) {
       toast.error(errorMessage(e))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -105,14 +113,15 @@ export function TorrentioPage(): JSX.Element {
       </Field>
 
       <Field label={it.torrentio.limit} help={it.torrentio.limitHelp} description={it.torrentio.limitHelp}>
-        <div className="w-40">
+        <div className="w-48">
           <TextInput
             type="number"
-            min={1}
+            min={0}
             inputMode="numeric"
+            placeholder={it.torrentio.limitPlaceholder}
             aria-label={it.torrentio.limit}
             value={cfg.limit ?? ''}
-            onChange={(e) => set({ limit: e.target.value ? Math.max(1, Math.floor(Number(e.target.value))) : undefined })}
+            onChange={(e) => set({ limit: parseLimitInput(e.target.value) })}
           />
         </div>
       </Field>
@@ -121,13 +130,35 @@ export function TorrentioPage(): JSX.Element {
         <div className="flex flex-wrap gap-5">
           <label className="flex flex-col gap-1 text-base font-semibold">
             {it.torrentio.sizeMovie}
-            <TextInput className="w-44" inputMode="decimal" value={size.movie} onChange={(e) => setSize((s) => ({ ...s, movie: e.target.value }))} />
+            <TextInput
+              className="w-44"
+              inputMode="decimal"
+              value={size.movie}
+              onChange={(e) => {
+                setSizeError(null)
+                setSize((s) => ({ ...s, movie: e.target.value }))
+              }}
+            />
           </label>
           <label className="flex flex-col gap-1 text-base font-semibold">
             {it.torrentio.sizeSeries}
-            <TextInput className="w-44" inputMode="decimal" value={size.series} onChange={(e) => setSize((s) => ({ ...s, series: e.target.value }))} />
+            <TextInput
+              className="w-44"
+              inputMode="decimal"
+              value={size.series}
+              onChange={(e) => {
+                setSizeError(null)
+                setSize((s) => ({ ...s, series: e.target.value }))
+              }}
+            />
           </label>
         </div>
+        {(Boolean(size.movie.trim()) !== Boolean(size.series.trim())) && (
+          <p className="mt-2 text-sm text-text-muted">{it.torrentio.sizeSingleNote}</p>
+        )}
+        {sizeError && (
+          <p className="mt-2 text-base font-semibold text-red-300" role="alert">{sizeError}</p>
+        )}
       </Field>
 
       <Field label={it.torrentio.debridOpts}>
@@ -136,7 +167,7 @@ export function TorrentioPage(): JSX.Element {
 
       <div className="sticky bottom-0 -mx-2 flex flex-wrap items-center gap-4 rounded-2xl border border-white/10 bg-surface-2 p-4 shadow-2xl">
         <Button size="lg" variant="primary" loading={busy} onClick={() => void save()}>{it.torrentio.save}</Button>
-        <Button size="lg" icon={<ExternalLink className="h-5 w-5" />} onClick={() => void openOfficial()}>{it.torrentio.official}</Button>
+        <Button size="lg" disabled={busy} icon={<ExternalLink className="h-5 w-5" />} onClick={() => void openOfficial()}>{it.torrentio.official}</Button>
         <span className="text-base text-text-muted">{it.torrentio.officialHelp}</span>
       </div>
     </div>

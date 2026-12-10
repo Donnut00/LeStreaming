@@ -10,7 +10,11 @@ import { Button } from '../../components/ui/Button'
 import { TextInput } from '../../components/ui/Field'
 import { SectionTitle } from './SectionTitle'
 
-type Flow = { kind: 'idle' } | { kind: 'waiting'; code: TraktDeviceCode } | { kind: 'failed'; message: string }
+type Flow =
+  | { kind: 'idle' }
+  | { kind: 'starting' }
+  | { kind: 'waiting'; code: TraktDeviceCode }
+  | { kind: 'failed'; message: string }
 
 export function TraktPage(): JSX.Element {
   const savedId = useSettings((s) => s.settings.keys.traktClientId) ?? ''
@@ -19,23 +23,32 @@ export function TraktPage(): JSX.Element {
   const [connected, setConnected] = useState(false)
   const [username, setUsername] = useState<string | undefined>()
   const [flow, setFlow] = useState<Flow>({ kind: 'idle' })
-  const cancelled = useRef(false)
+  const attemptRef = useRef(0)
 
   useEffect(() => {
-    cancelled.current = false
-    api().secretsHas('trakt:accessToken').then((s) => setConnected(s.exists)).catch(() => undefined)
+    setClientId(savedId)
+  }, [savedId])
+
+  useEffect(() => {
+    let alive = true
+    api()
+      .secretsHas('trakt:accessToken')
+      .then((s) => alive && setConnected(s.exists))
+      .catch(() => undefined)
     return () => {
-      cancelled.current = true
+      alive = false
+      attemptRef.current++
     }
   }, [])
 
-  const poll = useCallback(async (code: TraktDeviceCode): Promise<void> => {
+  const poll = useCallback(async (code: TraktDeviceCode, attempt: number): Promise<void> => {
     const deadline = Date.now() + code.expiresIn * 1000
-    while (!cancelled.current && Date.now() < deadline) {
+    while (attemptRef.current === attempt && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, Math.max(1, code.interval) * 1000))
-      if (cancelled.current) return
+      if (attemptRef.current !== attempt) return
       try {
         const r = await api().traktDeviceLoginPoll(code.deviceCode)
+        if (attemptRef.current !== attempt) return
         if (r.status === 'authorized') {
           setUsername(r.username)
           setConnected(true)
@@ -46,28 +59,38 @@ export function TraktPage(): JSX.Element {
         if (r.status === 'denied') return setFlow({ kind: 'failed', message: it.trakt.denied })
         if (r.status === 'expired') return setFlow({ kind: 'failed', message: it.trakt.expired })
       } catch (e) {
+        if (attemptRef.current !== attempt) return
         return setFlow({ kind: 'failed', message: errorMessage(e) })
       }
     }
-    if (!cancelled.current) setFlow({ kind: 'failed', message: it.trakt.expired })
+    if (attemptRef.current === attempt) setFlow({ kind: 'failed', message: it.trakt.expired })
   }, [])
 
   const connect = async (): Promise<void> => {
-    if (!(savedId || clientId.trim())) {
+    if (flow.kind === 'starting' || flow.kind === 'waiting') return
+    const trimmed = clientId.trim()
+    if (!(savedId || trimmed)) {
       toast.error(it.trakt.needId)
       return
     }
+    const attempt = ++attemptRef.current
+    setFlow({ kind: 'starting' })
     try {
-      if (clientId.trim() !== savedId) await save({ keys: { traktClientId: clientId.trim() } }, true)
+      if (trimmed !== savedId) await save({ keys: { traktClientId: trimmed } }, true)
+      if (attemptRef.current !== attempt) return
       const code = await api().traktDeviceLoginStart()
+      if (attemptRef.current !== attempt) return
       setFlow({ kind: 'waiting', code })
-      void poll(code)
+      void poll(code, attempt)
     } catch (e) {
+      if (attemptRef.current !== attempt) return
       setFlow({ kind: 'failed', message: errorMessage(e) })
     }
   }
 
   const disconnect = async (): Promise<void> => {
+    attemptRef.current++
+    setFlow({ kind: 'idle' })
     try {
       await api().traktDeviceLoginLogout()
       setConnected(false)
@@ -76,6 +99,8 @@ export function TraktPage(): JSX.Element {
       toast.error(errorMessage(e))
     }
   }
+
+  const loginActive = flow.kind === 'starting' || flow.kind === 'waiting'
 
   return (
     <div className="flex flex-col gap-5">
@@ -86,9 +111,20 @@ export function TraktPage(): JSX.Element {
         <p className="mb-4 text-base text-text-muted">{it.trakt.clientIdHelp}</p>
         <div className="flex flex-wrap gap-3">
           <div className="min-w-[18rem] flex-1">
-            <TextInput id="trakt-id" value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" />
+            <TextInput
+              id="trakt-id"
+              value={clientId}
+              disabled={loginActive}
+              onChange={(e) => setClientId(e.target.value)}
+              autoComplete="off"
+            />
           </div>
-          <Button size="lg" variant="primary" disabled={clientId.trim() === savedId} onClick={() => void save({ keys: { traktClientId: clientId.trim() } })}>
+          <Button
+            size="lg"
+            variant="primary"
+            disabled={loginActive || clientId.trim() === savedId}
+            onClick={() => void save({ keys: { traktClientId: clientId.trim() } })}
+          >
             {it.trakt.saveId}
           </Button>
         </div>
@@ -123,7 +159,7 @@ export function TraktPage(): JSX.Element {
         ) : (
           <div className="flex flex-col items-start gap-4">
             {flow.kind === 'failed' && <div className="rounded-xl bg-red-500/15 p-4 text-lg text-red-200">{flow.message}</div>}
-            <Button size="lg" variant="primary" onClick={() => void connect()}>{it.trakt.connect}</Button>
+            <Button size="lg" variant="primary" loading={flow.kind === 'starting'} onClick={() => void connect()}>{it.trakt.connect}</Button>
           </div>
         )}
       </div>

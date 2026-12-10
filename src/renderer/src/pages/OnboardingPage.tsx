@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowRight, Check, Clapperboard, Lightbulb } from 'lucide-react'
 import { it } from '@shared/i18n/it'
+import { errorMessage } from '../lib/api'
 import { useSettings } from '../store/settingsStore'
 import { Button } from '../components/ui/Button'
 import { DebridKeyForm } from '../components/forms/DebridKeyForm'
@@ -23,16 +24,30 @@ function Frame({ title, body, children }: { title: string; body: string; childre
 export function OnboardingPage(): JSX.Element {
   const update = useSettings((s) => s.update)
   const [index, setIndex] = useState(0)
+  const [finishing, setFinishing] = useState(false)
+  const [finishError, setFinishError] = useState<string | null>(null)
   const step: StepId = STEPS[index]
   const go = (): void => setIndex((i) => Math.min(STEPS.length - 1, i + 1))
+  /** Advances only if the user is still on `expected`, preventing double-advances from late callbacks after Skip. */
+  const goFrom = (expected: StepId): void =>
+    setIndex((i) => (STEPS[i] === expected ? Math.min(STEPS.length - 1, i + 1) : i))
   const optional = step === 'debrid' || step === 'aio' || step === 'tmdb'
 
   const setTips = (enabled: boolean): void => {
     void update({ tutorials: { enabled } }).catch(() => undefined)
-    go()
+    goFrom('tips')
   }
-  const finish = (): void => {
-    void update({ onboardingCompleted: true })
+  const finish = async (): Promise<void> => {
+    if (finishing) return
+    setFinishing(true)
+    setFinishError(null)
+    try {
+      await update({ onboardingCompleted: true }, { optimistic: false })
+    } catch (e) {
+      setFinishError(errorMessage(e, it.settings.saveError))
+    } finally {
+      setFinishing(false)
+    }
   }
 
   return (
@@ -69,23 +84,35 @@ export function OnboardingPage(): JSX.Element {
         )}
         {step === 'debrid' && (
           <Frame title={it.onboarding.debridTitle} body={it.onboarding.debridBody}>
-            <DebridKeyForm onSaved={(ok) => ok && go()} />
+            <DebridKeyForm onSaved={(ok) => ok && goFrom('debrid')} />
           </Frame>
         )}
         {step === 'aio' && (
           <Frame title={it.onboarding.aioTitle} body={it.onboarding.aioBody}>
-            <AioImportForm onDone={go} />
+            <AioImportForm onDone={() => goFrom('aio')} />
           </Frame>
         )}
         {step === 'tmdb' && (
           <Frame title={it.onboarding.tmdbTitle} body={it.onboarding.tmdbBody}>
-            <TmdbKeyForm onSaved={go} />
+            <TmdbKeyForm onSaved={() => goFrom('tmdb')} />
           </Frame>
         )}
         {step === 'done' && (
           <Frame title={it.onboarding.doneTitle} body={it.onboarding.doneBody}>
-            <Button size="lg" variant="primary" className="self-start" icon={<Check className="h-6 w-6" />} onClick={finish}>
-              {it.onboarding.finish}
+            {finishError && (
+              <div className="rounded-xl bg-red-500/15 p-4 text-lg text-red-200" role="alert">
+                {finishError}
+              </div>
+            )}
+            <Button
+              size="lg"
+              variant="primary"
+              loading={finishing}
+              className="self-start"
+              icon={<Check className="h-6 w-6" />}
+              onClick={() => void finish()}
+            >
+              {finishError ? it.common.retry : it.onboarding.finish}
             </Button>
           </Frame>
         )}

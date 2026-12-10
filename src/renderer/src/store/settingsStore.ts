@@ -13,7 +13,7 @@ interface SettingsStore {
   settings: Settings
   loaded: boolean
   load: () => Promise<void>
-  update: (patch: DeepPartial<Settings>) => Promise<void>
+  update: (patch: DeepPartial<Settings>, options?: { optimistic?: boolean }) => Promise<void>
 }
 
 export const useSettings = create<SettingsStore>((set, get) => ({
@@ -28,18 +28,23 @@ export const useSettings = create<SettingsStore>((set, get) => ({
       set({ loaded: true })
     }
   },
-  update: async (patch) => {
+  update: async (patch, options) => {
+    const optimisticMode = options?.optimistic !== false
     const previous = get().settings
-    const optimistic = deepMerge(previous, patch)
-    applyTextSize(optimistic.ui.textSize)
-    set({ settings: optimistic })
+    if (optimisticMode) {
+      const optimistic = deepMerge(previous, patch)
+      applyTextSize(optimistic.ui.textSize)
+      set({ settings: optimistic })
+    }
     try {
       const saved = await api().settingsUpdate(patch)
       applyTextSize(saved.ui.textSize)
       set({ settings: saved })
     } catch (e) {
-      applyTextSize(previous.ui.textSize)
-      set({ settings: previous })
+      if (optimisticMode) {
+        applyTextSize(previous.ui.textSize)
+        set({ settings: previous })
+      }
       throw e
     }
   }

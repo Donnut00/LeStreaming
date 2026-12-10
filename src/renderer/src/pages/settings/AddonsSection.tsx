@@ -13,6 +13,7 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { TextInput } from '../../components/ui/Field'
 import { HelpTip } from '../../components/ui/HelpTip'
 import { Skeleton } from '../../components/ui/Skeleton'
+import { useSettings } from '../../store/settingsStore'
 import { toast } from '../../store/toastStore'
 import { SectionTitle } from './SectionTitle'
 
@@ -68,6 +69,7 @@ export function AddonsSection(): JSX.Element {
     setImporting(true)
     try {
       const r = await api().addonsImportKeysFromAioMetadata(path)
+      await useSettings.getState().load()
       toast.success(it.addons.importKeysDone(r.importedKeys.length))
     } catch (e) {
       toast.error(errorMessage(e))
