@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowDown, ArrowUp, FileUp, Link2, Puzzle, Settings2, Tr
 import { it } from '@shared/i18n/it'
 import type { InstalledAddon } from '@shared/types'
 import { api, errorMessage } from '../../lib/api'
-import { configPageFor, redactUrls, reorderedAddonIds, safeHost } from '../../lib/addonRoutes'
+import { configPageFor, isAlreadyInstalledError, reorderedAddonIds, safeHost } from '../../lib/addonRoutes'
 import { useAsync } from '../../hooks/useAsync'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
@@ -44,14 +44,22 @@ export function AddonsSection(): JSX.Element {
   const install = async (): Promise<void> => {
     if (!url.trim()) return
     setInstalling(true)
+    const prevIds = new Set(addons.map((a) => a.id))
     try {
-      await api().addonsInstall(url.trim())
-      toast.success(it.addons.installed)
+      const installed = await api().addonsInstall(url.trim())
+      if (prevIds.has(installed.id)) {
+        toast.info(it.addons.alreadyInstalled)
+      } else {
+        toast.success(it.addons.installed)
+      }
       setUrl('')
       q.reload()
     } catch (e) {
-      const msg = redactUrls(errorMessage(e, ''))
-      toast.error(`${it.addons.installError} ${msg}`.trim())
+      if (isAlreadyInstalledError(e)) {
+        toast.info(it.addons.alreadyInstalled)
+      } else {
+        toast.error(it.addons.installError)
+      }
     } finally {
       setInstalling(false)
     }

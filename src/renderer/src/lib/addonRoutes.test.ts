@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InstalledAddon } from '@shared/types'
-import { configPageFor, isAioStreamsConfigured, redactUrls, reorderedAddonIds, safeHost } from './addonRoutes'
+import { configPageFor, isAioStreamsConfigured, isAlreadyInstalledError, redactUrls, reorderedAddonIds, safeHost } from './addonRoutes'
 
 const a = (id: string, name = ''): Pick<InstalledAddon, 'id' | 'manifest'> => ({
   id,
@@ -35,5 +35,11 @@ describe('addonRoutes', () => {
     expect(isAioStreamsConfigured({ instance: 'https://x', configured: true, hasPassword: true })).toBe(true)
     expect(isAioStreamsConfigured({ instance: 'https://x', configured: true, hasPassword: false })).toBe(false)
     expect(isAioStreamsConfigured({ instance: 'https://x', configured: false, hasPassword: true })).toBe(false)
+  })
+  it('detects already-installed error messages', () => {
+    expect(isAlreadyInstalledError(new Error('Questo addon è già installato'))).toBe(true)
+    expect(isAlreadyInstalledError(new Error('Addon already installed'))).toBe(true)
+    expect(isAlreadyInstalledError(new Error('HTTP 404 Not Found'))).toBe(false)
+    expect(isAlreadyInstalledError('unknown')).toBe(false)
   })
 })

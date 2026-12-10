@@ -49,3 +49,9 @@ export function redactUrls(text: string): string {
 export function isAioStreamsConfigured(state: AioStreamsState): boolean {
   return state.configured && state.hasPassword
 }
+
+/** True when an addon install error indicates the addon is already installed. */
+export function isAlreadyInstalledError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : ''
+  return /gi[àa]\s+installat|already\s+installed/i.test(msg)
+}
