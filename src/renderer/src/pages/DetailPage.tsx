@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Check, Play, Plus, RotateCcw, Star } from 'lucide-react'
 import { it } from '@shared/i18n/it'
-import type { Episode, MediaType, MetaDetail } from '@shared/types'
+import type { Episode, MediaType, MetaDetail, RatingStars } from '@shared/types'
 import { api, errorMessage } from '../lib/api'
 import { formatClock, formatRuntime, percent } from '../lib/format'
 import {
@@ -18,11 +18,13 @@ import {
 } from '../lib/episodes'
 import { isInWatchLaterList, watchLaterIdsToRemove } from '../lib/watchLater'
 import { useAsync } from '../hooks/useAsync'
+import { episodeRatingInput, saveRating, titleRatingInput } from '../lib/ratings'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ProgressBar } from '../components/ui/ProgressBar'
 import { Skeleton } from '../components/ui/Skeleton'
 import { Tabs } from '../components/ui/Tabs'
+import { StarRating } from '../components/ui/StarRating'
 import { toast } from '../store/toastStore'
 import { EpisodeList } from './detail/EpisodeList'
 import { PlayFlowModal, type PlayTarget } from './detail/PlayFlowModal'
@@ -49,6 +51,7 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
   const [searchParams, setSearchParams] = useSearchParams()
 
   const metaQ = useAsync(() => api().metaGet(type, id), [type, id])
+  const ratingsQ = useAsync(() => api().libraryGetRatings(id), [id], ['library:changed'])
   const watchedQ = useAsync(() => api().libraryGetWatchedForMeta(id), [id], ['library:changed'])
   const progressQ = useAsync(() => api().libraryGetProgressForMeta(id), [id], ['library:changed'])
   const laterQ = useAsync(() => api().libraryGetWatchLater(), [], ['library:changed'])
@@ -65,6 +68,11 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
   const [target, setTarget] = useState<PlayTarget | null>(null)
   const [season, setSeason] = useState<number | null>(null)
   const meta = metaQ.data
+  const [savingTitleRating, setSavingTitleRating] = useState(false)
+  const titleStars = ratingsQ.data?.find((r) => r.kind === 'title')?.stars ?? null
+  const episodeRatings = useMemo(() => new Map(
+    (ratingsQ.data ?? []).filter((r) => r.kind === 'episode').map((r) => [r.id, r.stars])
+  ), [ratingsQ.data])
 
   const watchedIds = useMemo(() => new Set((watchedQ.data ?? []).map((w) => w.videoId)), [watchedQ.data])
   const progress = useMemo(() => progressQ.data ?? [], [progressQ.data])
@@ -171,6 +179,19 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
     } catch (e) {
       toast.error(errorMessage(e))
     }
+  }
+
+  const setRating = async (stars: RatingStars | null, ep?: Episode): Promise<boolean> => {
+    if (!meta || (!ep && savingTitleRating)) return false
+    if (!ep) setSavingTitleRating(true)
+    const result = await saveRating(
+      (input) => api().librarySetRating(input),
+      ep ? episodeRatingInput(meta.id, ep.id, stars, ep) : titleRatingInput(meta, stars)
+    )
+    if (!ep) setSavingTitleRating(false)
+    if (result.ok) ratingsQ.reload()
+    else toast.error(it.ratings.saveFailed)
+    return result.ok
   }
 
   const setWatched = async (videoId: string, watched: boolean): Promise<void> => {
@@ -304,6 +325,17 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
                 </Button>
               )}
             </div>
+            <div className="w-fit max-w-full rounded-lg border border-line bg-panel px-3 py-2">
+              <h2 className="px-1 text-base font-semibold">{it.ratings.yours}</h2>
+              <div className="flex flex-wrap items-center gap-x-2">
+                <StarRating value={titleStars} label={it.ratings.yours} size="lg" busy={savingTitleRating} onChange={(stars) => void setRating(stars)} />
+                {titleStars && (
+                  <Button variant="ghost" disabled={savingTitleRating} aria-label={it.ratings.remove} onClick={() => void setRating(null)}>
+                    {it.common.remove}
+                  </Button>
+                )}
+              </div>
+            </div>
             {!canPlay && <p className="text-sm text-ink-muted">{it.detail.noReleasedEpisodes}</p>}
             {meta.cast && meta.cast.length > 0 && (
               <p className="max-w-[65ch] text-sm text-ink-muted">
@@ -350,6 +382,8 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
               episodes={activeSeason.episodes}
               watchedIds={watchedIds}
               progress={progress}
+              ratings={episodeRatings}
+              onRate={(ep, stars) => setRating(stars, ep)}
               onPlay={(ep) => play(meta, ep)}
               onToggleWatched={(ep, w) => void setWatched(ep.id, w)}
             />

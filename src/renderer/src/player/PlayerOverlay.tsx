@@ -35,7 +35,9 @@ import {
 import { AudioSubPanel } from './components/AudioSubPanel'
 import { EpisodesDrawer } from './components/EpisodesDrawer'
 import { ErrorOverlay } from './components/ErrorOverlay'
-import { NextEpisodeCard } from './components/NextEpisodeCard'
+import { NextEpisodeCard, PlaybackRating } from './components/NextEpisodeCard'
+import { Toaster } from '../components/ui/Toaster'
+import { ratingPromptVisible, stepRatingAutoplay } from '../lib/ratings'
 import { SeekBar } from './components/SeekBar'
 import { ControlTip } from './components/ControlTip'
 import './components/playerChrome.css'
@@ -46,7 +48,6 @@ import {
   formatRemainingTime,
   formatTime,
   getActiveSkipSegment,
-  getAutoplayStep,
   getNextSubTrackId,
   getRetryStartAt,
   isInNextEpisodeWindow,
@@ -142,6 +143,7 @@ export function PlayerOverlay(): JSX.Element {
   // Skip segments & next-episode countdown
   const [remoteSegments, setRemoteSegments] = useState<SkipSegments | null>(null)
   const [dismissedNextForSeq, setDismissedNextForSeq] = useState<number | null>(null)
+  const [ratingActive, setRatingActive] = useState(false)
   const [countdownSec, setCountdownSec] = useState<number | null>(null)
   // Session for which automatic next-episode resolution failed: autoplay stays stopped.
   const [autoplayFailedForSeq, setAutoplayFailedForSeq] = useState<number | null>(null)
@@ -450,6 +452,10 @@ export function PlayerOverlay(): JSX.Element {
     (state.status === 'ended' ||
       isInNextEpisodeWindow(mergedSegments, state.positionSec, state.durationSec))
 
+  const showRating = session !== null && ratingPromptVisible(
+    state.status, showNextEpisodeCard, dismissedNextForSeq === (state.sessionSeq ?? 0)
+  )
+
   // Next episode 10-second autoplay countdown
   const autoplayBlocked = autoplayFailedForSeq === (state.sessionSeq ?? 0)
 
@@ -466,14 +472,14 @@ export function PlayerOverlay(): JSX.Element {
   }, [showNextEpisodeCard, nextEpisode, settings.player.autoplayNext, autoplayBlocked])
 
   useEffect(() => {
-    const step = getAutoplayStep({
+    const step = stepRatingAutoplay({
       countdownSec,
       hasNext: nextEpisode !== null,
       resolving: resolvingEpisodeId !== null,
       hasError: autoplayBlocked,
       paused: state.paused,
       status: state.status
-    })
+    }, ratingActive)
     if (step === 'idle' || step === 'wait' || !nextEpisode) return
     if (step === 'play') {
       void playEpisode(nextEpisode)
@@ -488,6 +494,7 @@ export function PlayerOverlay(): JSX.Element {
     countdownSec,
     nextEpisode,
     playEpisode,
+    ratingActive,
     resolvingEpisodeId,
     state.paused,
     state.status
@@ -515,7 +522,7 @@ export function PlayerOverlay(): JSX.Element {
         return
       }
       if (e.key !== 'Escape') {
-        if (target?.closest('input, textarea, select')) return
+        if (target?.closest('input, textarea, select, [role="radiogroup"]')) return
         if (e.key === ' ' && target?.closest('button, [role="slider"]')) return
       }
 
@@ -757,7 +764,7 @@ export function PlayerOverlay(): JSX.Element {
         </div>
       )}
 
-      {openPanel === null && !playbackError && (activeSkip || showNextEpisodeCard) && (
+      {openPanel === null && !playbackError && (activeSkip || showNextEpisodeCard || showRating) && (
         <div className="player-context" data-chrome onMouseLeave={bumpActivity} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
           {activeSkip && (
             <button type="button" className="player-button bg-[var(--hero-cta)] !text-[var(--hero-cta-ink)] hover:!bg-white/90" onClick={() => sendCommand({ type: 'seek', positionSec: activeSkip.segment.endSec })}>
@@ -765,13 +772,17 @@ export function PlayerOverlay(): JSX.Element {
               {activeSkip.kind === 'recap' ? playerStrings.skipRecap : playerStrings.skipIntro}
             </button>
           )}
-          {showNextEpisodeCard && nextEpisode && (
+          {(showNextEpisodeCard || showRating) && (
             <NextEpisodeCard
-              episode={nextEpisode}
+              episode={showNextEpisodeCard ? nextEpisode : null}
+              rating={showRating && session ? (
+                <PlaybackRating key={`${state.sessionSeq}:${session.videoId}`} session={session} onActiveChange={setRatingActive} />
+              ) : null}
+              ratingActive={ratingActive}
               countdownSec={countdownSec}
-              loading={resolvingEpisodeId === nextEpisode.id}
+              loading={resolvingEpisodeId !== null}
               error={episodeResolveError}
-              onPlayNow={() => void playEpisode(nextEpisode)}
+              onPlayNow={() => { if (nextEpisode) void playEpisode(nextEpisode) }}
               onCancel={() => {
                 setDismissedNextForSeq(state.sessionSeq ?? 0)
                 setCountdownSec(null)
@@ -781,6 +792,8 @@ export function PlayerOverlay(): JSX.Element {
           )}
         </div>
       )}
+
+      <Toaster />
 
       {openPanel === 'tracks' && !playbackError && (
         <AudioSubPanel

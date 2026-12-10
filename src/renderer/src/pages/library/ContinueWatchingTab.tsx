@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, Film, Play, PlayCircle } from 'lucide-react'
 import { it } from '@shared/i18n/it'
-import type { ContinueWatchingItem } from '@shared/types'
+import type { ContinueWatchingItem, RatingStars } from '@shared/types'
 import { api } from '../../lib/api'
 import { episodeLongLabel, videoIdToLongLabel } from '../../lib/episodes'
 import { percent } from '../../lib/format'
@@ -11,8 +11,9 @@ import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ProgressBar } from '../../components/ui/ProgressBar'
 import { Skeleton } from '../../components/ui/Skeleton'
+import { RatingBadge } from '../../components/ui/StarRating'
 
-function ContinueCard({ item }: { item: ContinueWatchingItem }): JSX.Element {
+function ContinueCard({ item, stars }: { item: ContinueWatchingItem; stars?: RatingStars }): JSX.Element {
   const [broken, setBroken] = useState(false)
   const imgSrc = item.meta.background || item.meta.poster
   const showImage = !!imgSrc && !broken
@@ -28,7 +29,7 @@ function ContinueCard({ item }: { item: ContinueWatchingItem }): JSX.Element {
       to={`/detail/${item.meta.type}/${encodeURIComponent(item.meta.id)}`}
       state={autoplayVideoId ? { autoplayVideoId, autoplayResumeSec: resumeSec } : undefined}
       draggable={false}
-      className="group block rounded-lg focus-visible:outline-none"
+      className="group block rounded-lg"
       title={item.meta.name}
     >
       <div className="relative aspect-video overflow-hidden rounded-lg border border-line bg-panel transition duration-150 ease-out group-hover:scale-[1.02] group-hover:border-line-strong">
@@ -37,6 +38,8 @@ function ContinueCard({ item }: { item: ContinueWatchingItem }): JSX.Element {
             src={imgSrc}
             alt=""
             loading="lazy"
+            width={320}
+            height={180}
             draggable={false}
             onError={() => setBroken(true)}
             className="h-full w-full object-cover object-center"
@@ -55,6 +58,7 @@ function ContinueCard({ item }: { item: ContinueWatchingItem }): JSX.Element {
             <div className="truncate text-base font-semibold leading-snug text-ink-primary">
               {item.meta.name}
             </div>
+            {stars && <div className="mt-1"><RatingBadge value={stars} /></div>}
             {code && (
               <div className="mt-0.5 truncate font-mono text-xs font-medium tabular-nums text-ink-muted">
                 {code}
@@ -70,7 +74,7 @@ function ContinueCard({ item }: { item: ContinueWatchingItem }): JSX.Element {
   )
 }
 
-export function ContinueWatchingTab(): JSX.Element {
+export function ContinueWatchingTab({ starsById }: { starsById: ReadonlyMap<string, RatingStars> }): JSX.Element {
   const navigate = useNavigate()
   const q = useAsync(() => api().libraryGetContinueWatching(), [], ['library:changed', 'addons:changed'])
 
@@ -119,7 +123,7 @@ export function ContinueWatchingTab(): JSX.Element {
       )}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {items.map((item) => (
-          <ContinueCard key={`${item.meta.id}-${item.videoId}`} item={item} />
+          <ContinueCard key={`${item.meta.id}-${item.videoId}`} item={item} stars={starsById.get(item.meta.id)} />
         ))}
       </div>
     </div>

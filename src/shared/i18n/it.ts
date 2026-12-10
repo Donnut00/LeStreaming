@@ -440,6 +440,17 @@ export const it = {
     peopleMaybe: 'Forse cercavi:',
     peopleTitlesCount: (n: number) => (n === 1 ? '1 titolo' : `${n} titoli`),
     peopleOthers: 'Altri risultati'
+  },
+  ratings: {
+    yours: 'La tua valutazione',
+    yourRatings: 'Le tue valutazioni',
+    episode: 'Valuta questo episodio',
+    episodeActions: 'Opzioni episodio',
+    remove: 'Rimuovi valutazione',
+    saveFailed: 'Impossibile salvare la valutazione. Riprova.',
+    empty: 'Non hai ancora valutato film o serie.',
+    rateStars: (stars: number) => `Valuta ${stars} ${stars === 1 ? 'stella' : 'stelle'} su 5`,
+    savedStars: (stars: number) => `La tua valutazione: ${stars} ${stars === 1 ? 'stella' : 'stelle'} su 5`
   }
 } as const
 

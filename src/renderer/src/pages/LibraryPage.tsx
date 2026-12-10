@@ -1,15 +1,25 @@
-import { useState } from 'react'
+import { useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { api } from '../lib/api'
+import { ratedTitles } from '../lib/ratings'
+import { useAsync } from '../hooks/useAsync'
 import { it } from '@shared/i18n/it'
 import { Tabs } from '../components/ui/Tabs'
 import { ContinueWatchingTab } from './library/ContinueWatchingTab'
 import { StatsTab } from './library/StatsTab'
 import { WatchedTab } from './library/WatchedTab'
 import { WatchLaterTab } from './library/WatchLaterTab'
+import { TitleRatings } from './library/TitleRatings'
 
 type TabId = 'watching' | 'later' | 'watched' | 'stats'
 
 export function LibraryPage(): JSX.Element {
-  const [tab, setTab] = useState<TabId>('watching')
+  const [params, setParams] = useSearchParams()
+  const requested = params.get('tab')
+  const tab: TabId = requested === 'later' || requested === 'watched' || requested === 'stats' ? requested : 'watching'
+  const q = useAsync(() => api().libraryGetTitleRatings(), [], ['library:changed'])
+  const ratings = useMemo(() => ratedTitles(q.data ?? []), [q.data])
+  const starsById = useMemo(() => new Map(ratings.map((r) => [r.metaId, r.stars])), [ratings])
   return (
     <div className="w-full">
       <h1 className="mb-6 font-display text-3xl font-bold tracking-tight text-ink-primary">
@@ -21,7 +31,12 @@ export function LibraryPage(): JSX.Element {
           idPrefix="library"
           label={it.library.title}
           value={tab}
-          onChange={setTab}
+          onChange={(next) => {
+            const updated = new URLSearchParams(params)
+            if (next === 'watching') updated.delete('tab')
+            else updated.set('tab', next)
+            setParams(updated)
+          }}
           tabs={[
             { id: 'watching', label: it.library.tabWatching },
             { id: 'later', label: it.library.tabLater },
@@ -36,10 +51,15 @@ export function LibraryPage(): JSX.Element {
         aria-labelledby={`library-tab-${tab}`}
         data-tour="library-content"
       >
-        {tab === 'watching' && <ContinueWatchingTab />}
-        {tab === 'later' && <WatchLaterTab />}
-        {tab === 'watched' && <WatchedTab />}
-        {tab === 'stats' && <StatsTab />}
+        {tab === 'watching' && <ContinueWatchingTab starsById={starsById} />}
+        {tab === 'later' && <WatchLaterTab starsById={starsById} />}
+        {tab === 'watched' && <WatchedTab starsById={starsById} />}
+        {tab === 'stats' && (
+          <div className="space-y-10">
+            <TitleRatings ratings={ratings} loading={q.loading && !q.data} failed={Boolean(q.error)} onRetry={q.reload} />
+            <StatsTab />
+          </div>
+        )}
       </div>
     </div>
   )

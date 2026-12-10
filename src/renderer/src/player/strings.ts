@@ -78,7 +78,10 @@ export const playerStrings = {
   unknownLanguage: 'Lingua sconosciuta',
   noAudioTracks: 'Nessuna traccia audio disponibile.',
   minutesShort: (m: number) => `${m} min`,
-  close: 'Chiudi'
+  close: 'Chiudi',
+  rateEpisode: "Com’era questo episodio?",
+  rateMovie: "Com’era questo film?",
+  ratingAutoplayPaused: 'Avvio automatico in pausa'
 } as const
 
 const LANGUAGE_NAMES_IT: Record<string, string> = {
