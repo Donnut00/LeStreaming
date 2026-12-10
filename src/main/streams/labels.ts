@@ -93,7 +93,7 @@ export function rankStreams(candidates: StreamCandidate[], settings: Settings): 
   const lowestAbove = Math.min(...candidates.map((stream) => score[stream.resolution]))
   return (within.length ? within : candidates.filter((stream) => score[stream.resolution] === lowestAbove))
     .sort((a, b) => Number(b.cached) - Number(a.cached) || audioRank(a) - audioRank(b) ||
-      (settings.player.hdr ? 0 : Number(!!a.hdr) - Number(!!b.hdr)) || score[b.resolution] - score[a.resolution] ||
+      score[b.resolution] - score[a.resolution] ||
       Number(b.remux) - Number(a.remux) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
     .filter((stream) => {
       if (!stream.filename || !stream.sizeBytes) return true

@@ -692,7 +692,6 @@ export function PlayerOverlay(): JSX.Element {
     sendCommand({ type: 'setVolume', volume: Math.max(0, Math.min(130, state.volume + delta)) })
   }
 
-  const hdrEnabled = state.hdrEnabled ?? settings.player.hdr
   const showUi = forceShowControls || controlsVisible
   const episodeSubtitle = formatEpisodeSubtitle(session?.episode)
 
@@ -702,7 +701,6 @@ export function PlayerOverlay(): JSX.Element {
   const playLabel = state.status === 'ended' ? playerStrings.replay : state.paused ? playerStrings.play : playerStrings.pause
   const muteLabel = state.muted ? playerStrings.unmute : playerStrings.mute
   const fullscreenLabel = state.fullscreen ? playerStrings.fullscreenExit : playerStrings.fullscreenEnter
-  const hdrLabel = `${state.hdrActive ? playerStrings.hdrActive : hdrEnabled ? playerStrings.hdrStandby : playerStrings.hdrOff}. ${hdrEnabled ? playerStrings.hdrDisable : playerStrings.hdrEnable}`
 
   return (
     <div
@@ -912,11 +910,12 @@ export function PlayerOverlay(): JSX.Element {
                   </button>
                 </ControlTip>
               )}
-              <ControlTip label={hdrLabel} align="end">
-                <button type="button" className="player-button player-hdr" aria-label={hdrLabel} aria-pressed={hdrEnabled} data-active={state.hdrActive} onClick={() => sendCommand({ type: 'setHdr', enabled: !hdrEnabled })}>
+              {/* HDR is automatic (follows the Windows display HDR state): passive badge only. */}
+              {state.hdrActive && (
+                <span className="player-hdr" data-active="true" role="status" aria-label={playerStrings.hdrActive}>
                   {playerStrings.hdr}
-                </button>
-              </ControlTip>
+                </span>
+              )}
               <ControlTip label={playerStrings.settings} align="end">
                 <button type="button" className="player-button" aria-label={playerStrings.settings} aria-controls="player-tracks" aria-expanded={openPanel === 'tracks' && trackPage === 'style'} onClick={(e) => togglePanel(e.currentTarget, 'tracks', 'style')}>
                   <Settings2 />

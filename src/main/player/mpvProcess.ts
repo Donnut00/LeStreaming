@@ -85,20 +85,16 @@ export function buildSubStyleProps(style: SubStyle): Record<string, string | num
   return props
 }
 
-export function buildHdrProps(hdrEnabled: boolean): Record<string, string> {
-  if (hdrEnabled) {
-    return {
-      'target-colorspace-hint': 'yes',
-      'd3d11-output-csp': 'auto',
-      'target-trc': 'auto',
-      'tone-mapping': 'auto'
-    }
-  }
+/**
+ * HDR is automatic: mpv (gpu-next + d3d11) only switches the swapchain to HDR/PQ when the
+ * Windows display is in HDR mode ('auto'), otherwise it tone-maps HDR sources to SDR.
+ */
+export function buildHdrProps(): Record<string, string> {
   return {
-    'target-colorspace-hint': 'no',
-    'd3d11-output-csp': 'srgb',
-    'target-trc': 'gamma2.2',
-    'tone-mapping': 'spline'
+    'target-colorspace-hint': 'auto',
+    'd3d11-output-csp': 'auto',
+    'target-trc': 'auto',
+    'tone-mapping': 'auto'
   }
 }
 
@@ -232,7 +228,7 @@ export function buildMpvArgs(
   }
 
   // Same property set at startup and at runtime (single source of truth).
-  for (const [key, value] of Object.entries(buildHdrProps(settings.player.hdr))) {
+  for (const [key, value] of Object.entries(buildHdrProps())) {
     args.push(`--${key}=${value}`)
   }
 

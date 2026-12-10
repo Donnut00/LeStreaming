@@ -192,7 +192,8 @@ export const it = {
     textXLarge: 'Molto grande',
     hdr: 'Colori HDR',
     hdrHelp:
-      'Con uno schermo HDR i colori sono più vivi. Se vedi i colori spenti o i film troppo scuri, disattivalo.',
+      'Automatico: se in Windows l’HDR del monitor è acceso (Impostazioni > Schermo > Usa HDR) i film HDR escono in HDR, altrimenti vengono convertiti per uno schermo normale.',
+    hdrAuto: 'Automatico',
     maxQuality: 'Qualità massima',
     maxQualityHelp:
       'Sceglie la qualità più alta che l’app proverà a usare. Se internet è lento, scegli una qualità più bassa.',

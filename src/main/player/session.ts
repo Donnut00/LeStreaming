@@ -13,7 +13,6 @@ import type { SettingsStore } from '../store/settings'
 import { createDebouncer, createSerialQueue, withTimeout } from './async'
 import { MpvIpcClient, type MpvEndFileEvent, type MpvPropertyChangeEvent } from './mpvIpc'
 import {
-  buildHdrProps,
   buildSubStyleProps,
   isHttpUrl,
   MpvProcess,
@@ -22,7 +21,6 @@ import {
   type MpvCrashEvent
 } from './mpvProcess'
 import {
-  computeHdrActive,
   createInitialPlayerState,
   reduceEndFile,
   reduceFileLoaded,
@@ -120,7 +118,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
   let state: PlayerState = createInitialPlayerState({
     volume: deps.settingsStore.get().player.volume,
     subDelay: deps.settingsStore.get().defaultSubDelay,
-    hdrEnabled: deps.settingsStore.get().player.hdr
+    hdrEnabled: true // HDR output is automatic (mpv target-colorspace-hint=auto)
   })
   let lastVideoGamma: string | null = null
   let lastTargetGamma: string | null = null
@@ -287,7 +285,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
           ev.data && typeof ev.data === 'object' ? (ev.data as { gamma?: unknown }).gamma : null
         lastTargetGamma = typeof gamma === 'string' ? gamma : null
       }
-      const hdrEnabled = state.hdrEnabled ?? deps.settingsStore.get().player.hdr
+      const hdrEnabled = true
       state = reduceMpvProperty(state, ev.name, ev.data, {
         hdrEnabled,
         lastVideoGamma,
@@ -505,7 +503,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     state = createInitialPlayerState({
       volume: settings.player.volume,
       subDelay: settings.defaultSubDelay,
-      hdrEnabled: settings.player.hdr,
+      hdrEnabled: true,
       sessionSeq
     })
     state = { ...state, status: 'idle', muted: settings.player.muted === true }
@@ -566,7 +564,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     state = createInitialPlayerState({
       volume: wasOpen ? state.volume : settings.player.volume,
       subDelay: settings.defaultSubDelay,
-      hdrEnabled: settings.player.hdr,
+      hdrEnabled: true,
       fullscreen: wasOpen ? windows?.isFullscreen() ?? false : false,
       sessionSeq
     })
@@ -720,17 +718,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
         break
       }
       case 'setHdr': {
-        const entries = Object.entries(buildHdrProps(cmd.enabled))
-        const results = await Promise.allSettled(entries.map(([k, v]) => ipc.setProperty(k, v)))
-        const failed = entries.filter((_, i) => results[i].status === 'rejected').map(([k]) => k)
-        if (failed.length > 0) log('setHdr: properties not applied:', failed.join(', '))
-        deps.settingsStore.update({ player: { hdr: cmd.enabled } })
-        state = {
-          ...state,
-          hdrEnabled: cmd.enabled,
-          hdrActive: computeHdrActive(cmd.enabled, lastVideoGamma, lastTargetGamma)
-        }
-        emitStateNow()
+        // HDR is automatic now (follows the Windows display); kept only for contract compatibility.
         break
       }
     }

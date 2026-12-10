@@ -66,7 +66,7 @@ describe('buildSubStyleProps', () => {
 })
 
 describe('buildMpvArgs', () => {
-  it('builds expected flags when HDR is enabled', () => {
+  it('builds expected flags (HDR output automatic)', () => {
     const settings = makeSettings({
       preferredAudio: ['ita', 'eng'],
       preferredSubs: ['ita'],
@@ -87,12 +87,12 @@ describe('buildMpvArgs', () => {
     expect(args).toContain('--alang=ita,it,eng,en')
     expect(args).toContain('--slang=ita,it')
     expect(args).toContain('--sub-auto=no')
-    expect(args).toContain('--target-colorspace-hint=yes')
-    expect(args).not.toContain('--tone-mapping=spline')
+    expect(args).toContain('--target-colorspace-hint=auto')
+    expect(args).toContain('--tone-mapping=auto')
     expect(args).toContain('--sub-border-style=opaque-box')
   })
 
-  it('enables spline tone-mapping when HDR is disabled and disables subs when subsMode is off', () => {
+  it('keeps HDR automatic even with the legacy hdr=false setting and disables subs when subsMode is off', () => {
     const settings = makeSettings({
       subsMode: 'off',
       subStyle: { ...DEFAULT_SETTINGS.subStyle, backOpacity: 0 },
@@ -100,14 +100,12 @@ describe('buildMpvArgs', () => {
     })
     const args = buildMpvArgs(settings, 987654, String.raw`\\.\pipe\test`)
 
-    expect(args).toContain('--target-colorspace-hint=no')
-    expect(args).toContain('--tone-mapping=spline')
+    expect(args).toContain('--target-colorspace-hint=auto')
     expect(args).toContain('--sid=no')
     expect(args.some((a) => a.startsWith('--slang='))).toBe(false)
     expect(args).toContain('--sub-border-style=outline-and-shadow')
-    // Same HDR property set as the runtime toggle (#14)
-    expect(args).toContain('--d3d11-output-csp=srgb')
-    expect(args).toContain('--target-trc=gamma2.2')
+    expect(args).toContain('--d3d11-output-csp=auto')
+    expect(args).toContain('--target-trc=auto')
   })
 
   it('isolates mpv from user config/scripts/ytdl and hardens networking (#16, #17)', () => {

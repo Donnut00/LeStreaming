@@ -42,7 +42,6 @@
 .player-skip { gap: 3px; padding-inline: 5px; font-size: 15px; font-variant-numeric: tabular-nums; }
 .player-hdr { font-size: var(--player-meta); }
 .player-hdr[data-active='true'] { color: var(--accent-hover); }
-.player-hdr[aria-pressed='false'] { text-decoration: line-through; }
 .player-button:hover, .player-button[aria-expanded='true'], .player-button[aria-pressed='true'] { background: rgb(255 255 255 / .12); }
 .player-button:disabled { opacity: .65; }
 .player-primary { background: var(--accent); color: var(--accent-ink); }

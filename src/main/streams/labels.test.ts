@@ -20,12 +20,12 @@ test('does not classify download or uncached links as cached, or permit P2P', ()
   for (const url of [undefined, 'magnet:?xt=a', '//example.test/v', 'ftp://example.test/v']) expect(parseStream({ name: 'Error 1080p', url, infoHash: 'a' }, 'Addon')).toBeNull()
 })
 
-test('caps resolution, orders by cache/language/SDR/resolution/remux/size and dedupes releases', () => {
+test('caps resolution, orders by cache/language/resolution/remux/size (HDR is not penalised: output is automatic) and dedupes releases', () => {
   const sample: StreamCandidate = { addonName: 'Test', title: 'Test', url: 'https://example.test/video', resolution: '1080p', hdr: null, remux: false, cached: true, languages: ['ita'], sizeBytes: 100 }
   const c = (title: string, patch: Partial<StreamCandidate> = {}): StreamCandidate => ({ ...sample, title, ...patch })
   const streams = [c('uncached', { cached: false }), c('english', { languages: ['eng'] }), c('hdr', { hdr: 'HDR' }), c('720p', { resolution: '720p' }), c('small', { remux: true }), c('large', { filename: 'Movie.mkv', sizeBytes: 200, remux: true }), c('duplicate', { filename: 'movie.MKV', sizeBytes: 200 }), c('4k', { resolution: '2160p' }), c('plain')]
   const settings = { ...DEFAULT_SETTINGS, player: { ...DEFAULT_SETTINGS.player, hdr: false, maxQuality: '1080p' as const } }
-  expect(rankStreams(streams, settings).map((stream) => stream.title)).toEqual(['large', 'small', 'plain', '720p', 'hdr', 'english', 'uncached'])
+  expect(rankStreams(streams, settings).map((stream) => stream.title)).toEqual(['large', 'small', 'hdr', 'plain', '720p', 'english', 'uncached'])
 })
 
 const base: StreamCandidate = { addonName: 'Test', title: 'Test', url: 'https://example.test/video', resolution: '1080p', hdr: null, remux: false, cached: true, languages: [], sizeBytes: 100 }

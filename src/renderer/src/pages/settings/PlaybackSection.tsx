@@ -21,11 +21,7 @@ export function PlaybackSection(): JSX.Element {
       <SectionTitle title={it.settings.playback} />
       <FieldGroup>
         <Field inline grouped label={it.settings.hdr} description={it.settings.hdrHelp}>
-          <Toggle
-            label={it.settings.hdr}
-            checked={player.hdr}
-            onChange={(v) => void save({ player: { hdr: v } })}
-          />
+          <span className="font-mono text-sm tabular-nums text-ink-muted">{it.settings.hdrAuto}</span>
         </Field>
         <Field grouped label={it.settings.maxQuality} description={it.settings.maxQualityHelp}>
           <div className="inline-flex flex-wrap gap-1 self-start rounded-lg border border-line bg-canvas p-1">
