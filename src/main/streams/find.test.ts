@@ -34,3 +34,10 @@ test('queries addons concurrently, resolves the episode id and isolates failures
   await expect(result).resolves.toHaveLength(1)
   expect(events[1]).toMatchObject({ addonName: 'slow', done: true, streams: [] })
 })
+
+test('emits a terminal streams:partial when no stream addon is enabled (core#17)', async () => {
+  const events: StreamsPartialEvent[] = []
+  const find = createStreamsFinder({ client: { fetchResource: async () => { throw new Error('unused') } }, registry: { list: async () => [], listFor: async () => [], remove: async () => {}, installFromUrl: async () => install('x') }, meta: { resolveImdbId: async () => null, resolveTmdbId: async () => null, get: async () => { throw new Error('not used') } }, settings: { get: () => DEFAULT_SETTINGS }, emit: (_event, payload) => events.push(payload) })
+  await expect(find('movie', 'tt1')).resolves.toEqual([])
+  expect(events).toEqual([{ videoId: 'tt1', addonName: '', streams: [], done: true }])
+})

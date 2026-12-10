@@ -21,6 +21,7 @@ export function createStreamsFinder(deps: {
     const id = await resolveVideoId(deps.meta, type, videoId)
     const addons = await deps.registry.listFor('stream', type, id)
     const settings = deps.settings.get()
+    if (addons.length === 0) deps.emit('streams:partial', { videoId, addonName: '', streams: [], done: true })
     let pending = addons.length
     const results = await Promise.all(addons.map(async (addon) => {
       const addonName = addon.manifest.name

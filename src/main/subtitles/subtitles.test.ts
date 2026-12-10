@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { computeOsHash } from './oshash'
-import { normalizeSubtitleLanguage, subtitleScore } from './find'
+import { DEFAULT_SETTINGS } from '@shared/types'
+import { createSubtitlesFinder, normalizeSubtitleLanguage, subtitleScore } from './find'
 
 test('hashes the original bytes with a HEAD-to-range fallback', async () => {
   const bytes = Buffer.alloc(155_357)
@@ -27,4 +28,41 @@ test('normalizes addon languages and prefers hash, exact filename, then release 
   const filename = 'Movie.2160p-SOMEGROUP.mkv'
   expect(subtitleScore({ ...sub, isHashMatch: true }, filename)).toBeGreaterThan(subtitleScore({ ...sub, filename: 'Movie.2160p-SomeGroup.srt' }, filename))
   expect(subtitleScore({ ...sub, filename: 'Movie.1080p-SomeGroup.srt' }, filename)).toBeGreaterThan(subtitleScore({ ...sub, filename: 'Movie-OTHER.srt' }, filename))
+})
+
+const addonStub = { id: 'os', manifestUrl: 'https://os.test/manifest.json', manifest: { id: 'os', version: '1', name: 'OpenSubtitles', types: ['movie'], resources: ['subtitles'], catalogs: [] }, enabled: true, order: 0, kind: 'stremio' as const, configurable: false }
+const makeFinder = (subtitles: unknown[], preferredSubs = ['ita']) => createSubtitlesFinder({
+  registry: { list: async () => [addonStub], listFor: async () => [addonStub], remove: async () => {}, installFromUrl: async () => addonStub },
+  client: { fetchResource: async <T>() => ({ subtitles }) as T },
+  meta: { resolveImdbId: async () => null, resolveTmdbId: async () => null, get: async () => { throw new Error('unused') } },
+  settings: { get: () => ({ ...DEFAULT_SETTINGS, preferredSubs }) }
+})
+
+test('reads the real OpenSubtitles v3 fields: hash match via m=h, filename from subtitleFileName (core#1)', async () => {
+  const payload = (id: string, m: string, subtitleFileName: string, lang = 'ita') => ({ id, url: `https://dl.test/${id}.srt`, lang, m, subtitleFileName, movieReleaseName: 'Movie.2160p-GRP', releaseGroup: 'GRP', fpsMilli: 23976, SubEncoding: 'UTF-8' })
+  const find = makeFinder([payload('1', 'i', 'Other.srt'), payload('2', 'i', 'Movie.2160p-GRP.srt'), payload('3', 'h', 'x.srt'), payload('4', 'i', 'Movie.eng.srt', 'eng')])
+  const result = await find({ type: 'movie', videoId: 'tt1', videoHash: '8e245d9679d31e12', filename: 'Movie.2160p-GRP.mkv' })
+  expect(result.map((s) => s.id)).toEqual(['3', '2', '1', '4'])
+  expect(result[0].isHashMatch).toBe(true)
+  expect(result[1].filename).toBe('Movie.2160p-GRP.srt')
+  const noHash = await find({ type: 'movie', videoId: 'tt1' })
+  expect(noHash.every((s) => !s.isHashMatch)).toBe(true)
+})
+
+test('computeOsHash accepts Content-Encoding: identity, reuses the redirected URL and forwards headers (core#7)', async () => {
+  const bytes = Buffer.alloc(200_000, 7)
+  const hits: string[] = []
+  const seenHeaders: Array<string | null> = []
+  const redirected = (response: Response): Response => Object.defineProperty(response, 'url', { value: 'https://cdn.test/file' })
+  const result = await computeOsHash('https://resolver.test/resolve', async (input, init) => {
+    hits.push(String(input))
+    seenHeaders.push(new Headers(init?.headers).get('user-agent'))
+    if (init?.method === 'HEAD') return redirected(new Response(null, { status: 200, headers: { 'Content-Length': String(bytes.length), 'Content-Encoding': 'identity' } }))
+    const [start, end] = new Headers(init?.headers).get('range')!.slice(6).split('-').map(Number)
+    return redirected(new Response(Uint8Array.from(bytes.subarray(start, end + 1)), { status: 206, headers: { 'Content-Range': `bytes ${start}-${end}/${bytes.length}`, 'Content-Encoding': 'identity' } }))
+  }, { 'User-Agent': 'UA-test' })
+  expect(result.videoSize).toBe(bytes.length)
+  expect(hits.filter((url) => url === 'https://resolver.test/resolve')).toHaveLength(1)
+  expect(hits.filter((url) => url === 'https://cdn.test/file')).toHaveLength(2)
+  expect(seenHeaders.every((value) => value === 'UA-test')).toBe(true)
 })

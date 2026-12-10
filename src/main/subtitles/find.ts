@@ -26,12 +26,12 @@ export function subtitleScore(item: SubtitleCandidate, filename?: string): numbe
 }
 
 export function createSubtitlesFinder(deps: {
-  registry: AddonRegistryService; client: AddonClientService; meta: MetaService; settings: SettingsReader
+  registry: AddonRegistryService; client: AddonClientService; meta: MetaService; settings: SettingsReader; fetcher?: typeof fetch
 }): LeApi['subtitlesFind'] {
   return async (params) => {
     const [id, hints] = await Promise.all([
       resolveVideoId(deps.meta, params.type, params.videoId),
-      !params.videoHash && params.streamUrl ? computeOsHash(params.streamUrl).catch(() => undefined) : undefined
+      !params.videoHash && params.streamUrl ? computeOsHash(params.streamUrl, deps.fetcher, params.streamHeaders).catch(() => undefined) : undefined
     ])
     const hash = params.videoHash ?? hints?.videoHash
     const size = params.videoSize ?? hints?.videoSize
@@ -50,7 +50,8 @@ export function createSubtitlesFinder(deps: {
         const lang = normalizeSubtitleLanguage(text(sub.lang) ?? '')
         const name = lang === 'und' ? 'Lingua sconosciuta' : italianNames.of(lang) ?? lang
         return [{ id, url, lang, label: name.charAt(0).toUpperCase() + name.slice(1), addonName: addon.manifest.name,
-          isHashMatch: !!hash && (sub.isHashMatch === true || text(sub.videoHash)?.toLowerCase() === hash.toLowerCase()), filename: text(sub.filename) }]
+          isHashMatch: !!hash && (sub.isHashMatch === true || sub.m === 'h' || text(sub.videoHash)?.toLowerCase() === hash.toLowerCase()),
+          filename: text(sub.filename) ?? text(sub.subtitleFileName) ?? text(sub.movieReleaseName) }]
       })
     }))
     const preferred = deps.settings.get().preferredSubs.map(normalizeSubtitleLanguage)

@@ -104,6 +104,8 @@ export interface LeApi {
     type: MediaType
     videoId: string
     streamUrl?: string
+    /** Request headers the stream requires (proxyHeaders.request); forwarded to the OSHash probe. */
+    streamHeaders?: Record<string, string>
     videoHash?: string
     videoSize?: number
     filename?: string
