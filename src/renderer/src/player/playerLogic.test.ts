@@ -9,6 +9,8 @@ import {
   formatSubDelayLabel,
   formatTime,
   getActiveSkipSegment,
+  getAutoplayStep,
+  getRetryStartAt,
   getNextSubTrackId,
   isInNextEpisodeWindow,
   mergeSkipSegments,
@@ -137,5 +139,36 @@ describe('subtitles auto-fetch and cycling helpers', () => {
     expect(formatEpisodeSubtitle({ id: 'x', season: 1, episode: 2, title: 'Pilota' })).toBe(
       'S1 · E2 – Pilota'
     )
+  })
+})
+
+describe('getAutoplayStep (#4)', () => {
+  const base = {
+    countdownSec: 3,
+    hasNext: true,
+    resolving: false,
+    hasError: false,
+    paused: false,
+    status: 'playing'
+  }
+  it('ticks, waits and plays according to state', () => {
+    expect(getAutoplayStep(base)).toBe('tick')
+    expect(getAutoplayStep({ ...base, countdownSec: 0 })).toBe('play')
+    expect(getAutoplayStep({ ...base, countdownSec: 0, resolving: true })).toBe('wait')
+    expect(getAutoplayStep({ ...base, paused: true })).toBe('wait')
+    expect(getAutoplayStep({ ...base, paused: true, status: 'ended', countdownSec: 0 })).toBe('play')
+  })
+  it('never re-triggers after a resolution error (no endless stream search)', () => {
+    expect(getAutoplayStep({ ...base, countdownSec: 0, hasError: true })).toBe('idle')
+    expect(getAutoplayStep({ ...base, countdownSec: null })).toBe('idle')
+    expect(getAutoplayStep({ ...base, hasNext: false })).toBe('idle')
+  })
+})
+
+describe('getRetryStartAt (#20)', () => {
+  it('resumes from the reached position, else from the original start', () => {
+    expect(getRetryStartAt(4800.7, 10)).toBe(4800)
+    expect(getRetryStartAt(2, 120)).toBe(120)
+    expect(getRetryStartAt(0, undefined)).toBeUndefined()
   })
 })

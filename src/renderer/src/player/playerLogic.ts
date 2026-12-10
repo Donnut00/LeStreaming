@@ -205,3 +205,29 @@ export function getNextSubTrackId(
   if (idx === -1 || idx === subTracks.length - 1) return null
   return subTracks[idx + 1].id
 }
+
+export type AutoplayStep = 'idle' | 'wait' | 'tick' | 'play'
+
+/**
+ * Decides what the next-episode countdown should do. Any resolution error stops the
+ * automatic flow ('idle'): the user must retry explicitly (prevents endless stream searches).
+ */
+export function getAutoplayStep(input: {
+  countdownSec: number | null
+  hasNext: boolean
+  resolving: boolean
+  hasError: boolean
+  paused: boolean
+  status: string
+}): AutoplayStep {
+  if (input.countdownSec === null || !input.hasNext || input.hasError) return 'idle'
+  if (input.resolving) return 'wait'
+  if (input.paused && input.status !== 'ended') return 'wait'
+  return input.countdownSec <= 0 ? 'play' : 'tick'
+}
+
+/** Where "Riprova" should resume: the point reached before the error, else the original start. */
+export function getRetryStartAt(positionSec: number, originalStartAtSec?: number): number | undefined {
+  if (Number.isFinite(positionSec) && positionSec > 5) return Math.floor(positionSec)
+  return originalStartAtSec
+}
