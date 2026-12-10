@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Check, ListVideo, Play, Plus, RotateCcw, Star, Tv } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { Episode, MediaType, MetaDetail } from '@shared/types'
@@ -45,6 +45,7 @@ export function DetailPage(): JSX.Element {
 function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Element {
   const navigate = useNavigate()
   const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const metaQ = useAsync(() => api().metaGet(type, id), [type, id])
   const watchedQ = useAsync(() => api().libraryGetWatchedForMeta(id), [id], ['library:changed'])
@@ -130,6 +131,22 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
       play(meta, undefined, 'auto')
     }
   }, [meta, type, location, navigate, play, next, watchedQ.loading, progressQ.loading])
+
+  // Source picker requested after a playback error (P20).
+  const pickParam = searchParams.get('pick')
+  useEffect(() => {
+    if (!pickParam || !meta || watchedQ.loading || progressQ.loading) return
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.delete('pick')
+    setSearchParams(nextParams, { replace: true })
+    if (type === 'series') {
+      const ep = resolveEpisode(meta.videos, pickParam) ?? next?.episode
+      if (ep) play(meta, ep, 'choose', startAt(ep.id))
+      else toast.info(it.detail.episodeNotFound)
+    } else {
+      play(meta, undefined, 'choose')
+    }
+  }, [pickParam, searchParams, setSearchParams, meta, type, next, watchedQ.loading, progressQ.loading, play, startAt])
 
   const toggleLater = async (): Promise<void> => {
     if (!meta) return

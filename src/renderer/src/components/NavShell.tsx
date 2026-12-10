@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Home, Library, Search, Settings, HelpCircle } from 'lucide-react'
 import { it } from '@shared/i18n/it'
+import { pickDetailPath } from '../lib/playerPick'
 import { tourForPath } from '../lib/tours'
 import { useSettings } from '../store/settingsStore'
 import { useTour } from '../store/tourStore'
@@ -49,11 +50,21 @@ export function NavShell(): JSX.Element {
   const startTour = useTour((s) => s.start)
   const stopTour = useTour((s) => s.stop)
   const location = useLocation()
+  const navigate = useNavigate()
+  const pathnameRef = useRef(location.pathname)
+  pathnameRef.current = location.pathname
   const tourId = tourForPath(location.pathname)
 
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    return window.api.on('player:ended', (ev) => {
+      const path = pickDetailPath(ev, pathnameRef.current)
+      if (path) navigate(path)
+    })
+  }, [navigate])
 
   // Close any open tour when navigating to another page.
   useEffect(() => {
