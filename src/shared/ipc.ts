@@ -1,0 +1,236 @@
+import type {
+  AioImportResult,
+  AioStreamsState,
+  CatalogPage,
+  CatalogRow,
+  ContinueWatchingItem,
+  DebridVerifyResult,
+  DeepPartial,
+  HistoryItem,
+  InstalledAddon,
+  MediaType,
+  MetaDetail,
+  MetaPreview,
+  OpenFileOptions,
+  PlayerCommand,
+  PlayerState,
+  PlayRequest,
+  SearchResults,
+  SecretKey,
+  SecretStatus,
+  Settings,
+  SkipSegments,
+  Stats,
+  StreamCandidate,
+  SubtitleCandidate,
+  TorrentioConfig,
+  TraktDeviceCode,
+  TraktPollResult,
+  Watched,
+  WatchLaterItem
+} from './types'
+
+/**
+ * Complete typed invoke-style IPC API between renderer and main process.
+ * Every method returns a Promise and is exposed on window.api via contextBridge.
+ */
+export interface LeApi {
+  // --- Settings (WP0) ---
+  /** Owner: WP0. Load current persisted settings merged with defaults. */
+  settingsGet(): Promise<Settings>
+  /** Owner: WP0. Deep-merge a partial settings update and persist. */
+  settingsUpdate(patch: DeepPartial<Settings>): Promise<Settings>
+
+  // --- Secrets (WP0) ---
+  /** Owner: WP0. Encrypt and store a secret value in safeStorage. */
+  secretsSet(key: SecretKey, value: string): Promise<SecretStatus>
+  /** Owner: WP0. Check if a secret exists and return a masked preview (never plaintext). */
+  secretsHas(key: SecretKey): Promise<SecretStatus>
+  /** Owner: WP0. Delete a stored secret. */
+  secretsClear(key: SecretKey): Promise<void>
+
+  // --- Addons registry & configuration (WP1 / WP2) ---
+  /** Owner: WP1. List installed addons ordered by priority. */
+  addonsList(): Promise<InstalledAddon[]>
+  /** Owner: WP1. Install a Stremio addon from manifest URL or stremio:// link. */
+  addonsInstall(url: string): Promise<InstalledAddon>
+  /** Owner: WP1. Uninstall an addon by id. */
+  addonsUninstall(addonId: string): Promise<void>
+  /** Owner: WP1. Enable or disable an installed addon. */
+  addonsToggle(addonId: string, enabled: boolean): Promise<InstalledAddon>
+  /** Owner: WP1. Reorder installed addons by ordered list of addon ids. */
+  addonsReorder(orderedIds: string[]): Promise<InstalledAddon[]>
+  /** Owner: WP1. Get non-secret configuration snapshot for an addon. */
+  addonsGetConfig(addonId: string): Promise<Record<string, unknown>>
+  /** Owner: WP2. Build Torrentio manifest URL from settings + debrid key and save addon. */
+  addonsSaveTorrentioConfig(config: TorrentioConfig): Promise<InstalledAddon>
+  /** Owner: WP2. Open official torrentio.strem.fun/configure window and capture manifest URL. */
+  addonsOpenTorrentioConfigurator(): Promise<InstalledAddon | null>
+  /** Owner: WP2. Provision an AIOStreams instance from an exported JSON config file. */
+  addonsProvisionAioStreams(jsonPath: string): Promise<AioStreamsState>
+  /** Owner: WP2. Import TMDB/Trakt API keys from an AIOMetadata export file into secrets. */
+  addonsImportKeysFromAioMetadata(filePath: string): Promise<AioImportResult>
+  /** Owner: WP2. Verify the stored (or provided) AllDebrid API key. */
+  addonsVerifyDebrid(apiKey?: string): Promise<DebridVerifyResult>
+
+  // --- Trakt device auth (WP2) ---
+  /** Owner: WP2. Start Trakt OAuth device code login flow. */
+  traktDeviceLoginStart(): Promise<TraktDeviceCode>
+  /** Owner: WP2. Poll Trakt device code authorization status. */
+  traktDeviceLoginPoll(deviceCode: string): Promise<TraktPollResult>
+  /** Owner: WP2. Clear stored Trakt tokens and disconnect account. */
+  traktDeviceLoginLogout(): Promise<void>
+
+  // --- Catalogs, meta, search (WP1) ---
+  /** Owner: WP1. List available catalog rows across all enabled addons. */
+  catalogsListRows(): Promise<CatalogRow[]>
+  /** Owner: WP1. Load a page of items for a catalog row at the given skip offset. */
+  catalogsLoadPage(rowKey: string, skip: number, genre?: string): Promise<CatalogPage>
+  /** Owner: WP1. Fetch aggregated metadata detail (TMDB > Cinemeta > addon). */
+  metaGet(type: MediaType, id: string): Promise<MetaDetail>
+  /** Owner: WP1. Search across all enabled searchable catalogs, grouped by movies/series. */
+  search(query: string): Promise<SearchResults>
+
+  // --- Streams, subtitles, skip intro (WP2) ---
+  /** Owner: WP2. Query all stream addons in parallel; emits 'streams:partial' progressively. */
+  streamsFind(type: MediaType, videoId: string): Promise<StreamCandidate[]>
+  /** Owner: WP2. Find external subtitles for a video using hints or OSHash. */
+  subtitlesFind(params: {
+    type: MediaType
+    videoId: string
+    streamUrl?: string
+    videoHash?: string
+    videoSize?: number
+    filename?: string
+  }): Promise<SubtitleCandidate[]>
+  /** Owner: WP2. Fetch skip segments (intro/recap/credits) from TheIntroDB/IntroDB. */
+  skipIntroGet(params: {
+    imdbId?: string
+    tmdbId?: number
+    season?: number
+    episode?: number
+    durationSec?: number
+  }): Promise<SkipSegments>
+
+  // --- Library (WP1) ---
+  /** Owner: WP1. Get continue-watching items (in-progress + next unwatched episode). */
+  libraryGetContinueWatching(): Promise<ContinueWatchingItem[]>
+  /** Owner: WP1. Get ordered watch-later list. */
+  libraryGetWatchLater(): Promise<WatchLaterItem[]>
+  /** Owner: WP1. Add a title to the watch-later list. */
+  libraryAddWatchLater(item: MetaPreview): Promise<WatchLaterItem[]>
+  /** Owner: WP1. Remove a title from the watch-later list by meta id. */
+  libraryRemoveWatchLater(metaId: string): Promise<WatchLaterItem[]>
+  /** Owner: WP1. Persist a new ordering for watch-later items. */
+  libraryReorderWatchLater(orderedIds: string[]): Promise<WatchLaterItem[]>
+  /** Owner: WP1. Mark a movie or episode videoId as watched. */
+  libraryMarkWatched(metaId: string, videoId: string): Promise<void>
+  /** Owner: WP1. Remove watched status from a videoId. */
+  libraryMarkUnwatched(metaId: string, videoId: string): Promise<void>
+  /** Owner: WP1. Mark all episodes of a season as watched. */
+  libraryMarkSeasonWatched(metaId: string, season: number, videoIds: string[]): Promise<void>
+  /** Owner: WP1. Get all watched entries for a given metaId. */
+  libraryGetWatchedForMeta(metaId: string): Promise<Watched[]>
+  /** Owner: WP1. Get watch history ordered newest first. */
+  libraryGetHistory(): Promise<HistoryItem[]>
+  /** Owner: WP1. Get aggregated watch statistics. */
+  libraryGetStats(): Promise<Stats>
+
+  // --- Player (WP3) ---
+  /** Owner: WP3. Open the mpv player window and start playback for a PlayRequest. */
+  playerOpen(request: PlayRequest): Promise<void>
+  /** Owner: WP3. Send a playback command to the active mpv session. */
+  playerCommand(command: PlayerCommand): Promise<void>
+  /** Owner: WP3. Close the active player session and windows. */
+  playerClose(): Promise<void>
+
+  // --- Dialogs (WP0) ---
+  /** Owner: WP0. Open a native OS file picker and return the selected file path or null. */
+  dialogsOpenFile(options?: OpenFileOptions): Promise<string | null>
+}
+
+export type LeApiMethod = keyof LeApi
+
+export const LE_API_METHODS: readonly LeApiMethod[] = [
+  'settingsGet',
+  'settingsUpdate',
+  'secretsSet',
+  'secretsHas',
+  'secretsClear',
+  'addonsList',
+  'addonsInstall',
+  'addonsUninstall',
+  'addonsToggle',
+  'addonsReorder',
+  'addonsGetConfig',
+  'addonsSaveTorrentioConfig',
+  'addonsOpenTorrentioConfigurator',
+  'addonsProvisionAioStreams',
+  'addonsImportKeysFromAioMetadata',
+  'addonsVerifyDebrid',
+  'traktDeviceLoginStart',
+  'traktDeviceLoginPoll',
+  'traktDeviceLoginLogout',
+  'catalogsListRows',
+  'catalogsLoadPage',
+  'metaGet',
+  'search',
+  'streamsFind',
+  'subtitlesFind',
+  'skipIntroGet',
+  'libraryGetContinueWatching',
+  'libraryGetWatchLater',
+  'libraryAddWatchLater',
+  'libraryRemoveWatchLater',
+  'libraryReorderWatchLater',
+  'libraryMarkWatched',
+  'libraryMarkUnwatched',
+  'libraryMarkSeasonWatched',
+  'libraryGetWatchedForMeta',
+  'libraryGetHistory',
+  'libraryGetStats',
+  'playerOpen',
+  'playerCommand',
+  'playerClose',
+  'dialogsOpenFile'
+] as const
+
+export function ipcChannel(method: LeApiMethod): string {
+  return `le:${method}`
+}
+
+export interface StreamsPartialEvent {
+  videoId: string
+  addonName: string
+  streams: StreamCandidate[]
+  done: boolean
+}
+
+export interface PlayerEndedEvent {
+  metaId: string
+  videoId: string
+  reason: 'eof' | 'stop' | 'error'
+  positionSec: number
+  durationSec: number
+}
+
+export interface LeEvents {
+  /** Owner: WP2. Progressive stream results as each addon finishes. */
+  'streams:partial': StreamsPartialEvent
+  /** Owner: WP3. Periodic/event-driven player state snapshots. */
+  'player:state': PlayerState
+  /** Owner: WP3. Emitted when playback ends or closes. */
+  'player:ended': PlayerEndedEvent
+}
+
+export type LeEventName = keyof LeEvents
+
+export const LE_EVENT_NAMES: readonly LeEventName[] = [
+  'streams:partial',
+  'player:state',
+  'player:ended'
+] as const
+
+export interface WindowApi extends LeApi {
+  on<E extends LeEventName>(event: E, cb: (payload: LeEvents[E]) => void): () => void
+}

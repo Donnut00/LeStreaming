@@ -1,0 +1,106 @@
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { rename, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+
+interface Envelope<T> {
+  schemaVersion: number
+  data: T
+}
+
+export interface JsonStoreOptions<T> {
+  filePath: string
+  schemaVersion: number
+  defaults: T
+  debounceMs?: number
+  migrate?: (rawData: unknown, fromVersion: number) => T
+}
+
+export interface JsonStore<T> {
+  get(): T
+  set(data: T): void
+  update(updater: (current: T) => T): T
+  flush(): Promise<void>
+}
+
+function clone<T>(value: T): T {
+  return structuredClone(value)
+}
+
+function loadInitial<T>(options: JsonStoreOptions<T>): T {
+  if (!existsSync(options.filePath)) {
+    return clone(options.defaults)
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(options.filePath, 'utf8')) as Partial<Envelope<T>>
+    if (typeof parsed !== 'object' || parsed === null || !('data' in parsed)) {
+      return clone(options.defaults)
+    }
+    const version = typeof parsed.schemaVersion === 'number' ? parsed.schemaVersion : 0
+    if (version !== options.schemaVersion && options.migrate) {
+      return options.migrate(parsed.data, version)
+    }
+    return parsed.data as T
+  } catch {
+    return clone(options.defaults)
+  }
+}
+
+export function createJsonStore<T>(options: JsonStoreOptions<T>): JsonStore<T> {
+  const debounceMs = options.debounceMs ?? 150
+  let state: T = loadInitial(options)
+  let timer: NodeJS.Timeout | null = null
+  let writeChain: Promise<void> = Promise.resolve()
+  let dirty = false
+
+  const writeNow = async (): Promise<void> => {
+    const snapshot: Envelope<T> = {
+      schemaVersion: options.schemaVersion,
+      data: clone(state)
+    }
+    dirty = false
+    mkdirSync(dirname(options.filePath), { recursive: true })
+    const tmpPath = `${options.filePath}.${process.pid}.${Date.now()}.tmp`
+    await writeFile(tmpPath, JSON.stringify(snapshot, null, 2), 'utf8')
+    await rename(tmpPath, options.filePath)
+  }
+
+  const enqueueWrite = (): Promise<void> => {
+    writeChain = writeChain.then(writeNow, writeNow)
+    return writeChain
+  }
+
+  const scheduleWrite = (): void => {
+    dirty = true
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = null
+      void enqueueWrite()
+    }, debounceMs)
+  }
+
+  return {
+    get(): T {
+      return clone(state)
+    },
+    set(data: T): void {
+      state = clone(data)
+      scheduleWrite()
+    },
+    update(updater: (current: T) => T): T {
+      state = clone(updater(clone(state)))
+      scheduleWrite()
+      return clone(state)
+    },
+    async flush(): Promise<void> {
+      if (timer) {
+        clearTimeout(timer)
+        timer = null
+      }
+      if (dirty) {
+        await enqueueWrite()
+      } else {
+        await writeChain
+      }
+    }
+  }
+}
