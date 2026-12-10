@@ -97,3 +97,15 @@ test('keeps the legacy uuid when the secret store fails and migrates it on the n
   expect(values.get('aiostreams:uuid')).toBe('legacy-uuid')
   expect(legacy).toBeNull()
 })
+
+test('re-provisions with a new user when the stored credentials are incomplete (N07)', async () => {
+  for (const missing of ['aiostreams:password', 'aiostreams:encryptedPassword'] as const) {
+    const { aio, requests, body, values } = setup()
+    await aio.provision(body)
+    values.delete(missing)
+    await aio.provision(body)
+    expect(requests.map((request) => request.method)).toEqual(['POST', 'POST'])
+    expect(values.get('aiostreams:uuid')).toBe('id-2')
+    expect(values.get('aiostreams:password')).toBeTruthy()
+  }
+})

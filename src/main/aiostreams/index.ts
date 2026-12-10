@@ -98,12 +98,13 @@ export function createAioStreams(deps: { settings: SettingsStore; secrets: Secre
       let instance = origin(existing.instance)
       const payload = injectKey(config, key)
       const uuid = secret('aiostreams:uuid')
-      // The stored uuid only exists on the instance it was created on.
-      if (uuid && existing.configured && existing.provisionedInstance === instance) {
+      const storedEncrypted = secret('aiostreams:encryptedPassword')
+      // The stored uuid only exists on the instance it was created on. An incomplete credential
+      // tuple (password or encrypted password missing) cannot update the user: create a new one below.
+      if (uuid && secret('aiostreams:password') && storedEncrypted && existing.configured && existing.provisionedInstance === instance) {
         try {
           await request(instance, 'PUT', { config: payload }, basic(uuid))
-          const encrypted = secret('aiostreams:encryptedPassword')
-          if (!encrypted) throw new Error('Configurazione AIOStreams non disponibile nell’archivio sicuro')
+          const encrypted = storedEncrypted
           await install(instance, uuid, encrypted)
           return synced({ provisionedInstance: instance })
         } catch (error) {
