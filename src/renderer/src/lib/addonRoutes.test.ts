@@ -31,18 +31,9 @@ describe('addonRoutes', () => {
       'Failed torrentio.strem.fun: 403'
     )
   })
-  it('checks AIOStreams configured state for both uuid and configured shapes', () => {
-    expect(isAioStreamsConfigured({ instance: 'https://x', hasPassword: true, uuid: 'u1' })).toBe(true)
-    expect(isAioStreamsConfigured({ instance: 'https://x', hasPassword: false, uuid: 'u1' })).toBe(false)
-    expect(
-      isAioStreamsConfigured({ instance: 'https://x', hasPassword: false, configured: true } as unknown as Parameters<
-        typeof isAioStreamsConfigured
-      >[0])
-    ).toBe(true)
-    expect(
-      isAioStreamsConfigured({ instance: 'https://x', hasPassword: true, configured: false } as unknown as Parameters<
-        typeof isAioStreamsConfigured
-      >[0])
-    ).toBe(false)
+  it('treats AIOStreams as configured only with account and password', () => {
+    expect(isAioStreamsConfigured({ instance: 'https://x', configured: true, hasPassword: true })).toBe(true)
+    expect(isAioStreamsConfigured({ instance: 'https://x', configured: true, hasPassword: false })).toBe(false)
+    expect(isAioStreamsConfigured({ instance: 'https://x', configured: false, hasPassword: true })).toBe(false)
   })
 })

@@ -161,7 +161,7 @@ export function installMockApi(): void {
     addonsGetConfig: async () => ({}),
     addonsSaveTorrentioConfig: async () => { await sleep(400); return addons[3] },
     addonsOpenTorrentioConfigurator: async () => null,
-    addonsProvisionAioStreams: async () => { await sleep(700); return { instance: 'https://aiostreams.elfhosted.com', uuid: 'abc', hasPassword: true, lastSyncedAt: Date.now() } },
+    addonsProvisionAioStreams: async () => { await sleep(700); return { instance: 'https://aiostreams.elfhosted.com', configured: true, hasPassword: true, lastSyncedAt: Date.now() } },
     addonsImportKeysFromAioMetadata: async () => ({ importedKeys: ['tmdb'] }),
     addonsVerifyDebrid: async () => { await sleep(600); return { ok: true, username: 'demo', isPremium: true, premiumUntil: Date.now() + 86400000 * 200 } },
     addonsRefreshDebrid: async () => undefined,

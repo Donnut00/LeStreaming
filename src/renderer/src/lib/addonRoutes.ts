@@ -45,10 +45,7 @@ export function redactUrls(text: string): string {
   })
 }
 
-/** Compatible with both legacy AioStreamsState (uuid) and updated main state (configured). */
+/** AIOStreams is usable only when the main process has an account and its password. */
 export function isAioStreamsConfigured(state: AioStreamsState): boolean {
-  if ('configured' in state) {
-    return Boolean((state as AioStreamsState & { configured?: boolean }).configured)
-  }
-  return Boolean(state.uuid && state.hasPassword)
+  return state.configured && state.hasPassword
 }
