@@ -21,11 +21,23 @@ const newest = (a: ContinueWatchingItem, b: ContinueWatchingItem): number => b.u
 export function continueWatching(data: LibraryData, now: number): ContinueWatchingItem[] {
   const ongoing: ContinueWatchingItem[] = []
   const ongoingSeries = new Set<string>()
+  const lastWatched = new Map<string, number>()
+  for (const item of Object.values(data.watched)) lastWatched.set(item.metaId, Math.max(item.watchedAt, lastWatched.get(item.metaId) ?? 0))
+  const newestOfSeries = new Map<string, ContinueWatchingItem>()
   for (const p of Object.values(data.progress)) {
     const snapshot = data.meta[p.metaId]
     if (!snapshot || data.watched[p.videoId] || pct(p) < 0.05 || isWatched(p)) continue
-    ongoing.push({ meta: snapshot.meta, videoId: p.videoId, progress: p, updatedAt: p.updatedAt })
-    if (p.type === 'series') ongoingSeries.add(p.metaId)
+    const item = { meta: snapshot.meta, videoId: p.videoId, progress: p, updatedAt: p.updatedAt }
+    if (p.type !== 'series') { ongoing.push(item); continue }
+    // One card per series: keep the most recent unfinished episode...
+    const current = newestOfSeries.get(p.metaId)
+    if (!current || item.updatedAt > current.updatedAt) newestOfSeries.set(p.metaId, item)
+  }
+  for (const [metaId, item] of newestOfSeries) {
+    // ...unless a later episode was finished afterwards: then the next episode is suggested instead.
+    if ((lastWatched.get(metaId) ?? 0) > item.updatedAt) continue
+    ongoing.push(item)
+    ongoingSeries.add(metaId)
   }
   const activity = new Map<string, number>()
   for (const item of Object.values(data.watched)) {

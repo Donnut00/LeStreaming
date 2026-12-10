@@ -31,3 +31,19 @@ it('caps peaks by duration and separates the rolling 30-day window', () => {
   state.recent['tt9:1:1'] = { '0': progress(120), '39': { ...progress(25), updatedAt: now - 86_400_000 } }
   expect(d.stats(state, now)).toEqual({ totalWatchSec: 100, last30DaysSec: 25, moviesCount: 0, episodesCount: 1, perSeries: [{ metaId: 'tt9', name: 'Serie', poster: undefined, watchSec: 100, episodesWatched: 1 }] })
 })
+
+it('shows a single card per series, using the most recent in-progress episode (core#9)', () => {
+  const state = d.blankLibrary()
+  state.meta.tt9 = { meta, videos: [episode(1), episode(2), episode(3)] }
+  state.progress['tt9:1:1'] = { ...progress(40), videoId: 'tt9:1:1', updatedAt: 100 }
+  state.progress['tt9:1:2'] = { ...progress(50), videoId: 'tt9:1:2', updatedAt: 200 }
+  expect(d.continueWatching(state, 300)).toMatchObject([{ videoId: 'tt9:1:2', progress: { positionSec: 50 } }])
+})
+
+it('a more recently watched episode supersedes an older unfinished one (core#9)', () => {
+  const state = d.blankLibrary()
+  state.meta.tt9 = { meta, videos: [episode(1), episode(2), episode(3)] }
+  state.progress['tt9:1:1'] = { ...progress(40), videoId: 'tt9:1:1', updatedAt: 100 }
+  state.watched['tt9:1:2'] = { metaId: 'tt9', videoId: 'tt9:1:2', watchedAt: 200 }
+  expect(d.continueWatching(state, 300)).toMatchObject([{ videoId: 'tt9:1:3', nextEpisode: episode(3) }])
+})

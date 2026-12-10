@@ -124,11 +124,13 @@ export function createLibrary({ filePath, meta, changed, now = Date.now }: Libra
     },
     async getWatchLater() { return store.get().watchLater },
     async addWatchLater(item: MetaPreview) {
-      checkId(item.id)
+      const aliases = await lookupIds(item.id)
+      // Store the canonical IMDb id so tmdb:* and tt* entries of the same title never duplicate.
+      const canonical = { ...item, id: [...aliases].find((id) => /^tt\d+$/.test(id)) ?? item.id }
       return (await commit((data) => {
-        remember(data, item.id, item)
-        if (!data.watchLater.some((entry) => entry.id === item.id)) data.watchLater.push({ ...extractPreview(item), addedAt: now() })
-      }, item.id)).watchLater
+        remember(data, canonical.id, canonical)
+        if (!data.watchLater.some((entry) => aliases.has(entry.id) || entry.id === canonical.id)) data.watchLater.push({ ...extractPreview(canonical), addedAt: now() })
+      }, canonical.id)).watchLater
     },
     async removeWatchLater(id: string) {
       const ids = await lookupIds(id)
@@ -149,6 +151,8 @@ export function createLibrary({ filePath, meta, changed, now = Date.now }: Libra
           }
         }
         data.history = data.history.filter((entry) => !corrected.has(entry.videoId))
+        // Keep peaks/recent (viewing stats) but drop the resume point so the bar and "Riprendi" reset.
+        for (const id of corrected) delete data.progress[id]
       }, metaId)
     },
     markSeasonWatched: (id: string, season: number, videoIds: string[]) => markMany(id, videoIds, undefined, undefined, season),
