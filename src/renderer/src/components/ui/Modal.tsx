@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { it } from '@shared/i18n/it'
+import { useFocusTrap } from '../../lib/focusTrap'
 
 interface Props {
   open: boolean
@@ -16,19 +17,7 @@ interface Props {
 export function Modal({ open, title, onClose, children, footer, wide, locked }: Props): JSX.Element | null {
   const ref = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    if (!open) return
-    const prev = document.activeElement as HTMLElement | null
-    ref.current?.focus()
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape' && !locked) onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      prev?.focus?.()
-    }
-  }, [open, locked, onClose])
+  useFocusTrap(ref, open, locked ? undefined : onClose)
 
   if (!open) return null
   return (

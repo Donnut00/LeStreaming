@@ -1,30 +1,28 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { it } from '@shared/i18n/it'
+import { clampCoachBubble, useFocusTrap, type BoxRect, type BubblePosition } from '../lib/focusTrap'
 import { TOURS } from '../lib/tours'
 import { useSettings } from '../store/settingsStore'
 import { useTour } from '../store/tourStore'
 import { Button } from './ui/Button'
 
-interface Rect {
-  top: number
-  left: number
-  width: number
-  height: number
-}
-
 function findTarget(id: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-tour="${id}"]`)
 }
 
-/** Lightweight coach-mark: dims the page, highlights a [data-tour] element and shows a bubble. */
+/** Lightweight coach-mark: dims the page, highlights a [data-tour] element and shows a focus-trapped bubble. */
 export function CoachMarks(): JSX.Element | null {
   const { tourId, index, next, stop } = useTour()
   const update = useSettings((s) => s.update)
   const seen = useSettings((s) => s.settings.tutorials.seen)
-  const [rect, setRect] = useState<Rect | null>(null)
+  const [rect, setRect] = useState<BoxRect | null>(null)
+  const [domTick, setDomTick] = useState(0)
+  const [bubblePos, setBubblePos] = useState<BubblePosition | null>(null)
+  const bubbleRef = useRef<HTMLDivElement>(null)
 
   const steps = tourId ? (TOURS[tourId] ?? []) : []
-  // Only steps whose target is on the page right now.
+  // Re-evaluate targets when DOM changes (e.g. DetailPage finishes loading).
+  void domTick
   const available = steps.filter((s) => findTarget(s.target))
   const step = tourId ? steps.slice(index).find((s) => findTarget(s.target)) : undefined
   const position = step ? available.indexOf(step) : -1
@@ -38,9 +36,18 @@ export function CoachMarks(): JSX.Element | null {
     }).catch(() => undefined)
   }
 
+  // Wait for lazy targets to mount without prematurely marking the tour seen.
+  useEffect(() => {
+    if (!tourId || step) return
+    const obs = new MutationObserver(() => setDomTick((t) => t + 1))
+    obs.observe(document.body, { childList: true, subtree: true })
+    return () => obs.disconnect()
+  }, [tourId, step])
+
   useLayoutEffect(() => {
     if (!step) {
       setRect(null)
+      setBubblePos(null)
       return
     }
     const el = findTarget(step.target)
@@ -55,19 +62,26 @@ export function CoachMarks(): JSX.Element | null {
     return () => window.removeEventListener('resize', measure)
   }, [step])
 
-  useEffect(() => {
-    if (tourId && !step) finish(false)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tourId, step])
+  useLayoutEffect(() => {
+    if (!rect) return
+    const updateBubble = (): void => {
+      const box = bubbleRef.current?.getBoundingClientRect()
+      const size = box && box.width > 0 ? { width: box.width, height: box.height } : { width: 416, height: 240 }
+      setBubblePos(clampCoachBubble(rect, size, { width: window.innerWidth, height: window.innerHeight }))
+    }
+    updateBubble()
+    window.addEventListener('resize', updateBubble)
+    return () => window.removeEventListener('resize', updateBubble)
+  }, [rect, step])
+
+  useFocusTrap(bubbleRef, Boolean(tourId && step && rect), stop)
 
   if (!tourId || !step || !rect) return null
   const isLast = position === available.length - 1
-  const below = rect.top + rect.height + 280 < window.innerHeight
-  const bubbleTop = below ? rect.top + rect.height + 16 : Math.max(16, rect.top - 16)
-  const bubbleLeft = Math.min(Math.max(16, rect.left), window.innerWidth - 440)
+  const pos = bubblePos ?? clampCoachBubble(rect, { width: 416, height: 240 }, { width: window.innerWidth, height: window.innerHeight })
 
   return (
-    <div className="fixed inset-0 z-[70]" role="dialog" aria-live="polite">
+    <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true" aria-live="polite">
       <div
         className="pointer-events-none absolute rounded-2xl transition-all duration-300"
         style={{
@@ -79,8 +93,10 @@ export function CoachMarks(): JSX.Element | null {
         }}
       />
       <div
-        className="absolute w-[26rem] max-w-[calc(100vw-2rem)] animate-fade-in rounded-2xl bg-white p-6 text-black shadow-2xl"
-        style={{ top: bubbleTop, left: bubbleLeft, transform: below ? undefined : 'translateY(-100%)' }}
+        ref={bubbleRef}
+        tabIndex={-1}
+        className="absolute w-[26rem] max-w-[calc(100vw-2rem)] animate-fade-in overflow-y-auto rounded-2xl bg-white p-6 text-black shadow-2xl outline-none"
+        style={{ top: pos.top, left: pos.left, maxHeight: pos.maxHeight }}
       >
         <p className="mb-5 text-xl font-medium leading-snug">{step.text}</p>
         <div className="flex flex-wrap items-center justify-between gap-3">

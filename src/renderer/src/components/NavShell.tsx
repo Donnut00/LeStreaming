@@ -47,12 +47,18 @@ export function NavShell(): JSX.Element {
   const settings = useSettings((s) => s.settings)
   const load = useSettings((s) => s.load)
   const startTour = useTour((s) => s.start)
+  const stopTour = useTour((s) => s.stop)
   const location = useLocation()
   const tourId = tourForPath(location.pathname)
 
   useEffect(() => {
     void load()
   }, [load])
+
+  // Close any open tour when navigating to another page.
+  useEffect(() => {
+    stopTour()
+  }, [location.pathname, stopTour])
 
   // Show each page tour once (if the user wants tips).
   const seen = tourId ? settings.tutorials.seen[tourId] : true
