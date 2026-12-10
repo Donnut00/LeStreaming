@@ -5,7 +5,7 @@ import './index.css'
 
 async function bootstrap(): Promise<void> {
   // Development only: fake backend so the UI can run without the main-process handlers.
-  if (import.meta.env.VITE_MOCK_API === '1') {
+  if (import.meta.env.DEV && import.meta.env.VITE_MOCK_API === '1') {
     const { installMockApi } = await import('./dev/mockApi')
     installMockApi()
   }

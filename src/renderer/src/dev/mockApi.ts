@@ -14,8 +14,7 @@ import {
   type Watched,
   type WatchLaterItem
 } from '@shared/types'
-import type { LeEventName, LeEvents } from '@shared/ipc'
-import type { FullApi } from '../lib/api'
+import type { LeEventName, LeEvents, WindowApi } from '@shared/ipc'
 
 const IMG = 'https://image.tmdb.org/t/p'
 const poster = (p: string): string => `${IMG}/w342${p}`
@@ -137,7 +136,7 @@ export function installMockApi(): void {
     { addonName: 'Torrentio', url: 'https://cdn.invalid/3', title: 'Inception 720p', filename: 'Inception.2010.720p.WEB.ENG.mkv', sizeBytes: 2.4 * 1024 ** 3, resolution: '720p', hdr: null, remux: false, languages: ['eng'], cached: false }
   ]
 
-  const impl: Partial<Record<keyof FullApi, (...a: never[]) => unknown>> = {
+  const impl: Partial<Record<keyof WindowApi, (...a: never[]) => unknown>> = {
     settingsGet: async () => settings,
     settingsUpdate: async (patch: unknown) => {
       const merge = (a: unknown, b: unknown): unknown => {
@@ -248,7 +247,7 @@ export function installMockApi(): void {
             return () => set.delete(cb as (p: never) => void)
           }
         }
-        const fn = impl[prop as keyof FullApi]
+        const fn = impl[prop as keyof WindowApi]
         return fn ?? (async () => { throw new Error(`mockApi: ${prop} non implementato`) })
       }
     }

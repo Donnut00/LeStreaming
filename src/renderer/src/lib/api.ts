@@ -1,16 +1,7 @@
 import type { WindowApi } from '@shared/ipc'
 
-/** Additive LeApi methods added by other work packages (may be missing on older builds). */
-export interface ExtraApi {
-  addonsRefreshDebrid?: () => Promise<void>
-  addonsFindAioStreamsExport?: () => Promise<string | null>
-  openExternal?: (url: string) => Promise<void>
-}
-
-export type FullApi = WindowApi & ExtraApi
-
-export function api(): FullApi {
-  return window.api as FullApi
+export function api(): WindowApi {
+  return window.api
 }
 
 export function errorMessage(e: unknown, fallback = 'Qualcosa non ha funzionato. Riprova tra poco.'): string {
@@ -24,9 +15,9 @@ export function errorMessage(e: unknown, fallback = 'Qualcosa non ha funzionato.
 
 /** Open a link in the system browser (window.open is routed by the main process). */
 export function openExternal(url: string): void {
-  const extra = window.api as FullApi
-  if (extra.openExternal) {
-    void extra.openExternal(url)
+  const host = window.api as WindowApi & { openExternal?: (u: string) => Promise<void> }
+  if (typeof host.openExternal === 'function') {
+    void host.openExternal(url)
     return
   }
   window.open(url, '_blank', 'noopener,noreferrer')

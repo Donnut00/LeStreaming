@@ -53,7 +53,7 @@ export function DebridKeyForm({ onSaved }: { onSaved?: (ok: boolean) => void }):
       await api().secretsSet('debrid:alldebrid', k)
       setHasKey(true)
       setKey('')
-      await api().addonsRefreshDebrid?.()
+      await api().addonsRefreshDebrid()
       toast.success(it.settings.saved)
       onSaved?.(true)
     } catch (e) {

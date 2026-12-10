@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { CheckCircle2, CircleSlash } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import { useSettings } from '../../store/settingsStore'
@@ -9,7 +8,6 @@ import { SectionTitle } from './SectionTitle'
 export function AioStreamsPage(): JSX.Element {
   const aio = useSettings((s) => s.settings.aiostreams)
   const reload = useSettings((s) => s.load)
-  const [, force] = useState(0)
   const configured = aio.configured && aio.hasPassword
   return (
     <div className="flex flex-col gap-5">
@@ -31,12 +29,7 @@ export function AioStreamsPage(): JSX.Element {
           <div className="font-semibold">{aio.lastSyncedAt ? formatDate(new Date(aio.lastSyncedAt).toISOString()) : it.aio.never}</div>
         </div>
       </div>
-      <AioImportForm
-        onDone={() => {
-          void reload()
-          force((n) => n + 1)
-        }}
-      />
+      <AioImportForm onDone={() => void reload()} />
     </div>
   )
 }

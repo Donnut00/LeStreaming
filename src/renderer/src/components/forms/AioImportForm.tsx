@@ -13,7 +13,7 @@ export function AioImportForm({ onDone }: { onDone?: (s: AioStreamsState) => voi
   const [done, setDone] = useState(false)
 
   useEffect(() => {
-    api().addonsFindAioStreamsExport?.().then(setFound).catch(() => undefined)
+    api().addonsFindAioStreamsExport().then(setFound).catch(() => undefined)
   }, [])
 
   const run = async (path: string): Promise<void> => {
