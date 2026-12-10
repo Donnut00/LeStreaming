@@ -72,7 +72,7 @@ export function createCatalogs(registry: AddonRegistryService, client: AddonClie
         histories.set(key, { before: history, expires: now + 5 * 60_000 })
         if (histories.size > 256) histories.delete(histories.keys().next().value!)
         return page
-      } catch { return emptyPage(skip) }
+      } catch { return { ...emptyPage(skip), failed: true } }
     },
     async search(query: string): Promise<SearchResults> {
       const q = query.trim()
@@ -80,9 +80,11 @@ export function createCatalogs(registry: AddonRegistryService, client: AddonClie
       const [list, defs] = await Promise.all([registry.list(), definitions()])
       const useTmdb = list.some((a) => a.enabled && a.id === TMDB) && tmdb.available()
       const searchable = defs.filter(({ addon, catalog }) => addon.kind === 'stremio' && hasExtra(catalog, 'search') && validExtras(catalog, ['search', 'skip']))
+      const failedProviders = new Set<string>()
+      const failed = (name: string) => (): never[] => { failedProviders.add(name); return [] }
       const groups = await Promise.all([
-        useTmdb ? tmdb.search(q).catch(() => []) : Promise.resolve([]),
-        ...searchable.map(({ addon, catalog, type }) => remote(addon, type, catalog.id, { search: q, ...(catalog.extra?.some((e) => e.name === 'skip' && e.isRequired) ? { skip: 0 } : {}) }).then((page) => page.items).catch(() => []))
+        useTmdb ? tmdb.search(q).catch(failed('TMDB')) : Promise.resolve([]),
+        ...searchable.map(({ addon, catalog, type }) => remote(addon, type, catalog.id, { search: q, ...(catalog.extra?.some((e) => e.name === 'skip' && e.isRequired) ? { skip: 0 } : {}) }).then((page) => page.items).catch(failed(addon.manifest.name)))
       ])
       const unique = new Map<string, MetaPreview>()
       for (const item of groups.flat()) unique.set(`${item.type}:${item.id}`, unique.get(`${item.type}:${item.id}`) ?? item)
@@ -96,7 +98,7 @@ export function createCatalogs(registry: AddonRegistryService, client: AddonClie
         const key = `${m.type}:${m.id}`, prev = items.get(key)
         items.set(key, prev ? { ...prev, poster: prev.poster ?? m.poster, background: prev.background ?? m.background, year: prev.year ?? m.year, rating: prev.rating ?? m.rating, genres: prev.genres ?? m.genres } : m)
       }
-      return { movies: [...items.values()].filter((m) => m.type === 'movie'), series: [...items.values()].filter((m) => m.type === 'series') }
+      return { movies: [...items.values()].filter((m) => m.type === 'movie'), series: [...items.values()].filter((m) => m.type === 'series'), ...(failedProviders.size ? { failedProviders: [...failedProviders] } : {}) }
     }
   }
 }
