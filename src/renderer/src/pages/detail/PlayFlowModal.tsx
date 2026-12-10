@@ -5,6 +5,7 @@ import { it } from '@shared/i18n/it'
 import type { Episode, MediaType, PlayRequest, StreamCandidate } from '@shared/types'
 import { api, errorMessage } from '../../lib/api'
 import { mergeUniqueStreams, streamBadges } from '../../lib/streamBadges'
+import { createStreamRequestId, matchesStreamPartial } from '../../lib/streamSearch'
 import { Modal } from '../../components/ui/Modal'
 import { Button } from '../../components/ui/Button'
 import { Badge } from '../../components/ui/Badge'
@@ -83,6 +84,7 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
   // Search for sources with per-invocation isolation and immediate partial results.
   useEffect(() => {
     const mySeq = ++searchSeqRef.current
+    const requestId = createStreamRequestId()
     let cancelled = false
     let finished = false
     setPhase('searching')
@@ -92,7 +94,7 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
 
     const off = window.api.on('streams:partial', (p) => {
       if (cancelled || finished || searchSeqRef.current !== mySeq) return
-      if (p.videoId !== target.videoId || p.streams.length === 0) return
+      if (!matchesStreamPartial(p, target.videoId, requestId) || p.streams.length === 0) return
       setStreams((prev) => mergeUniqueStreams(prev, p.streams))
       if (target.mode === 'choose' && phaseRef.current === 'searching') {
         setPhase('choose')
@@ -100,7 +102,7 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
     })
 
     api()
-      .streamsFind(target.type, target.videoId)
+      .streamsFind(target.type, target.videoId, requestId)
       .then((list) => {
         if (cancelled || searchSeqRef.current !== mySeq) return
         finished = true
