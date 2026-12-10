@@ -83,25 +83,11 @@
 }
 
 @layer components {
+  /* Full-width fluid layout (Netflix-like): no centred max-width column, one fluid gutter everywhere. */
   .app-container {
-    margin-left: auto;
-    margin-right: auto;
     width: 100%;
-    max-width: 1440px;
-    padding-left: 1.5rem;
-    padding-right: 1.5rem;
-  }
-  @media (min-width: 768px) {
-    .app-container {
-      padding-left: 2.5rem;
-      padding-right: 2.5rem;
-    }
-  }
-  @media (min-width: 1024px) {
-    .app-container {
-      padding-left: 3rem;
-      padding-right: 3rem;
-    }
+    padding-left: clamp(1.5rem, 4vw, 4.5rem);
+    padding-right: clamp(1.5rem, 4vw, 4.5rem);
   }
 }
 
