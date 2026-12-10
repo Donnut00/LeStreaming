@@ -5,11 +5,13 @@ import { it } from '@shared/i18n/it'
 import type { MetaPreview } from '@shared/types'
 import { api } from '../lib/api'
 import { percent } from '../lib/format'
-import { episodeLongLabel, videoIdToLongLabel } from '../lib/episodes'
+import { episodeCode, videoIdToCode } from '../lib/episodes'
 import { useAsync } from '../hooks/useAsync'
 import { CatalogRowView, ScrollRow } from '../components/Row'
 import { PosterCard, PosterSkeleton } from '../components/PosterCard'
+import { LandscapeCard, LandscapeSkeleton } from '../components/LandscapeCard'
 import { EmptyState } from '../components/ui/EmptyState'
+import { ErrorState } from '../components/ui/ErrorState'
 import { Skeleton } from '../components/ui/Skeleton'
 import { Button } from '../components/ui/Button'
 import { Hero } from './home/Hero'
@@ -58,17 +60,16 @@ export function HomePage(): JSX.Element {
   const anyRowError = Object.values(settled).some((s) => s.isError)
 
   return (
-    <div className="mx-auto flex max-w-[110rem] flex-col gap-10">
+    <div className="flex flex-col gap-10 pb-8">
       {rows.error && !rows.data ? (
-        <EmptyState
-          icon={<Clapperboard className="h-14 w-14" />}
+        <ErrorState
           title={it.row.error}
           body={rows.error}
           action={<Button variant="primary" onClick={handleRetry}>{it.common.retry}</Button>}
         />
       ) : noRows ? (
         <EmptyState
-          icon={<Clapperboard className="h-14 w-14" />}
+          icon={<Clapperboard className="h-7 w-7" aria-hidden="true" />}
           title={it.home.emptyTitle}
           body={it.home.emptyBody}
           action={
@@ -85,17 +86,18 @@ export function HomePage(): JSX.Element {
       {cont.data && cont.data.length > 0 && (
         <ScrollRow title={it.home.continueWatching}>
           {cont.data.map((c) => {
-            const code = c.nextEpisode
-              ? `${it.home.nextEpisode} ${episodeLongLabel(c.nextEpisode)}`
-              : videoIdToLongLabel(c.videoId)
+            const rawCode = c.nextEpisode
+              ? `${it.home.nextEpisode} ${episodeCode(c.nextEpisode).replace(' ', ' · ')}`
+              : videoIdToCode(c.videoId)?.replace(' ', ' · ')
             const pct = c.progress ? percent(c.progress.positionSec, c.progress.durationSec) : undefined
             const resumeSec = c.nextEpisode ? 0 : c.progress ? Math.floor(c.progress.positionSec) : undefined
             return (
-              <PosterCard
+              <LandscapeCard
                 key={`${c.meta.id}-${c.videoId}`}
                 meta={c.meta}
+                backdrop={c.nextEpisode?.thumbnail ?? c.meta.background ?? c.meta.poster}
                 progress={pct}
-                sublabel={code}
+                sublabel={rawCode}
                 autoplayVideoId={c.nextEpisode?.id ?? c.videoId}
                 autoplayResumeSec={resumeSec}
               />
@@ -104,7 +106,12 @@ export function HomePage(): JSX.Element {
         </ScrollRow>
       )}
       {cont.loading && !cont.data && (
-        <div className="flex gap-4">{Array.from({ length: 6 }, (_, i) => <PosterSkeleton key={i} />)}</div>
+        <div className="flex flex-col gap-4">
+          <Skeleton className="h-7 w-52 rounded-md" />
+          <div className="flex gap-4 overflow-hidden">
+            {Array.from({ length: 4 }, (_, i) => <LandscapeSkeleton key={i} />)}
+          </div>
+        </div>
       )}
 
       {later.data && later.data.length > 0 && (
@@ -115,15 +122,16 @@ export function HomePage(): JSX.Element {
 
       <div data-tour="home-rows" className="flex flex-col gap-10">
         {rows.loading && !rows.data && (
-          <>
-            <Skeleton className="h-8 w-64" />
-            <div className="flex gap-4">{Array.from({ length: 8 }, (_, i) => <PosterSkeleton key={i} />)}</div>
-          </>
+          <div className="flex flex-col gap-4">
+            <Skeleton className="h-7 w-56 rounded-md" />
+            <div className="flex gap-4 overflow-hidden">
+              {Array.from({ length: 8 }, (_, i) => <PosterSkeleton key={i} />)}
+            </div>
+          </div>
         )}
-        {allRowsEmpty && (
-          <EmptyState
-            icon={<Clapperboard className="h-14 w-14" />}
-            title={anyRowError ? it.row.error : it.home.unavailableTitle}
+        {allRowsEmpty && (anyRowError ? (
+          <ErrorState
+            title={it.row.error}
             body={it.home.unavailableBody}
             action={
               <div className="flex flex-wrap justify-center gap-3">
@@ -132,7 +140,19 @@ export function HomePage(): JSX.Element {
               </div>
             }
           />
-        )}
+        ) : (
+          <EmptyState
+            icon={<Clapperboard className="h-7 w-7" aria-hidden="true" />}
+            title={it.home.unavailableTitle}
+            body={it.home.unavailableBody}
+            action={
+              <div className="flex flex-wrap justify-center gap-3">
+                <Button variant="primary" onClick={handleRetry}>{it.common.retry}</Button>
+                <Button onClick={() => navigate('/settings/addons')}>{it.home.openAddons}</Button>
+              </div>
+            }
+          />
+        ))}
         {rows.data?.map((r, i) => (
           <CatalogRowView
             key={`${r.key}:${retryKey}`}

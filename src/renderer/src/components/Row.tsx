@@ -27,7 +27,11 @@ interface ScrollRowProps {
 const NEAR_END_PX = 700
 const QUICK_GENRE_CHIPS = 7
 
-/** Horizontal scroller: wheel -> horizontal, pointer-capture drag, big arrows, skeletons, error state. */
+function cleanRowTitle(title: string): string {
+  return title.replace(/\s*·\s*Cinemeta$/i, '').trim()
+}
+
+/** Horizontal scroller: wheel -> horizontal, pointer-capture drag, edge arrows, skeletons, error state. */
 export function ScrollRow({
   title,
   headerExtra,
@@ -178,8 +182,10 @@ export function ScrollRow({
 
   return (
     <section className="group/row relative" data-tour={tourId}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 px-1">
-        <h2 className="text-2xl font-bold">{title}</h2>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-display text-[1.375rem] font-semibold tracking-tight text-ink-primary">
+          {cleanRowTitle(title)}
+        </h2>
         {headerExtra}
       </div>
       <div className="relative">
@@ -189,9 +195,9 @@ export function ScrollRow({
             type="button"
             aria-label={it.row.scrollLeft}
             onClick={() => scrollByPage(-1)}
-            className="absolute -left-2 top-0 z-20 flex h-[calc(100%-3.5rem)] w-14 items-center justify-center rounded-l-xl bg-gradient-to-r from-black/90 to-transparent text-white opacity-80 transition hover:opacity-100 focus-visible:opacity-100"
+            className="absolute -left-2 bottom-10 top-1.5 z-20 flex w-12 items-center justify-center rounded-l-lg bg-gradient-to-r from-canvas/95 via-canvas/65 to-transparent text-ink-primary opacity-0 transition duration-150 ease-out hover:opacity-100 focus-visible:opacity-100 group-hover/row:opacity-100"
           >
-            <ChevronLeft className="h-12 w-12 drop-shadow" />
+            <ChevronLeft className="h-8 w-8" aria-hidden="true" />
           </button>
         )}
         <div
@@ -210,13 +216,13 @@ export function ScrollRow({
               drag.current.suppressClick = false
             }
           }}
-          className="no-scrollbar flex cursor-grab gap-4 overflow-x-auto px-1 pb-3 pt-2 outline-none active:cursor-grabbing"
+          className="no-scrollbar -mx-1.5 flex cursor-grab gap-4 overflow-x-auto px-1.5 pb-3 pt-1.5 outline-none active:cursor-grabbing"
         >
           {children}
           {loading && Array.from({ length: 8 }, (_, i) => <PosterSkeleton key={`sk${i}`} />)}
           {error && (
-            <div className="flex h-44 w-72 shrink-0 flex-col items-start justify-center gap-3 rounded-xl bg-white/5 px-6">
-              <span className="text-lg font-semibold text-text-muted">{it.row.error}</span>
+            <div className="flex h-44 w-72 shrink-0 flex-col items-start justify-center gap-3 rounded-lg border border-line bg-panel px-6">
+              <span className="text-base font-medium text-ink-muted">{it.row.error}</span>
               {onRetry && (
                 <Button onClick={onRetry} variant="secondary">
                   {it.common.retry}
@@ -231,9 +237,9 @@ export function ScrollRow({
             type="button"
             aria-label={it.row.scrollRight}
             onClick={() => scrollByPage(1)}
-            className="absolute -right-2 top-0 z-20 flex h-[calc(100%-3.5rem)] w-14 items-center justify-center rounded-r-xl bg-gradient-to-l from-black/90 to-transparent text-white opacity-80 transition hover:opacity-100 focus-visible:opacity-100"
+            className="absolute -right-2 bottom-10 top-1.5 z-20 flex w-12 items-center justify-center rounded-r-lg bg-gradient-to-l from-canvas/95 via-canvas/65 to-transparent text-ink-primary opacity-0 transition duration-150 ease-out hover:opacity-100 focus-visible:opacity-100 group-hover/row:opacity-100"
           >
-            <ChevronRight className="h-12 w-12 drop-shadow" />
+            <ChevronRight className="h-8 w-8" aria-hidden="true" />
           </button>
         )}
       </div>
@@ -255,14 +261,16 @@ function GenreSelector({ genres, selected, allowAll, rowTitle, onSelect }: Genre
   const selectedInExtra = selected !== undefined && extra.includes(selected)
 
   return (
-    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`${it.row.genreFilter}: ${rowTitle}`}>
+    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`${it.row.genreFilter}: ${rowTitle}`}>
       {allowAll && (
         <button
           type="button"
           aria-pressed={selected === undefined}
           onClick={() => onSelect(undefined)}
-          className={`min-h-[40px] rounded-full px-4 py-1.5 text-base font-semibold transition ${
-            selected === undefined ? 'bg-white text-black' : 'bg-white/10 text-text-primary hover:bg-white/20'
+          className={`min-h-[38px] whitespace-nowrap rounded-md border px-3 py-1.5 text-sm transition duration-150 ease-out ${
+            selected === undefined
+              ? 'border-transparent bg-[#F5F5F4] font-semibold text-[#0D0D0E]'
+              : 'border-line bg-white/[0.06] font-medium text-ink-muted hover:bg-white/[0.12] hover:text-ink-primary'
           }`}
         >
           {it.row.allGenres}
@@ -274,8 +282,10 @@ function GenreSelector({ genres, selected, allowAll, rowTitle, onSelect }: Genre
           type="button"
           aria-pressed={selected === g}
           onClick={() => onSelect(g)}
-          className={`min-h-[40px] rounded-full px-4 py-1.5 text-base font-semibold transition ${
-            selected === g ? 'bg-white text-black' : 'bg-white/10 text-text-primary hover:bg-white/20'
+          className={`min-h-[38px] whitespace-nowrap rounded-md border px-3 py-1.5 text-sm transition duration-150 ease-out ${
+            selected === g
+              ? 'border-transparent bg-[#F5F5F4] font-semibold text-[#0D0D0E]'
+              : 'border-line bg-white/[0.06] font-medium text-ink-muted hover:bg-white/[0.12] hover:text-ink-primary'
           }`}
         >
           {genreLabelIt(g)}
@@ -288,15 +298,17 @@ function GenreSelector({ genres, selected, allowAll, rowTitle, onSelect }: Genre
           onChange={(e) => {
             if (e.target.value) onSelect(e.target.value)
           }}
-          className={`min-h-[40px] cursor-pointer rounded-full border border-white/15 px-4 py-1.5 text-base font-semibold transition ${
-            selectedInExtra ? 'bg-white text-black' : 'bg-surface-2 text-text-primary hover:bg-white/15'
+          className={`min-h-[38px] cursor-pointer rounded-md border px-3 py-1.5 text-sm transition duration-150 ease-out ${
+            selectedInExtra
+              ? 'border-transparent bg-[#F5F5F4] font-semibold text-[#0D0D0E]'
+              : 'border-line-strong bg-elevated font-medium text-ink-primary hover:bg-panel-hover'
           }`}
         >
           <option value="" disabled>
             {it.row.moreGenres}…
           </option>
           {extra.map((g) => (
-            <option key={g} value={g} className="bg-surface text-text-primary">
+            <option key={g} value={g} className="bg-panel text-ink-primary">
               {genreLabelIt(g)}
             </option>
           ))}
@@ -409,8 +421,10 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
   if (!inView) {
     return (
       <div ref={sentinelRef} className="min-h-[20rem]">
-        <h2 className="mb-3 px-1 text-2xl font-bold">{row.title}</h2>
-        <div className="flex gap-4 overflow-hidden px-1">
+        <h2 className="mb-4 font-display text-[1.375rem] font-semibold tracking-tight text-ink-primary">
+          {cleanRowTitle(row.title)}
+        </h2>
+        <div className="flex gap-4 overflow-hidden">
           {Array.from({ length: 6 }, (_, i) => <PosterSkeleton key={i} />)}
         </div>
       </div>
@@ -456,7 +470,7 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
       resetScrollKey={selectedGenre ?? '__all__'}
     >
       {hasPrevWindow && (
-        <div className="flex w-44 shrink-0 items-center justify-center">
+        <div className="flex w-40 shrink-0 items-center justify-center md:w-44">
           <Button
             variant="secondary"
             onClick={() => setWindowStart((w) => Math.max(0, w - Math.floor(MAX_DOM_CARDS / 2)))}
@@ -469,7 +483,7 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
         <PosterCard key={m.id} meta={m} />
       ))}
       {hasNextWindow && (
-        <div className="flex w-44 shrink-0 items-center justify-center">
+        <div className="flex w-40 shrink-0 items-center justify-center md:w-44">
           <Button
             variant="secondary"
             onClick={() => setWindowStart((w) => Math.min(total - MAX_DOM_CARDS, w + Math.floor(MAX_DOM_CARDS / 2)))}

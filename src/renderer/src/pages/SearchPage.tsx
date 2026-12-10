@@ -4,10 +4,10 @@ import { Search as SearchIcon, SearchX } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { MetaPreview, SearchResults } from '@shared/types'
 import { api, errorMessage } from '../lib/api'
-import { PosterCard } from '../components/PosterCard'
+import { PosterCard, PosterSkeleton } from '../components/PosterCard'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
-import { Skeleton } from '../components/ui/Skeleton'
+import { ErrorState } from '../components/ui/ErrorState'
 
 const DEBOUNCE_MS = 400
 
@@ -15,10 +15,11 @@ function Grid({ title, items }: { title: string; items: MetaPreview[] }): JSX.El
   if (items.length === 0) return null
   return (
     <section className="mb-10">
-      <h2 className="mb-4 text-2xl font-bold">
-        {title} <span className="text-text-muted">({items.length})</span>
+      <h2 className="mb-4 flex items-baseline gap-2 font-display text-[1.375rem] font-semibold tracking-tight text-ink-primary">
+        <span>{title}</span>
+        <span className="font-mono text-base font-medium tabular-nums text-ink-muted">({items.length})</span>
       </h2>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-x-5 gap-y-7">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-5 gap-y-7">
         {items.map((m) => (
           <PosterCard key={m.id} meta={m} className="w-full" />
         ))}
@@ -93,10 +94,15 @@ export function SearchPage(): JSX.Element {
   const hasFailedProviders = Boolean(results?.failedProviders && results.failedProviders.length > 0)
 
   return (
-    <div className="mx-auto max-w-[110rem]">
-      <h1 className="mb-5 text-4xl font-extrabold">{it.search.title}</h1>
-      <div className="relative mb-2">
-        <SearchIcon className="pointer-events-none absolute left-5 top-1/2 h-7 w-7 -translate-y-1/2 text-text-muted" />
+    <div className="pb-8">
+      <h1 className="mb-5 font-display text-[1.875rem] font-bold tracking-tight text-ink-primary">
+        {it.search.title}
+      </h1>
+      <div className="relative">
+        <SearchIcon
+          className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-muted"
+          aria-hidden="true"
+        />
         <input
           ref={inputRef}
           type="search"
@@ -104,19 +110,23 @@ export function SearchPage(): JSX.Element {
           onChange={(e) => setText(e.target.value)}
           placeholder={it.search.placeholder}
           aria-label={it.search.title}
-          className="h-16 w-full rounded-2xl border border-white/15 bg-surface pl-16 pr-5 text-2xl placeholder:text-text-muted/60 focus:border-white/60"
+          className="h-14 w-full rounded-lg border border-line-strong bg-panel pl-12 pr-4 text-lg text-ink-primary placeholder:text-ink-subtle transition duration-150 ease-out hover:border-white/25 focus:border-ink-primary focus:outline-none"
         />
       </div>
-      <p className="mb-8 text-base text-text-muted">{it.search.help}</p>
+      <p className="mb-8 mt-2.5 text-sm text-ink-muted">{it.search.help}</p>
 
       {loading && (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-5" aria-label={it.search.searching}>
-          {Array.from({ length: 12 }, (_, i) => <Skeleton key={i} className="aspect-[2/3]" />)}
+        <div
+          className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-5 gap-y-7"
+          aria-label={it.search.searching}
+        >
+          {Array.from({ length: 12 }, (_, i) => (
+            <PosterSkeleton key={i} className="w-full" />
+          ))}
         </div>
       )}
       {!loading && error && (
-        <EmptyState
-          icon={<SearchX className="h-14 w-14" />}
+        <ErrorState
           title={it.search.error}
           body={error}
           action={
@@ -127,8 +137,7 @@ export function SearchPage(): JSX.Element {
         />
       )}
       {!loading && !error && empty && hasFailedProviders && (
-        <EmptyState
-          icon={<SearchX className="h-14 w-14" />}
+        <ErrorState
           title={it.search.error}
           body={it.search.partialError}
           action={
@@ -140,20 +149,27 @@ export function SearchPage(): JSX.Element {
       )}
       {!loading && !error && empty && !hasFailedProviders && (
         <EmptyState
-          icon={<SearchX className="h-14 w-14" />}
+          icon={<SearchX className="h-7 w-7" aria-hidden="true" />}
           title={it.search.none}
           body={it.search.noneBody}
           action={
-            <Button onClick={() => setRetryTick((t) => t + 1)}>{it.common.retry}</Button>
+            <Button variant="secondary" onClick={() => setRetryTick((t) => t + 1)}>
+              {it.common.retry}
+            </Button>
           }
         />
       )}
       {!loading && results && !empty && (
         <>
           {hasFailedProviders && (
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/15 px-5 py-3 text-base text-amber-200">
+            <div
+              role="status"
+              className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-semantic-warn/30 bg-semantic-warn/10 px-4 py-3 text-sm text-semantic-warn"
+            >
               <span>{it.search.partialError}</span>
-              <Button onClick={() => setRetryTick((t) => t + 1)}>{it.common.retry}</Button>
+              <Button variant="secondary" onClick={() => setRetryTick((t) => t + 1)}>
+                {it.common.retry}
+              </Button>
             </div>
           )}
           <Grid title={it.search.movies} items={results.movies} />

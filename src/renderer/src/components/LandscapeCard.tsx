@@ -1,0 +1,87 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Film, Play } from 'lucide-react'
+import type { MetaPreview } from '@shared/types'
+import { ProgressBar } from './ui/ProgressBar'
+import { Skeleton } from './ui/Skeleton'
+
+interface Props {
+  meta: Pick<MetaPreview, 'id' | 'type' | 'name' | 'poster' | 'background' | 'year'>
+  backdrop?: string
+  progress?: number
+  sublabel?: string
+  autoplayVideoId?: string
+  autoplayResumeSec?: number
+  className?: string
+}
+
+export function LandscapeCard({
+  meta,
+  backdrop,
+  progress,
+  sublabel,
+  autoplayVideoId,
+  autoplayResumeSec,
+  className = 'w-72 md:w-80'
+}: Props): JSX.Element {
+  const [broken, setBroken] = useState(false)
+  const imgSrc = backdrop ?? meta.background ?? meta.poster
+  const showImage = !!imgSrc && !broken
+
+  return (
+    <Link
+      to={`/detail/${meta.type}/${encodeURIComponent(meta.id)}`}
+      state={autoplayVideoId ? { autoplayVideoId, autoplayResumeSec } : undefined}
+      draggable={false}
+      className={`group relative block shrink-0 rounded-lg ${className}`}
+      title={meta.name}
+    >
+      <div className="relative aspect-video overflow-hidden rounded-lg border border-line bg-elevated transition duration-150 ease-out group-hover:scale-[1.03] group-hover:border-white/40 group-focus-visible:scale-[1.03] group-focus-visible:border-white/40">
+        {showImage ? (
+          <img
+            src={imgSrc}
+            alt=""
+            loading="lazy"
+            draggable={false}
+            onError={() => setBroken(true)}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center gap-2.5 bg-gradient-to-br from-elevated to-panel p-4 text-center">
+            <Film className="h-8 w-8 shrink-0 text-ink-subtle" aria-hidden="true" />
+            <span className="line-clamp-2 font-display text-sm font-semibold text-ink-primary">{meta.name}</span>
+          </div>
+        )}
+
+        <div
+          className="pointer-events-none absolute right-2.5 top-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-black/65 text-ink-primary opacity-0 transition duration-150 ease-out group-hover:opacity-100 group-focus-visible:opacity-100"
+          aria-hidden="true"
+        >
+          <Play className="ml-0.5 h-4 w-4 fill-current" />
+        </div>
+
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/60 to-transparent p-3.5 pt-10">
+          <div className="truncate font-display text-base font-semibold leading-tight text-ink-primary">
+            {meta.name}
+          </div>
+          {sublabel && (
+            <div className="mt-0.5 truncate text-xs font-medium text-ink-muted">{sublabel}</div>
+          )}
+          {progress !== undefined && progress > 0 && (
+            <div className="mt-2">
+              <ProgressBar value={progress} label={`Avanzamento: ${meta.name}`} />
+            </div>
+          )}
+        </div>
+      </div>
+    </Link>
+  )
+}
+
+export function LandscapeSkeleton({ className = 'w-72 md:w-80' }: { className?: string }): JSX.Element {
+  return (
+    <div className={`shrink-0 ${className}`} aria-hidden="true">
+      <Skeleton className="aspect-video w-full rounded-lg" />
+    </div>
+  )
+}

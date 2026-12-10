@@ -73,7 +73,8 @@ export const it = {
     openAddons: 'Controlla gli addon',
     heroPlay: 'Guarda',
     heroDetails: 'Dettagli',
-    nextEpisode: 'Prossimo:'
+    nextEpisode: 'Prossimo:',
+    heroMoreInfo: 'Altre info'
   },
   search: {
     title: 'Cerca',
