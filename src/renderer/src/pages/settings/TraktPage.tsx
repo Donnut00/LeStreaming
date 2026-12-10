@@ -31,13 +31,14 @@ export function TraktPage(): JSX.Element {
 
   useEffect(() => {
     let alive = true
+    const attempts = attemptRef
     api()
       .secretsHas('trakt:accessToken')
       .then((s) => alive && setConnected(s.exists))
       .catch(() => undefined)
     return () => {
       alive = false
-      attemptRef.current++
+      attempts.current++
     }
   }, [])
 

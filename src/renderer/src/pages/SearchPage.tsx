@@ -54,14 +54,15 @@ export function SearchPage(): JSX.Element {
 
   // URL -> search.
   useEffect(() => {
-    const my = ++seq.current
+    const counter = seq
+    const my = ++counter.current
     const q = urlQuery.trim()
     if (q.length < 2) {
       setResultState(null)
       setLoading(false)
       setErrorState(null)
       return () => {
-        seq.current++
+        counter.current++
       }
     }
     setLoading(true)
@@ -69,19 +70,19 @@ export function SearchPage(): JSX.Element {
     api()
       .search(q)
       .then((r) => {
-        if (seq.current === my) setResultState({ query: q, data: r })
+        if (counter.current === my) setResultState({ query: q, data: r })
       })
       .catch((e) => {
-        if (seq.current === my) {
+        if (counter.current === my) {
           setResultState(null)
           setErrorState({ query: q, message: errorMessage(e, it.search.error) })
         }
       })
       .finally(() => {
-        if (seq.current === my) setLoading(false)
+        if (counter.current === my) setLoading(false)
       })
     return () => {
-      seq.current++
+      counter.current++
     }
   }, [urlQuery, retryTick])
 
