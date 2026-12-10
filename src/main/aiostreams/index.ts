@@ -24,8 +24,44 @@ export function injectKey(config: Config, key: string | null): Config {
 }
 
 class HttpFailure extends Error {
-  constructor(readonly status: number | undefined) { super('Impossibile sincronizzare AIOStreams. Controlla l’istanza e riprova.') }
+  constructor(readonly status: number | undefined, readonly code?: string, readonly detail?: string) {
+    super(detail
+      ? `Impossibile sincronizzare AIOStreams. Il server risponde: ${detail}`
+      : 'Impossibile sincronizzare AIOStreams. Controlla l’istanza e riprova.')
+  }
 }
+
+type Preset = { type?: unknown; enabled?: unknown; options?: { name?: unknown } }
+const presetName = (preset: Preset): string => String(preset.options?.name ?? preset.type ?? '')
+
+/** Disabled presets are still validated by the server and fail on secrets stripped from exports: drop them. */
+export function dropDisabledPresets(config: Config): Config {
+  if (!Array.isArray(config.presets)) return config
+  return { ...config, presets: (config.presets as Preset[]).filter((preset) => preset?.enabled !== false) }
+}
+
+/**
+ * Maps a USER_INVALID_CONFIG message to the enabled preset the instance refuses
+ * ('Addon Torrentio AD is disabled: Private instances only', "option ... in preset 'AI Search' is invalid").
+ */
+export function rejectedPreset(config: Config, message: string): string | null {
+  const presets = Array.isArray(config.presets) ? (config.presets as Preset[]) : []
+  const quoted = /in preset '([^']+)'/i.exec(message)?.[1]
+  const disabled = /Addon (.+?) is disabled/i.exec(message)?.[1]
+  const target = (quoted ?? disabled ?? '').toLowerCase()
+  if (!target) return null
+  const match = presets.find((preset) => presetName(preset).toLowerCase() === target)
+    ?? presets.find((preset) => { const name = presetName(preset).toLowerCase(); return !!name && target.startsWith(name) })
+  return match ? presetName(match) : null
+}
+
+export function withoutPreset(config: Config, name: string): Config {
+  const presets = Array.isArray(config.presets) ? (config.presets as Preset[]) : []
+  return { ...config, presets: presets.filter((preset) => presetName(preset) !== name) }
+}
+
+const MAX_PRUNE = 6
+const redactUrls = (value: string): string => value.replace(/https?:\/\/\S+/g, '***').slice(0, 300)
 
 /** Moves a legacy plaintext `settings.aiostreams.uuid` into the SecretStore (idempotent). */
 export async function migrateLegacyAioUuid(settings: Pick<SettingsStore, 'peekLegacyAioUuid' | 'clearLegacyAioUuid' | 'update' | 'flush' | 'get'>, secrets: Pick<SecretStore, 'set'>): Promise<void> {
@@ -65,10 +101,31 @@ export function createAioStreams(deps: { settings: SettingsStore; secrets: Secre
       if (response.status === 204) return undefined
       const result = record(await response.json())
       if (response.ok && result?.success === true) return record(result.data)
-    } catch { /* never expose raw URLs or server diagnostics */ }
+      const error = record(result?.error)
+      const code = text(error?.code)
+      const message = text(error?.message)
+      throw new HttpFailure(status, code ?? undefined, message ? redactUrls(message) : undefined)
+    } catch (error) {
+      if (error instanceof HttpFailure) throw error
+      /* network/parse failure: never expose raw URLs */
+    }
     throw new HttpFailure(status)
   }
-  const publicState = (state: AioStreamsState): AioStreamsState => ({ instance: state.instance, configured: state.configured, hasPassword: state.hasPassword, lastSyncedAt: state.lastSyncedAt })
+  /** Sends the config, removing presets the instance refuses (stripped secrets, instance-disabled addons). */
+  async function sendPruning<T>(config: Config, send: (config: Config) => Promise<T>): Promise<{ result: T; skipped: string[] }> {
+    let current = dropDisabledPresets(config)
+    const skipped: string[] = []
+    for (let attempt = 0; ; attempt++) {
+      try { return { result: await send(current), skipped } }
+      catch (error) {
+        const name = error instanceof HttpFailure && error.code === 'USER_INVALID_CONFIG' && error.detail ? rejectedPreset(current, error.detail) : null
+        if (!name || attempt >= MAX_PRUNE) throw error
+        skipped.push(name)
+        current = withoutPreset(current, name)
+      }
+    }
+  }
+  const publicState = (state: AioStreamsState): AioStreamsState => ({ instance: state.instance, configured: state.configured, hasPassword: state.hasPassword, lastSyncedAt: state.lastSyncedAt, skippedPresets: state.skippedPresets })
   async function synced(patch: Partial<AioStreamsState>): Promise<AioStreamsState> {
     const result = deps.settings.update({ aiostreams: { ...patch, configured: true, hasPassword: true, lastSyncedAt: Date.now() } }).aiostreams
     await deps.settings.flush()
@@ -103,35 +160,36 @@ export function createAioStreams(deps: { settings: SettingsStore; secrets: Secre
       // tuple (password or encrypted password missing) cannot update the user: create a new one below.
       if (uuid && secret('aiostreams:password') && storedEncrypted && existing.configured && existing.provisionedInstance === instance) {
         try {
-          await request(instance, 'PUT', { config: payload }, basic(uuid))
+          const auth = basic(uuid)
+          const { skipped } = await sendPruning(payload, (config) => request(instance, 'PUT', { config }, auth))
           const encrypted = storedEncrypted
           await install(instance, uuid, encrypted)
-          return synced({ provisionedInstance: instance })
+          return synced({ provisionedInstance: instance, skippedPresets: skipped })
         } catch (error) {
           // The user no longer exists remotely (reset/expired): create a new one below.
           if (!(error instanceof HttpFailure) || (error.status !== 401 && error.status !== 404)) throw error
         }
       }
       const password = randomBytes(32).toString('base64url')
-      const body = { config: payload, password }
-      const create = async (target: string): Promise<{ uuid: string; encrypted: string }> => {
-        const data = await request(target, 'POST', body)
+      const create = async (target: string): Promise<{ uuid: string; encrypted: string; skipped: string[] }> => {
+        const { result: data, skipped } = await sendPruning(payload, (config) => request(target, 'POST', { config, password }))
         const created = text(data?.uuid)
         const encrypted = text(data?.encryptedPassword)
         if (!created || !encrypted || [created, encrypted].some((value) => value === '.' || value === '..')) throw fail()
-        return { uuid: created, encrypted }
+        return { uuid: created, encrypted, skipped }
       }
       let result: Awaited<ReturnType<typeof create>>
       try { result = await create(instance) }
       catch (error) {
-        if (instance !== DEFAULT) throw error
+        // Fall back only when the default instance is unreachable/down, not on config validation errors.
+        if (instance !== DEFAULT || (error instanceof HttpFailure && error.status !== undefined && error.status < 500)) throw error
         instance = FALLBACK
         result = await create(instance)
       }
       await deps.secrets.set('aiostreams:password', password)
       await deps.secrets.set('aiostreams:encryptedPassword', result.encrypted)
       await deps.secrets.set('aiostreams:uuid', result.uuid)
-      const state = await synced({ instance, provisionedInstance: instance })
+      const state = await synced({ instance, provisionedInstance: instance, skippedPresets: result.skipped })
       await install(instance, result.uuid, result.encrypted)
       await deps.settings.flush()
       return state
@@ -144,8 +202,8 @@ export function createAioStreams(deps: { settings: SettingsStore; secrets: Secre
       const auth = basic(uuid)
       const current = record((await request(instance, 'GET', undefined, auth))?.userData)
       if (!current) throw fail()
-      await request(instance, 'PUT', { config: injectKey(current, secret('debrid:alldebrid')) }, auth)
-      await synced({})
+      const { skipped } = await sendPruning(injectKey(current, secret('debrid:alldebrid')), (config) => request(instance, 'PUT', { config }, auth))
+      await synced(skipped.length ? { skippedPresets: skipped } : {})
     })
   }
 }

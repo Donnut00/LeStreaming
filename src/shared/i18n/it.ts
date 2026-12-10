@@ -314,6 +314,8 @@ export const it = {
     useFound: 'Importa questo file',
     importing: 'Sto importando…',
     done: 'Configurazione importata',
+    skipped:
+      'Questo server non permette alcune fonti della tua configurazione, quindi le ho escluse (le altre funzionano normalmente):',
     error: 'Importazione non riuscita. Controlla il file e riprova.'
   },
   tmdb: {

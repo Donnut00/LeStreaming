@@ -109,3 +109,43 @@ test('re-provisions with a new user when the stored credentials are incomplete (
     expect(values.get('aiostreams:password')).toBeTruthy()
   }
 })
+
+test('drops disabled presets and presets the instance refuses, then creates the user (ElfHosted import)', async () => {
+  const { DEFAULT_SETTINGS: defaults } = await import('@shared/types')
+  let settings = structuredClone(defaults)
+  const values = new Map<SecretKey, string>([['debrid:alldebrid', 'synthetic-key']])
+  const sent: Array<Array<string>> = []
+  const aio = createAioStreams({
+    settings: { get: () => settings, update: (patch) => { settings = { ...settings, aiostreams: { ...settings.aiostreams, ...patch.aiostreams } }; return settings }, flush: async () => {}, peekLegacyAioUuid: () => null, clearLegacyAioUuid: () => {} },
+    secrets: { get: (key) => values.get(key) ?? null, set: async (key, value) => { values.set(key, value); return { exists: true, masked: null } }, has: () => ({ exists: false, masked: null }), clear: async (key) => { values.delete(key) }, flush: async () => {} },
+    registry: { installFromUrl: async () => ({ id: 'aio-addon' }) as never },
+    fetcher: async (input, init) => {
+      const request = new Request(input, init)
+      const { config } = await request.json() as { config: { presets: Array<{ options: { name: string } }> } }
+      const names = config.presets.map((preset) => preset.options.name)
+      sent.push(names)
+      if (names.includes('Torrentio')) return Response.json({ success: false, error: { code: 'USER_INVALID_CONFIG', message: 'Addon Torrentio AD is disabled: Private instances only' } }, { status: 400 })
+      return Response.json({ success: true, data: { uuid: 'u1', encryptedPassword: 'e1' } }, { status: 201 })
+    }
+  })
+  const config = { presets: [
+    { type: 'torrentio', enabled: true, options: { name: 'Torrentio' } },
+    { type: 'comet', enabled: true, options: { name: 'Comet' } },
+    { type: 'ai-search', enabled: false, options: { name: 'AI Search' } }
+  ] }
+  const state = await aio.provision(config)
+  expect(sent).toEqual([['Torrentio', 'Comet'], ['Comet']])
+  expect(state).toMatchObject({ configured: true, skippedPresets: ['Torrentio'] })
+})
+
+test('surfaces the server validation message when nothing can be pruned', async () => {
+  const { DEFAULT_SETTINGS: defaults } = await import('@shared/types')
+  let settings = structuredClone(defaults)
+  const aio = createAioStreams({
+    settings: { get: () => settings, update: (patch) => { settings = { ...settings, aiostreams: { ...settings.aiostreams, ...patch.aiostreams } }; return settings }, flush: async () => {}, peekLegacyAioUuid: () => null, clearLegacyAioUuid: () => {} },
+    secrets: { get: (key) => (key === 'debrid:alldebrid' ? 'synthetic-key' : null), set: async () => ({ exists: true, masked: null }), has: () => ({ exists: false, masked: null }), clear: async () => {}, flush: async () => {} },
+    registry: { installFromUrl: async () => ({ id: 'aio-addon' }) as never },
+    fetcher: async () => Response.json({ success: false, error: { code: 'USER_INVALID_CONFIG', message: 'formatter: Invalid input see https://secret.example/x' } }, { status: 400 })
+  })
+  await expect(aio.provision({ presets: [] })).rejects.toThrow(/Il server risponde: formatter: Invalid input see \*\*\*/)
+})

@@ -226,6 +226,8 @@ export type AioStreamsState = {
   /** Internal (not secret): instance the stored uuid was created on, and the installed addon id. */
   provisionedInstance?: string
   addonId?: string
+  /** Presets of the imported config that the instance refused and were left out (names only). */
+  skippedPresets?: string[]
 }
 
 export interface Settings {

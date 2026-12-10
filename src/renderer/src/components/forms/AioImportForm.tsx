@@ -11,6 +11,7 @@ export function AioImportForm({ onDone }: { onDone?: (s: AioStreamsState) => voi
   const [found, setFound] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
+  const [skipped, setSkipped] = useState<string[]>([])
 
   useEffect(() => {
     api().addonsFindAioStreamsExport().then(setFound).catch(() => undefined)
@@ -21,6 +22,7 @@ export function AioImportForm({ onDone }: { onDone?: (s: AioStreamsState) => voi
     try {
       const state = await api().addonsProvisionAioStreams(path)
       setDone(true)
+      setSkipped(state.skippedPresets ?? [])
       toast.success(it.aio.done)
       onDone?.(state)
     } catch (e) {
@@ -66,6 +68,11 @@ export function AioImportForm({ onDone }: { onDone?: (s: AioStreamsState) => voi
         </Button>
       </div>
       {done && <div className="text-lg font-semibold text-good">{it.aio.done}</div>}
+      {done && skipped.length > 0 && (
+        <p className="text-lg text-text-muted">
+          {it.aio.skipped} <strong>{skipped.join(', ')}</strong>
+        </p>
+      )}
     </div>
   )
 }
