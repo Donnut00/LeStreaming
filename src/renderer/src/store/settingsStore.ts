@@ -1,0 +1,46 @@
+import { create } from 'zustand'
+import { DEFAULT_SETTINGS, type DeepPartial, type Settings, type TextSize } from '@shared/types'
+import { api } from '../lib/api'
+import { deepMerge } from '../lib/deepMerge'
+
+const TEXT_SCALE: Record<TextSize, string> = { normal: '18px', large: '21px', xlarge: '24px' }
+
+export function applyTextSize(size: TextSize): void {
+  document.documentElement.style.fontSize = TEXT_SCALE[size] ?? TEXT_SCALE.normal
+}
+
+interface SettingsStore {
+  settings: Settings
+  loaded: boolean
+  load: () => Promise<void>
+  update: (patch: DeepPartial<Settings>) => Promise<void>
+}
+
+export const useSettings = create<SettingsStore>((set, get) => ({
+  settings: DEFAULT_SETTINGS,
+  loaded: false,
+  load: async () => {
+    try {
+      const s = await api().settingsGet()
+      applyTextSize(s.ui.textSize)
+      set({ settings: s, loaded: true })
+    } catch {
+      set({ loaded: true })
+    }
+  },
+  update: async (patch) => {
+    const previous = get().settings
+    const optimistic = deepMerge(previous, patch)
+    applyTextSize(optimistic.ui.textSize)
+    set({ settings: optimistic })
+    try {
+      const saved = await api().settingsUpdate(patch)
+      applyTextSize(saved.ui.textSize)
+      set({ settings: saved })
+    } catch (e) {
+      applyTextSize(previous.ui.textSize)
+      set({ settings: previous })
+      throw e
+    }
+  }
+}))
