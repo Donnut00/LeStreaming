@@ -132,6 +132,37 @@ export function redactSensitive(text: string): string {
     .replace(/\b(token|key|apikey|api_key|password)=[^&\s]+/gi, '$1=[redacted]')
 }
 
+/**
+ * Frames chunked process output into complete lines and redacts each one, so a URL or token
+ * split across two chunks is never exposed. A line longer than `maxLine` is dropped, unlogged.
+ */
+export function createLineRedactor(write: (line: string) => void, maxLine = 4096): { push(chunk: string): void; flush(): void } {
+  let buffer = ''
+  let skipping = false
+  const emit = (raw: string): void => {
+    const line = redactSensitive(raw.trim())
+    if (line) write(line)
+  }
+  return {
+    push(chunk) {
+      buffer += chunk
+      let index: number
+      while ((index = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, index)
+        buffer = buffer.slice(index + 1)
+        if (skipping) skipping = false
+        else if (line.length <= maxLine) emit(line)
+      }
+      if (buffer.length > maxLine) { buffer = ''; skipping = true }
+    },
+    flush() {
+      if (!skipping && buffer) emit(buffer)
+      buffer = ''
+      skipping = false
+    }
+  }
+}
+
 export function buildMpvArgs(
   settings: Settings,
   hwnd: string | number | bigint,
@@ -261,21 +292,17 @@ export class MpvProcess extends EventEmitter {
 
     const debugMpv = process.env['LESTREAMING_MPV_DEBUG'] === '1'
     child.stdout?.setEncoding('utf8')
-    child.stdout?.on('data', (chunk: string) => {
-      if (debugMpv) process.stdout.write(`[mpv:out] ${redactSensitive(chunk)}`)
-    })
+    const out = createLineRedactor((line) => { if (debugMpv) process.stdout.write(`[mpv:out] ${line}\n`) })
+    child.stdout?.on('data', (chunk: string) => out.push(chunk))
+    child.stdout?.on('end', () => out.flush())
     child.stderr?.setEncoding('utf8')
-    child.stderr?.on('data', (chunk: string) => {
-      if (debugMpv) process.stderr.write(`[mpv:err] ${redactSensitive(chunk)}`)
-      for (const line of chunk.split(/\r?\n/)) {
-        const trimmed = redactSensitive(line.trim())
-        if (!trimmed) continue
-        this.stderrLines.push(trimmed)
-        if (this.stderrLines.length > 30) {
-          this.stderrLines.shift()
-        }
-      }
+    const errLines = createLineRedactor((line) => {
+      if (debugMpv) process.stderr.write(`[mpv:err] ${line}\n`)
+      this.stderrLines.push(line)
+      if (this.stderrLines.length > 30) this.stderrLines.shift()
     })
+    child.stderr?.on('data', (chunk: string) => errLines.push(chunk))
+    child.stderr?.on('end', () => errLines.flush())
 
     child.on('error', (err: Error) => {
       this.child = null
@@ -289,6 +316,7 @@ export class MpvProcess extends EventEmitter {
     })
 
     child.on('exit', (code, signal) => {
+      errLines.flush()
       this.child = null
       if (this.expectedExit) {
         this.emit('exit', { code, signal })

@@ -6,6 +6,7 @@ import {
   expandLangList,
   hexWithOpacityToMpvColor,
   isHttpUrl,
+  createLineRedactor,
   readWindowHwnd,
   redactSensitive
 } from './mpvProcess'
@@ -175,6 +176,28 @@ describe('redactSensitive', () => {
     expect(out).not.toContain('abc123')
     expect(out).not.toContain('zzz')
     expect(out).toContain('[url]')
+  })
+})
+
+describe('createLineRedactor (N09)', () => {
+  it('redacts per complete line, so a URL or token split across chunks never leaks', () => {
+    const lines: string[] = []
+    const framer = createLineRedactor((line) => lines.push(line))
+    framer.push('Opening https://cdn.example.com/a/sec')
+    framer.push('ret/f.mkv?tok')
+    framer.push('en=abc123 done\nnext line key=zz')
+    framer.push('zz\r\n')
+    framer.flush()
+    expect(lines).toEqual(['Opening [url] done', 'next line key=[redacted]'])
+    expect(lines.join('')).not.toMatch(/example|secret|abc123|zzzz/)
+  })
+
+  it('drops over-long lines instead of buffering or logging them', () => {
+    const lines: string[] = []
+    const framer = createLineRedactor((line) => lines.push(line), 20)
+    framer.push('x'.repeat(50))
+    framer.push('tail\nok\n')
+    expect(lines).toEqual(['ok'])
   })
 })
 
