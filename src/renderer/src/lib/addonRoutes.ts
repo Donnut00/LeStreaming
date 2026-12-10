@@ -1,4 +1,4 @@
-import type { InstalledAddon } from '@shared/types'
+import type { AioStreamsState, InstalledAddon } from '@shared/types'
 
 export type AddonConfigPage = 'torrentio' | 'aiostreams' | 'tmdb' | 'trakt' | 'opensubtitles'
 
@@ -21,4 +21,34 @@ export function reorderedAddonIds(ids: string[], id: string, dir: 'up' | 'down')
   const next = [...ids]
   ;[next[i], next[j]] = [next[j], next[i]]
   return next
+}
+
+/** Returns only the hostname of an addon/instance URL (never path, query, or embedded tokens). */
+export function safeHost(url: string | undefined): string | null {
+  const raw = url?.trim()
+  if (!raw) return null
+  try {
+    const normalized = raw.replace(/^stremio:\/\//i, 'https://')
+    const parsed = new URL(normalized)
+    return parsed.hostname || null
+  } catch {
+    return null
+  }
+}
+
+/** Redacts full http(s)/stremio URLs in error messages down to their host so secrets never leak. */
+export function redactUrls(text: string): string {
+  return text.replace(/(?:https?|stremio):\/\/[^\s'")]+/gi, (match) => {
+    const trail = match.match(/[:,.;]+$/)?.[0] ?? ''
+    const clean = trail ? match.slice(0, -trail.length) : match
+    return `${safeHost(clean) ?? '[link]'}${trail}`
+  })
+}
+
+/** Compatible with both legacy AioStreamsState (uuid) and updated main state (configured). */
+export function isAioStreamsConfigured(state: AioStreamsState): boolean {
+  if ('configured' in state) {
+    return Boolean((state as AioStreamsState & { configured?: boolean }).configured)
+  }
+  return Boolean(state.uuid && state.hasPassword)
 }

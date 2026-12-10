@@ -2,13 +2,15 @@ import { CheckCircle2, CircleSlash } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import { useSettings } from '../../store/settingsStore'
 import { formatDate } from '../../lib/format'
+import { isAioStreamsConfigured, safeHost } from '../../lib/addonRoutes'
 import { AioImportForm } from '../../components/forms/AioImportForm'
 import { SectionTitle } from './SectionTitle'
 
 export function AioStreamsPage(): JSX.Element {
   const aio = useSettings((s) => s.settings.aiostreams)
   const reload = useSettings((s) => s.load)
-  const configured = aio.configured && aio.hasPassword
+  const configured = isAioStreamsConfigured(aio)
+  const instanceHost = safeHost(aio.instance) ?? aio.instance
   return (
     <div className="flex flex-col gap-5">
       <SectionTitle back title={it.aio.title} intro={it.aio.intro} />
@@ -22,7 +24,7 @@ export function AioStreamsPage(): JSX.Element {
         </div>
         <div>
           <div className="text-base text-text-muted">{it.aio.instance}</div>
-          <div className="break-all font-semibold">{aio.instance}</div>
+          <div className="break-all font-semibold">{instanceHost}</div>
         </div>
         <div>
           <div className="text-base text-text-muted">{it.aio.lastSync}</div>

@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, FileUp, Link2, Puzzle, Settings2, Trash2 } from 'lu
 import { it } from '@shared/i18n/it'
 import type { InstalledAddon } from '@shared/types'
 import { api, errorMessage } from '../../lib/api'
-import { configPageFor, reorderedAddonIds } from '../../lib/addonRoutes'
+import { configPageFor, redactUrls, reorderedAddonIds, safeHost } from '../../lib/addonRoutes'
 import { useAsync } from '../../hooks/useAsync'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
@@ -49,7 +49,8 @@ export function AddonsSection(): JSX.Element {
       setUrl('')
       q.reload()
     } catch (e) {
-      toast.error(`${it.addons.installError} ${errorMessage(e, '')}`.trim())
+      const msg = redactUrls(errorMessage(e, ''))
+      toast.error(`${it.addons.installError} ${msg}`.trim())
     } finally {
       setInstalling(false)
     }
@@ -88,6 +89,7 @@ export function AddonsSection(): JSX.Element {
         <ul className="flex flex-col gap-3">
           {addons.map((a, i) => {
             const page = configPageFor(a)
+            const host = safeHost(a.manifestUrl)
             return (
               <li key={a.id} className="flex flex-wrap items-center gap-4 rounded-2xl bg-surface p-4">
                 <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-surface-2">
@@ -96,6 +98,7 @@ export function AddonsSection(): JSX.Element {
                 <div className="min-w-[14rem] flex-1">
                   <div className="text-xl font-bold">{a.manifest.name}</div>
                   <div className="line-clamp-2 text-base text-text-muted">{a.manifest.description}</div>
+                  {host && <div className="mt-0.5 text-sm text-text-muted/80">{host}</div>}
                 </div>
                 <Toggle label={`${it.addons.enabled}: ${a.manifest.name}`} checked={a.enabled} onChange={(v) => void run(() => api().addonsToggle(a.id, v))} />
                 <div className="flex gap-2">
