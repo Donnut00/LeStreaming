@@ -228,6 +228,9 @@ export function installMockApi(): void {
       ]
     }),
     libraryGetProgressForMeta: async (id: string) => progress.filter((p) => p.metaId === id),
+    libraryGetRatings: async () => [],
+    libraryGetTitleRatings: async () => [],
+    librarySetRating: async () => null,
     playerOpen: async () => { await sleep(500) },
     playerCommand: async () => undefined,
     playerClose: async () => undefined,

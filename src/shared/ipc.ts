@@ -16,7 +16,9 @@ import type {
   PlayerState,
   PlayRequest,
   Progress,
+  Rating,
   SearchResults,
+  SetRatingInput,
   SecretKey,
   SecretStatus,
   Settings,
@@ -145,6 +147,12 @@ export interface LeApi {
   libraryGetStats(): Promise<Stats>
   /** Owner: WP1. All saved progress entries for a meta (per-episode progress bars). */
   libraryGetProgressForMeta(metaId: string): Promise<Progress[]>
+  /** Owner: WP1. Ratings of one title: its title rating plus its episode ratings. */
+  libraryGetRatings(metaId: string): Promise<Rating[]>
+  /** Owner: WP1. All title (movie/series) ratings, newest first, for the library. */
+  libraryGetTitleRatings(): Promise<Rating[]>
+  /** Owner: WP1. Set or remove (stars: null) a title or episode rating; emits 'library:changed'. */
+  librarySetRating(input: SetRatingInput): Promise<Rating | null>
 
   // --- Player (WP3) ---
   /** Owner: WP3. Open the mpv player window and start playback for a PlayRequest. */
@@ -204,6 +212,9 @@ export const LE_API_METHODS: readonly LeApiMethod[] = [
   'libraryGetHistory',
   'libraryGetStats',
   'libraryGetProgressForMeta',
+  'libraryGetRatings',
+  'libraryGetTitleRatings',
+  'librarySetRating',
   'playerOpen',
   'playerCommand',
   'playerClose',
