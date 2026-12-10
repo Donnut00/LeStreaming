@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Check, ListVideo, Play, Plus, RotateCcw, Star, Tv } from 'lucide-react'
+import { ArrowLeft, Check, Play, Plus, RotateCcw, Star } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { Episode, MediaType, MetaDetail } from '@shared/types'
 import { api, errorMessage } from '../lib/api'
@@ -26,6 +26,8 @@ import { Tabs } from '../components/ui/Tabs'
 import { toast } from '../store/toastStore'
 import { EpisodeList } from './detail/EpisodeList'
 import { PlayFlowModal, type PlayTarget } from './detail/PlayFlowModal'
+import { Synopsis } from './detail/Synopsis'
+import './detail/detailPage.css'
 
 interface NavState {
   autoplayVideoId?: string
@@ -90,7 +92,7 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
   )
 
   const play = useCallback(
-    (m: MetaDetail, ep: Episode | undefined, mode: 'auto' | 'choose', resumeOverride?: number): void => {
+    (m: MetaDetail, ep?: Episode, resumeOverride?: number): void => {
       const videoId = ep ? ep.id : m.id
       setTarget({
         metaId: m.id,
@@ -98,14 +100,13 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
         videoId,
         title: ep ? `${m.name} · ${episodeCode(ep)}` : m.name,
         episode: ep,
-        startAtSec: resumeOverride ?? startAt(videoId),
-        mode
+        startAtSec: resumeOverride ?? startAt(videoId)
       })
     },
     [startAt]
   )
 
-  // Autoplay requested by "Continua a guardare" / hero "Guarda".
+  // Open the picker for playback requested by "Continua a guardare" / hero "Guarda".
   const autoplayDone = useRef(false)
   useEffect(() => {
     const st = (location.state ?? {}) as NavState
@@ -117,18 +118,18 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
       if (type === 'series') {
         const ep = resolveEpisode(meta.videos, st.autoplayVideoId)
         if (ep && isReleased(ep)) {
-          play(meta, ep, 'auto', st.autoplayResumeSec)
+          play(meta, ep, st.autoplayResumeSec)
         } else {
           toast.info(it.detail.episodeNotFound)
         }
       } else {
-        play(meta, undefined, 'auto', st.autoplayResumeSec)
+        play(meta, undefined, st.autoplayResumeSec)
       }
     } else if (type === 'series') {
-      if (next) play(meta, next.episode, 'auto', next.resumeSec)
+      if (next) play(meta, next.episode, next.resumeSec)
       else toast.info(it.detail.noReleasedEpisodes)
     } else {
-      play(meta, undefined, 'auto')
+      play(meta)
     }
   }, [meta, type, location, navigate, play, next, watchedQ.loading, progressQ.loading])
 
@@ -141,10 +142,10 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
     setSearchParams(nextParams, { replace: true })
     if (type === 'series') {
       const ep = resolveEpisode(meta.videos, pickParam) ?? next?.episode
-      if (ep) play(meta, ep, 'choose', startAt(ep.id))
+      if (ep) play(meta, ep, startAt(ep.id))
       else toast.info(it.detail.episodeNotFound)
     } else {
-      play(meta, undefined, 'choose')
+      play(meta)
     }
   }, [pickParam, searchParams, setSearchParams, meta, type, next, watchedQ.loading, progressQ.loading, play, startAt])
 
@@ -221,32 +222,21 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
 
   // ---- main action ----
   const canPlay = type === 'movie' || Boolean(next)
-  let mainLabel: string = it.detail.play
-  let mainAction = (): void => {
-    if (type === 'movie') play(meta, undefined, 'auto')
-  }
-  let movieResume = 0
+  const movieResume = type === 'movie' ? startAt(meta.id) : 0
+  let mainLabel: string = movieResume > 0 ? it.common.resume : it.detail.play
+  let mainTitle = movieResume > 0 ? it.detail.resumeFrom(formatClock(movieResume)) : undefined
   if (type === 'series' && next) {
-    const code = episodeLongLabel(next.episode)
-    mainLabel =
-      next.resumeSec > 0
-        ? it.detail.resumeEpisode(code, formatClock(next.resumeSec))
-        : next.rewatch
-          ? it.detail.rewatch(code)
-          : it.detail.playEpisode(code)
-    mainAction = (): void => play(meta, next.episode, 'auto', next.resumeSec)
-  } else if (type === 'series') {
-    mainLabel = it.detail.noReleasedEpisodes
-  } else {
-    movieResume = startAt(meta.id)
-    if (movieResume > 0) mainLabel = it.detail.resumeFrom(formatClock(movieResume))
-  }
-  const chooseAction = (): void => {
-    if (type === 'series') {
-      if (next) play(meta, next.episode, 'choose', next.resumeSec)
-      return
+    const code = episodeCode(next.episode)
+    mainLabel = next.resumeSec > 0
+      ? it.detail.resumeEpisodeShort(code)
+      : next.rewatch ? it.detail.rewatch(code) : it.detail.playEpisode(code)
+    if (next.resumeSec > 0) {
+      mainTitle = it.detail.resumeEpisode(episodeLongLabel(next.episode), formatClock(next.resumeSec))
     }
-    play(meta, undefined, 'choose')
+  }
+  const mainAction = (): void => {
+    if (type === 'movie') play(meta)
+    else if (next) play(meta, next.episode, next.resumeSec)
   }
 
   const summary = isSeries ? watchedSummary(meta.videos, watchedIds) : null
@@ -255,87 +245,89 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
   const bg = meta.background ?? meta.poster
 
   return (
-    <div className="mx-auto max-w-[100rem]">
-      <Button variant="ghost" className="mb-4" icon={<ArrowLeft className="h-6 w-6" />} onClick={() => navigate(-1)}>
-        {it.common.back}
-      </Button>
-
-      <div className="relative isolate mb-10 overflow-hidden rounded-3xl bg-surface-2 shadow-2xl ring-1 ring-white/10">
-        {bg && <img src={bg} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover object-top" />}
-        <div className="absolute inset-0 -z-10 bg-gradient-to-r from-bg via-bg/90 to-bg/20" />
-        <div className="absolute inset-0 -z-10 bg-gradient-to-t from-bg via-transparent to-transparent" />
-        <div className="flex min-h-[30rem] max-w-3xl flex-col justify-end gap-5 p-10">
-          {meta.logo ? (
-            <img src={meta.logo} alt={meta.name} className="max-h-28 max-w-md self-start object-contain object-left drop-shadow-xl" />
-          ) : (
-            <h1 className="text-5xl font-extrabold leading-tight tracking-tight drop-shadow-lg">{meta.name}</h1>
-          )}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-lg">
-            {meta.rating ? (
-              <span className="flex items-center gap-1.5 font-semibold text-amber-300">
-                <Star className="h-5 w-5 fill-current" /> {meta.rating.toFixed(1).replace('.', ',')}
-              </span>
-            ) : null}
-            {meta.year ? <span>{meta.year}</span> : null}
-            {meta.runtimeMin ? <span>{formatRuntime(meta.runtimeMin)}</span> : null}
-            {meta.genres?.slice(0, 4).map((g) => (
-              <span key={g} className="rounded-full bg-white/10 px-3 py-0.5 text-base">{g}</span>
-            ))}
+    <div className="detail-page -mt-16 pb-10">
+      <section className="relative isolate bg-canvas">
+        {bg && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-full max-h-[680px] overflow-hidden" aria-hidden="true">
+            <img src={bg} alt="" className="h-full w-full object-cover object-[center_30%]" />
+            <div className="absolute inset-0 bg-[linear-gradient(90deg,var(--bg-canvas)_3%,rgba(13,13,14,.91)_26%,rgba(13,13,14,.66)_50%,rgba(13,13,14,.12)_82%)]" />
+            <div className="absolute inset-0 bg-[linear-gradient(0deg,var(--bg-canvas)_0%,rgba(13,13,14,.6)_27%,transparent_73%)]" />
           </div>
-          {meta.description && <p className="max-w-2xl text-lg leading-relaxed text-text-primary/90">{meta.description}</p>}
-          {meta.cast && meta.cast.length > 0 && (
-            <p className="max-w-3xl text-base text-text-muted">
-              <span className="font-semibold text-text-primary">{it.detail.cast}:</span> {meta.cast.slice(0, 8).join(', ')}
-            </p>
-          )}
-          <div className="mt-2 flex flex-wrap gap-3">
-            <span data-tour="detail-play">
-              <Button size="lg" variant="primary" disabled={!canPlay} icon={<Play className="h-6 w-6 fill-current" />} onClick={mainAction}>
-                {mainLabel}
-              </Button>
-            </span>
-            <Button size="lg" disabled={!canPlay} icon={<ListVideo className="h-6 w-6" />} onClick={chooseAction}>{it.common.chooseSource}</Button>
-            <span data-tour="detail-later">
-              <Button
-                size="lg"
-                icon={inLater ? <Check className="h-6 w-6" /> : <Plus className="h-6 w-6" />}
-                aria-pressed={inLater}
-                onClick={() => void toggleLater()}
-              >
-                {inLater ? it.common.inWatchLater : it.common.watchLater}
-              </Button>
-            </span>
-            {!isSeries && (
-              <Button
-                size="lg"
-                variant="ghost"
-                icon={movieWatched ? <RotateCcw className="h-6 w-6" /> : <Check className="h-6 w-6" />}
-                onClick={() => void setWatched(meta.id, !movieWatched)}
-              >
-                {movieWatched ? it.common.markUnwatched : it.common.markWatched}
-              </Button>
+        )}
+        <div className="app-container flex min-h-[clamp(420px,56vh,620px)] flex-col pb-7 pt-[4.75rem]">
+          <Button variant="ghost" className="-ml-2 self-start px-2" icon={<ArrowLeft className="h-5 w-5" aria-hidden="true" />} onClick={() => navigate(-1)}>
+            {it.common.back}
+          </Button>
+
+          <div className="mt-auto flex flex-col gap-3 pt-5">
+            <h1 className="max-w-[22ch] font-display text-[clamp(2rem,3.2vw,3rem)] font-bold leading-[1.15] tracking-tight">
+              {meta.logo ? (
+                <img src={meta.logo} alt={meta.name} className="max-h-24 max-w-full object-contain object-left md:max-w-[20rem]" />
+              ) : meta.name}
+            </h1>
+            <div className="flex max-w-[68ch] flex-wrap items-baseline gap-x-3 gap-y-1 text-[0.875rem] text-ink-primary">
+              {meta.rating ? (
+                <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+                  <Star className="h-4 w-4 fill-current" aria-hidden="true" /> {meta.rating.toFixed(1).replace('.', ',')}
+                </span>
+              ) : null}
+              {meta.year ? <span className="font-mono tabular-nums">{meta.year}</span> : null}
+              {meta.runtimeMin ? <span className="font-mono tabular-nums">{formatRuntime(meta.runtimeMin)}</span> : null}
+              {!!meta.genres?.length && <span>{meta.genres.slice(0, 4).join(', ')}</span>}
+            </div>
+            {meta.description && <Synopsis text={meta.description} />}
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+              <span data-tour="detail-play">
+                <Button size="lg" variant="hero" disabled={!canPlay} title={mainTitle} icon={<Play className="h-5 w-5 shrink-0 fill-current" aria-hidden="true" />} onClick={mainAction}>
+                  {mainLabel}
+                </Button>
+              </span>
+              <span data-tour="detail-later">
+                <Button
+                  size="lg"
+                  icon={inLater ? <Check className="h-5 w-5 shrink-0" aria-hidden="true" /> : <Plus className="h-5 w-5 shrink-0" aria-hidden="true" />}
+                  aria-pressed={inLater}
+                  onClick={() => void toggleLater()}
+                >
+                  {inLater ? it.common.inWatchLater : it.common.watchLater}
+                </Button>
+              </span>
+              {!isSeries && (
+                <Button
+                  size="lg"
+                  variant="secondary"
+                  icon={movieWatched ? <RotateCcw className="h-5 w-5 shrink-0" aria-hidden="true" /> : <Check className="h-5 w-5 shrink-0" aria-hidden="true" />}
+                  onClick={() => void setWatched(meta.id, !movieWatched)}
+                >
+                  {movieWatched ? it.common.markUnwatched : it.common.markWatched}
+                </Button>
+              )}
+            </div>
+            {!canPlay && <p className="text-sm text-ink-muted">{it.detail.noReleasedEpisodes}</p>}
+            {meta.cast && meta.cast.length > 0 && (
+              <p className="max-w-[65ch] text-sm text-ink-muted">
+                <span className="font-semibold text-ink-primary">{it.detail.cast}:</span> {meta.cast.slice(0, 8).join(', ')}
+              </p>
             )}
           </div>
         </div>
-      </div>
+      </section>
 
       {isSeries && summary && activeSeason && (
-        <section data-tour="detail-episodes" className="flex flex-col gap-6">
-          <div className="flex flex-wrap items-center gap-6 rounded-2xl bg-surface p-6">
-            <Tv className="h-10 w-10 shrink-0 text-accent" />
-            <div className="min-w-[16rem] flex-1">
-              <div className="mb-3 text-xl font-semibold">
-                {it.detail.seasonSummary(summary.watched, summary.total, summary.remaining)}
-              </div>
-              <ProgressBar
-                value={percent(summary.watched, summary.total)}
-                label={it.detail.seasonSummary(summary.watched, summary.total, summary.remaining)}
-                className="h-3"
-              />
-            </div>
+        <section data-tour="detail-episodes" aria-labelledby="detail-episodes-title" className="app-container pt-5">
+          <div className="mb-4">
+            <h2 id="detail-episodes-title" className="text-[1.375rem] font-semibold">{it.detail.episodes}</h2>
+            <p className="mt-1 text-sm tabular-nums text-ink-muted">
+              {it.detail.seasonSummary(summary.watched, summary.total, summary.remaining)}
+            </p>
+            <ProgressBar
+              value={percent(summary.watched, summary.total)}
+              label={it.detail.seasonSummary(summary.watched, summary.total, summary.remaining)}
+              className="mt-2 h-1 max-w-xs"
+            />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="mb-2 flex flex-wrap items-end justify-between gap-3 border-b border-line">
             <Tabs
               idPrefix="seasons"
               label={it.detail.seasons}
@@ -343,7 +335,7 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
               value={String(activeSeason.season)}
               onChange={(v) => setSeason(Number(v))}
             />
-            <Button icon={<Check className="h-5 w-5" />} onClick={() => void markSeason(activeSeason.season)}>
+            <Button className="mb-2" icon={<Check className="h-5 w-5" aria-hidden="true" />} onClick={() => void markSeason(activeSeason.season)}>
               {it.detail.markSeasonWatched}
             </Button>
           </div>
@@ -357,13 +349,13 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
               episodes={activeSeason.episodes}
               watchedIds={watchedIds}
               progress={progress}
-              onPlay={(ep) => play(meta, ep, 'auto')}
+              onPlay={(ep) => play(meta, ep)}
               onToggleWatched={(ep, w) => void setWatched(ep.id, w)}
             />
           </div>
         </section>
       )}
-      {type === 'series' && !isSeries && <EmptyState title={it.detail.noEpisodes} />}
+      {type === 'series' && !isSeries && <div className="app-container"><EmptyState title={it.detail.noEpisodes} /></div>}
 
       {target && <PlayFlowModal target={target} onClose={() => setTarget(null)} />}
     </div>

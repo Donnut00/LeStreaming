@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, Loader2, Play, SearchX } from 'lucide-react'
+import { AlertTriangle, Loader2, SearchX } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { Episode, MediaType, PlayRequest, StreamCandidate } from '@shared/types'
 import { api, errorMessage } from '../../lib/api'
-import { mergeUniqueStreams, streamBadges } from '../../lib/streamBadges'
+import { mergeUniqueStreams } from '../../lib/streamBadges'
 import { createStreamRequestId, matchesStreamPartial } from '../../lib/streamSearch'
 import { Modal } from '../../components/ui/Modal'
 import { Button } from '../../components/ui/Button'
-import { Badge } from '../../components/ui/Badge'
+import { Skeleton } from '../../components/ui/Skeleton'
+import { SourceList } from './SourceList'
 
 export interface PlayTarget {
   metaId: string
@@ -17,27 +18,22 @@ export interface PlayTarget {
   title: string
   episode?: Episode
   startAtSec?: number
-  /** 'auto' starts the best source after 3 s; 'choose' always shows the list. */
-  mode: 'auto' | 'choose'
 }
 
-type Phase = 'searching' | 'countdown' | 'choose' | 'none' | 'error' | 'opening'
-
-const COUNTDOWN_SEC = 3
+type Phase = 'searching' | 'choose' | 'none' | 'error' | 'opening'
 
 export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose: () => void }): JSX.Element {
   const navigate = useNavigate()
   const [phase, setPhase] = useState<Phase>('searching')
   const [streams, setStreams] = useState<StreamCandidate[]>([])
   const [searchingMore, setSearchingMore] = useState(false)
-  const [seconds, setSeconds] = useState(COUNTDOWN_SEC)
+  const [selectedAddon, setSelectedAddon] = useState<string | null>(null)
   const [message, setMessage] = useState('')
   const [hasDebrid, setHasDebrid] = useState<boolean | null>(null)
   const [retryTick, setRetryTick] = useState(0)
   const mountedRef = useRef(true)
   const searchSeqRef = useRef(0)
-  const phaseRef = useRef<Phase>(phase)
-  phaseRef.current = phase
+  const openingRef = useRef(false)
 
   useEffect(() => {
     mountedRef.current = true
@@ -59,6 +55,8 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
 
   const open = useCallback(
     async (stream: StreamCandidate): Promise<void> => {
+      if (openingRef.current) return
+      openingRef.current = true
       setPhase('opening')
       const request: PlayRequest = {
         metaId: target.metaId,
@@ -74,6 +72,7 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
         if (mountedRef.current) onClose()
       } catch (e) {
         if (!mountedRef.current) return
+        openingRef.current = false
         setMessage(`${it.play.openError} ${errorMessage(e, '')}`.trim())
         setPhase('choose')
       }
@@ -89,6 +88,7 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
     let finished = false
     setPhase('searching')
     setStreams([])
+    setSelectedAddon(null)
     setSearchingMore(true)
     setMessage('')
 
@@ -96,9 +96,7 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
       if (cancelled || finished || searchSeqRef.current !== mySeq) return
       if (!matchesStreamPartial(p, target.videoId, requestId) || p.streams.length === 0) return
       setStreams((prev) => mergeUniqueStreams(prev, p.streams))
-      if (target.mode === 'choose' && phaseRef.current === 'searching') {
-        setPhase('choose')
-      }
+      setPhase((current) => current === 'searching' ? 'choose' : current)
     })
 
     api()
@@ -107,22 +105,15 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
         if (cancelled || searchSeqRef.current !== mySeq) return
         finished = true
         setSearchingMore(false)
-        if (phaseRef.current === 'opening') return
+        if (openingRef.current) return
         setStreams(list)
-        if (list.length === 0) {
-          setPhase('none')
-        } else if (target.mode === 'auto' && phaseRef.current !== 'choose') {
-          setSeconds(COUNTDOWN_SEC)
-          setPhase('countdown')
-        } else {
-          setPhase('choose')
-        }
+        setPhase(list.length === 0 ? 'none' : 'choose')
       })
       .catch((e) => {
         if (cancelled || searchSeqRef.current !== mySeq) return
         finished = true
         setSearchingMore(false)
-        if (phaseRef.current === 'opening') return
+        if (openingRef.current) return
         setMessage(errorMessage(e))
         setPhase('error')
       })
@@ -133,127 +124,87 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
     }
   }, [target, retryTick])
 
-  // 3 second countdown, then play the best source.
-  useEffect(() => {
-    if (phase !== 'countdown') return
-    if (seconds <= 0) {
-      if (streams[0]) void open(streams[0])
-      return
-    }
-    const t = setTimeout(() => setSeconds((s) => s - 1), 1000)
-    return () => clearTimeout(t)
-  }, [phase, seconds, streams, open])
-
   return (
-    <Modal open title={phase === 'choose' ? it.play.chooseTitle : target.title} onClose={onClose} wide={phase === 'choose'} locked={phase === 'opening'}>
+    <Modal open title={it.play.chooseTitle} onClose={onClose} wide locked={phase === 'opening'}>
+      <p className="-mt-3 mb-4 break-words text-sm text-ink-muted">{target.title}</p>
       {phase === 'searching' && (
-        <div className="flex flex-col items-center gap-4 py-6 text-center" role="status">
-          <Loader2 className="h-14 w-14 animate-spin text-accent" />
-          <div className="text-2xl font-bold">{it.play.searching}</div>
-          <p className="text-lg text-text-muted">{it.play.searchingBody}</p>
-          {streams.length > 0 && (
-            <>
-              <div className="text-lg font-semibold text-good">{it.play.found(streams.length)}</div>
-              <Button onClick={() => setPhase('choose')}>{it.play.showPartialNow}</Button>
-            </>
-          )}
-          <Button variant="ghost" onClick={onClose}>{it.common.cancel}</Button>
-        </div>
-      )}
-
-      {phase === 'countdown' && streams[0] && (
-        <div className="flex flex-col items-center gap-5 py-4 text-center" role="status">
-          <div className="text-6xl font-extrabold tabular-nums text-accent">{Math.max(seconds, 1)}</div>
-          <div className="text-2xl font-bold">{it.play.starting}</div>
-          <div className="flex flex-wrap justify-center gap-1.5">
-            {streamBadges(streams[0]).map((b) => <Badge key={b.key} label={b.label} tone={b.tone} />)}
+        <div className="border-t border-line pt-4" role="status">
+          <p className="font-semibold">{it.play.searching}</p>
+          <p className="mb-4 text-sm text-ink-muted">{it.play.searchingBody}</p>
+          <div className="grid gap-2" aria-hidden="true">
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-16 w-full" />
           </div>
-          <div className="mt-2 flex flex-wrap justify-center gap-3">
-            <Button size="lg" variant="primary" icon={<Play className="h-6 w-6 fill-current" />} onClick={() => void open(streams[0])}>
-              {it.play.startNow}
-            </Button>
-            <Button size="lg" onClick={() => setPhase('choose')}>{it.play.chooseMyself}</Button>
-          </div>
+          <Button className="mt-3" variant="ghost" onClick={onClose}>{it.common.cancel}</Button>
         </div>
       )}
 
       {phase === 'opening' && (
-        <div className="flex flex-col items-center gap-4 py-8 text-center" role="status">
-          <Loader2 className="h-14 w-14 animate-spin text-accent" />
-          <div className="text-2xl font-bold">{it.common.loading}</div>
+        <div className="flex items-center gap-3 border-t border-line py-6" role="status">
+          <Loader2 className="h-5 w-5 motion-safe:animate-spin" aria-hidden="true" />
+          <p className="font-semibold">{it.common.loading}</p>
         </div>
       )}
 
       {phase === 'choose' && (
-        <div>
-          <p className="mb-4 text-base text-text-muted">{it.play.chooseHelp}</p>
+        <div className="border-t border-line pt-4">
+          <p className="mb-4 max-w-[65ch] text-sm text-ink-muted">{it.play.chooseHelp}</p>
           {searchingMore && (
-            <div className="mb-4 flex items-center gap-3 rounded-xl bg-white/5 px-4 py-3 text-base text-text-muted" role="status">
-              <Loader2 className="h-5 w-5 animate-spin text-accent" />
+            <div className="mb-3 flex items-center gap-2 text-sm text-ink-muted" role="status">
+              <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
               {it.play.searchingMore}
             </div>
           )}
           {message && (
-            <div className="mb-4 flex items-center gap-3 rounded-xl bg-red-500/15 p-4 text-lg text-red-200">
-              <AlertTriangle className="h-6 w-6 shrink-0" /> {message}
+            <div role="alert" className="mb-4 flex items-center gap-3 rounded-lg border border-semantic-danger/30 bg-semantic-danger/10 p-3 text-sm text-semantic-danger">
+              <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" /> {message}
             </div>
           )}
-          <ul className="flex max-h-[55vh] flex-col gap-3 overflow-y-auto pr-1">
-            {streams.map((s, i) => (
-              <li key={`${s.url}-${i}`}>
-                <button
-                  type="button"
-                  onClick={() => void open(s)}
-                  className={`flex w-full flex-col gap-2 rounded-2xl p-4 text-left transition hover:bg-white/15 ${i === 0 ? 'bg-surface-2 ring-2 ring-good/60' : 'bg-surface-2'}`}
-                >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {i === 0 && !searchingMore && <Badge label={it.play.recommended} tone="ready" />}
-                    {streamBadges(s).map((b) => <Badge key={b.key} label={b.label} tone={b.tone} />)}
-                  </div>
-                  <div className="flex items-center justify-between gap-3 text-base text-text-muted">
-                    <span className="line-clamp-1 break-all">{s.filename ?? s.title}</span>
-                    <span className="shrink-0 font-semibold text-text-primary">{s.addonName || it.play.unknownName}</span>
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <SourceList
+            streams={streams}
+            selectedAddon={selectedAddon}
+            onSelectAddon={setSelectedAddon}
+            searchingMore={searchingMore}
+            onPlay={(stream) => void open(stream)}
+          />
         </div>
       )}
 
       {phase === 'none' && (
-        <div className="flex flex-col items-center gap-4 py-4 text-center">
-          <SearchX className="h-14 w-14 text-text-muted" />
-          <div className="text-2xl font-bold">{it.play.noneTitle}</div>
-          <p className="text-xl leading-relaxed">
+        <div className="flex flex-col items-center gap-3 border-t border-line px-2 py-6 text-center">
+          <span className="grid h-12 w-12 place-items-center rounded-lg bg-elevated text-ink-muted">
+            <SearchX className="h-6 w-6" aria-hidden="true" />
+          </span>
+          <h3 className="text-xl font-semibold">{it.play.noneTitle}</h3>
+          <p className="max-w-[52ch] text-ink-muted">
             {hasDebrid === false ? it.play.noneBody : it.play.noneBodyConfigured}
           </p>
-          <p className="text-base text-text-muted">{it.play.noneHelp}</p>
-          <div className="mt-2 flex flex-wrap justify-center gap-3">
+          <p className="text-sm text-ink-muted">{it.play.noneHelp}</p>
+          <div className="mt-2 flex flex-wrap justify-center gap-2">
             {hasDebrid === false ? (
-              <Button variant="primary" size="lg" onClick={() => { onClose(); navigate('/settings/debrid') }}>
+              <Button variant="primary" onClick={() => { onClose(); navigate('/settings/debrid') }}>
                 {it.play.goSettings}
               </Button>
             ) : (
-              <Button variant="primary" size="lg" onClick={() => setRetryTick((t) => t + 1)}>
+              <Button variant="primary" onClick={() => setRetryTick((t) => t + 1)}>
                 {it.common.retry}
               </Button>
             )}
-            <Button size="lg" onClick={onClose}>{it.common.close}</Button>
+            <Button onClick={onClose}>{it.common.close}</Button>
           </div>
         </div>
       )}
 
       {phase === 'error' && (
-        <div className="flex flex-col items-center gap-4 py-4 text-center">
-          <AlertTriangle className="h-14 w-14 text-amber-400" />
-          <div className="text-2xl font-bold">{it.play.errorTitle}</div>
-          <p className="text-lg text-text-muted">{message}</p>
-          <div className="mt-2 flex flex-wrap justify-center gap-3">
-            <Button variant="primary" size="lg" onClick={() => setRetryTick((t) => t + 1)}>
-              {it.common.retry}
-            </Button>
-            <Button size="lg" onClick={onClose}>{it.common.close}</Button>
+        <div className="flex flex-col items-center gap-3 border-t border-line px-2 py-6 text-center">
+          <span className="grid h-12 w-12 place-items-center rounded-lg bg-elevated text-semantic-warn">
+            <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+          </span>
+          <h3 className="text-xl font-semibold">{it.play.errorTitle}</h3>
+          <p className="max-w-[55ch] break-words text-ink-muted" role="alert">{message}</p>
+          <div className="mt-2 flex flex-wrap justify-center gap-2">
+            <Button variant="primary" onClick={() => setRetryTick((t) => t + 1)}>{it.common.retry}</Button>
+            <Button onClick={onClose}>{it.common.close}</Button>
           </div>
         </div>
       )}

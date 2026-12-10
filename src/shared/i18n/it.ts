@@ -110,7 +110,11 @@ export const it = {
     season: 'Stagione',
     watchedBadge: 'Visto',
     toggleWatched: 'Segna come visto / non visto',
-    minutes: 'min'
+    minutes: 'min',
+    episodes: 'Episodi',
+    moreSynopsis: 'Altro',
+    lessSynopsis: 'Mostra meno',
+    resumeEpisodeShort: (code: string) => `Riprendi ${code}`
   },
   play: {
     searching: 'Sto cercando le fonti…',
@@ -133,7 +137,9 @@ export const it = {
     openError: 'Non sono riuscito ad avviare il video. Prova un’altra fonte.',
     errorTitle: 'Ricerca non riuscita',
     recommended: 'Consigliata',
-    unknownName: 'Fonte senza nome'
+    unknownName: 'Fonte senza nome',
+    allSources: 'Tutte',
+    filterSources: 'Filtra per addon'
   },
   library: {
     title: 'Libreria',
