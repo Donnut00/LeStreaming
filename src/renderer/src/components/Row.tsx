@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { it } from '@shared/i18n/it'
-import type { CatalogRow } from '@shared/types'
+import type { CatalogRow, MetaPreview } from '@shared/types'
 import { api } from '../lib/api'
-import { initialRowState, rowReducer } from '../lib/rowState'
+import { defaultGenreForRow, genreLabelIt, isYearGenreList } from '../lib/genres'
+import { initialRowState, MAX_DOM_CARDS, rowReducer } from '../lib/rowState'
 import { Button } from './ui/Button'
 import { PosterCard, PosterSkeleton } from './PosterCard'
 
 interface ScrollRowProps {
   title: string
+  headerExtra?: ReactNode
   children: ReactNode
   /** Called when the user nears the end of the scroller. */
   onNearEnd?: () => void
@@ -18,30 +20,74 @@ interface ScrollRowProps {
   tourId?: string
   /** Changes whenever content changes: re-checks whether more must be loaded. */
   contentKey?: number
+  /** Resets horizontal scroll to 0 whenever this key changes (e.g. genre change). */
+  resetScrollKey?: string | number
 }
 
 const NEAR_END_PX = 700
+const QUICK_GENRE_CHIPS = 7
 
-/** Horizontal scroller: wheel -> horizontal, drag, big arrows, skeletons, error state. */
-export function ScrollRow({ title, children, onNearEnd, loading, error, onRetry, tourId, contentKey }: ScrollRowProps): JSX.Element {
+/** Horizontal scroller: wheel -> horizontal, pointer-capture drag, big arrows, skeletons, error state. */
+export function ScrollRow({
+  title,
+  headerExtra,
+  children,
+  onNearEnd,
+  loading,
+  error,
+  onRetry,
+  tourId,
+  contentKey,
+  resetScrollKey
+}: ScrollRowProps): JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
+  const leftBtnRef = useRef<HTMLButtonElement>(null)
+  const rightBtnRef = useRef<HTMLButtonElement>(null)
   const [canLeft, setCanLeft] = useState(false)
   const [canRight, setCanRight] = useState(true)
-  const drag = useRef({ active: false, moved: false, startX: 0, startLeft: 0 })
+  const drag = useRef({ active: false, pointerId: -1, moved: false, suppressClick: false, startX: 0, startLeft: 0 })
   const nearEndRef = useRef(onNearEnd)
   nearEndRef.current = onNearEnd
 
   const check = useCallback(() => {
     const el = ref.current
     if (!el) return
-    setCanLeft(el.scrollLeft > 4)
-    setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4)
+    const nextLeft = el.scrollLeft > 4
+    const nextRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 4
+    if (!nextLeft && document.activeElement === leftBtnRef.current) {
+      ;(nextRight ? rightBtnRef.current : el)?.focus({ preventScroll: true })
+    }
+    if (!nextRight && document.activeElement === rightBtnRef.current) {
+      ;(nextLeft ? leftBtnRef.current : el)?.focus({ preventScroll: true })
+    }
+    setCanLeft(nextLeft)
+    setCanRight(nextRight)
     if (el.scrollLeft + el.clientWidth > el.scrollWidth - NEAR_END_PX) nearEndRef.current?.()
   }, [])
 
   useEffect(() => {
     check()
   }, [check, contentKey, loading])
+
+  useEffect(() => {
+    if (resetScrollKey !== undefined && ref.current) {
+      ref.current.scrollLeft = 0
+      check()
+    }
+  }, [resetScrollKey, check])
+
+  // Recalculate arrows on resize.
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => check())
+      ro.observe(el)
+      return () => ro.disconnect()
+    }
+    window.addEventListener('resize', check)
+    return () => window.removeEventListener('resize', check)
+  }, [check])
 
   // Mouse wheel scrolls the row sideways, unless the row is already at that edge.
   useEffect(() => {
@@ -59,24 +105,69 @@ export function ScrollRow({ title, children, onNearEnd, loading, error, onRetry,
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
 
-  // Click-and-drag to scroll.
-  const onMouseDown = (e: React.MouseEvent): void => {
-    if (e.button !== 0 || !ref.current) return
-    drag.current = { active: true, moved: false, startX: e.clientX, startLeft: ref.current.scrollLeft }
-    const move = (ev: MouseEvent): void => {
-      const d = drag.current
-      if (!d.active || !ref.current) return
-      const dx = ev.clientX - d.startX
-      if (Math.abs(dx) > 6) d.moved = true
-      if (d.moved) ref.current.scrollLeft = d.startLeft - dx
-    }
-    const up = (): void => {
+  // Clear any stuck drag state on window blur or unmount.
+  useEffect(() => {
+    const resetDrag = (): void => {
       drag.current.active = false
-      window.removeEventListener('mousemove', move)
-      window.removeEventListener('mouseup', up)
+      drag.current.pointerId = -1
+      drag.current.moved = false
+      drag.current.suppressClick = false
     }
-    window.addEventListener('mousemove', move)
-    window.addEventListener('mouseup', up)
+    window.addEventListener('blur', resetDrag)
+    return () => {
+      window.removeEventListener('blur', resetDrag)
+      resetDrag()
+    }
+  }, [])
+
+  // Pointer-capture drag to scroll (only mouse primary button; keyboard clicks are never suppressed).
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !ref.current) return
+    drag.current = {
+      active: true,
+      pointerId: e.pointerId,
+      moved: false,
+      suppressClick: false,
+      startX: e.clientX,
+      startLeft: ref.current.scrollLeft
+    }
+  }
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const d = drag.current
+    if (!d.active || d.pointerId !== e.pointerId || !ref.current) return
+    const dx = e.clientX - d.startX
+    if (!d.moved && Math.abs(dx) > 6) {
+      d.moved = true
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {
+        /* ignore capture errors on detached nodes */
+      }
+    }
+    if (d.moved) ref.current.scrollLeft = d.startLeft - dx
+  }
+
+  const endDrag = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const d = drag.current
+    if (!d.active || d.pointerId !== e.pointerId) return
+    const didMove = d.moved
+    d.active = false
+    d.pointerId = -1
+    d.moved = false
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      } catch {
+        /* ignore */
+      }
+    }
+    if (didMove) {
+      d.suppressClick = true
+      setTimeout(() => {
+        drag.current.suppressClick = false
+      }, 0)
+    }
   }
 
   const scrollByPage = (dir: 1 | -1): void => {
@@ -87,10 +178,14 @@ export function ScrollRow({ title, children, onNearEnd, loading, error, onRetry,
 
   return (
     <section className="group/row relative" data-tour={tourId}>
-      <h2 className="mb-3 px-1 text-2xl font-bold">{title}</h2>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 px-1">
+        <h2 className="text-2xl font-bold">{title}</h2>
+        {headerExtra}
+      </div>
       <div className="relative">
         {canLeft && (
           <button
+            ref={leftBtnRef}
             type="button"
             aria-label={it.row.scrollLeft}
             onClick={() => scrollByPage(-1)}
@@ -101,16 +196,21 @@ export function ScrollRow({ title, children, onNearEnd, loading, error, onRetry,
         )}
         <div
           ref={ref}
+          tabIndex={-1}
           onScroll={check}
-          onMouseDown={onMouseDown}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onLostPointerCapture={endDrag}
           onClickCapture={(e) => {
-            if (drag.current.moved) {
+            if (drag.current.suppressClick) {
               e.preventDefault()
               e.stopPropagation()
-              drag.current.moved = false
+              drag.current.suppressClick = false
             }
           }}
-          className="no-scrollbar flex cursor-grab gap-4 overflow-x-auto px-1 pb-3 pt-2 active:cursor-grabbing"
+          className="no-scrollbar flex cursor-grab gap-4 overflow-x-auto px-1 pb-3 pt-2 outline-none active:cursor-grabbing"
         >
           {children}
           {loading && Array.from({ length: 8 }, (_, i) => <PosterSkeleton key={`sk${i}`} />)}
@@ -127,6 +227,7 @@ export function ScrollRow({ title, children, onNearEnd, loading, error, onRetry,
         </div>
         {canRight && (
           <button
+            ref={rightBtnRef}
             type="button"
             aria-label={it.row.scrollRight}
             onClick={() => scrollByPage(1)}
@@ -140,54 +241,238 @@ export function ScrollRow({ title, children, onNearEnd, loading, error, onRetry,
   )
 }
 
-/** A catalog row that lazy-loads pages (window.api.catalogsLoadPage) until hasMore=false. */
-export function CatalogRowView({ row }: { row: CatalogRow }): JSX.Element | null {
+interface GenreSelectorProps {
+  genres: string[]
+  selected: string | undefined
+  allowAll: boolean
+  rowTitle: string
+  onSelect: (genre: string | undefined) => void
+}
+
+function GenreSelector({ genres, selected, allowAll, rowTitle, onSelect }: GenreSelectorProps): JSX.Element {
+  const quick = genres.slice(0, QUICK_GENRE_CHIPS)
+  const extra = genres.slice(QUICK_GENRE_CHIPS)
+  const selectedInExtra = selected !== undefined && extra.includes(selected)
+
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`${it.row.genreFilter}: ${rowTitle}`}>
+      {allowAll && (
+        <button
+          type="button"
+          aria-pressed={selected === undefined}
+          onClick={() => onSelect(undefined)}
+          className={`min-h-[40px] rounded-full px-4 py-1.5 text-base font-semibold transition ${
+            selected === undefined ? 'bg-white text-black' : 'bg-white/10 text-text-primary hover:bg-white/20'
+          }`}
+        >
+          {it.row.allGenres}
+        </button>
+      )}
+      {quick.map((g) => (
+        <button
+          key={g}
+          type="button"
+          aria-pressed={selected === g}
+          onClick={() => onSelect(g)}
+          className={`min-h-[40px] rounded-full px-4 py-1.5 text-base font-semibold transition ${
+            selected === g ? 'bg-white text-black' : 'bg-white/10 text-text-primary hover:bg-white/20'
+          }`}
+        >
+          {genreLabelIt(g)}
+        </button>
+      ))}
+      {extra.length > 0 && (
+        <select
+          aria-label={`${it.row.moreGenres}: ${rowTitle}`}
+          value={selectedInExtra ? selected : ''}
+          onChange={(e) => {
+            if (e.target.value) onSelect(e.target.value)
+          }}
+          className={`min-h-[40px] cursor-pointer rounded-full border border-white/15 px-4 py-1.5 text-base font-semibold transition ${
+            selectedInExtra ? 'bg-white text-black' : 'bg-surface-2 text-text-primary hover:bg-white/15'
+          }`}
+        >
+          <option value="" disabled>
+            {it.row.moreGenres}…
+          </option>
+          {extra.map((g) => (
+            <option key={g} value={g} className="bg-surface text-text-primary">
+              {genreLabelIt(g)}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  )
+}
+
+interface CatalogRowViewProps {
+  row: CatalogRow
+  /** Load immediately without waiting for viewport intersection (e.g. first row feeding Hero). */
+  eager?: boolean
+  onFirstPage?: (items: MetaPreview[]) => void
+  onSettled?: (rowKey: string, count: number, isError: boolean) => void
+}
+
+/** A catalog row that lazy-loads when near viewport, supports genre filtering, and caps DOM cards. */
+export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: CatalogRowViewProps): JSX.Element | null {
+  const genres = row.genres && row.genres.length > 0 ? row.genres : undefined
+  const allowAll = !isYearGenreList(genres)
+  const initialGenre = defaultGenreForRow(row)
+  const [selectedGenre, setSelectedGenre] = useState<string | undefined>(initialGenre)
+  const [inView, setInView] = useState(eager)
+  const [windowStart, setWindowStart] = useState(0)
   const [state, dispatch] = useReducer(rowReducer, initialRowState)
   const stateRef = useRef(state)
   stateRef.current = state
-  // Bumped on every (re)mount / row change so late responses of a previous run are ignored.
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  const onFirstPageRef = useRef(onFirstPage)
+  onFirstPageRef.current = onFirstPage
+  const onSettledRef = useRef(onSettled)
+  onSettledRef.current = onSettled
+  const reportedFirstPage = useRef(false)
+  // Bumped on every (re)mount / row or genre change so late responses of a previous run are ignored.
   const generation = useRef(0)
+
+  useEffect(() => {
+    if (inView) return
+    const el = sentinelRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setInView(true)
+      return
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setInView(true)
+          obs.disconnect()
+        }
+      },
+      { rootMargin: '400px 0px' }
+    )
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [inView])
 
   const loadMore = useCallback(() => {
     const s = stateRef.current
     if (s.status === 'loading' || !s.hasMore) return
     const gen = generation.current
+    const isInitial = s.skip === 0
     dispatch({ type: 'loadStart' })
     stateRef.current = { ...s, status: 'loading' }
     api()
-      .catalogsLoadPage(row.key, s.skip)
-      .then((page) => gen === generation.current && dispatch({ type: 'loadOk', page }))
-      .catch(() => gen === generation.current && dispatch({ type: 'loadFail' }))
-  }, [row.key])
+      .catalogsLoadPage(row.key, s.skip, selectedGenre)
+      .then((page) => {
+        if (gen !== generation.current) return
+        dispatch({ type: 'loadOk', page })
+        if (isInitial && !reportedFirstPage.current && selectedGenre === initialGenre) {
+          reportedFirstPage.current = true
+          onFirstPageRef.current?.(page.items)
+        }
+      })
+      .catch(() => {
+        if (gen !== generation.current) return
+        dispatch({ type: 'loadFail' })
+        if (isInitial && !reportedFirstPage.current && selectedGenre === initialGenre) {
+          reportedFirstPage.current = true
+          onFirstPageRef.current?.([])
+        }
+      })
+  }, [row.key, selectedGenre, initialGenre])
 
   useEffect(() => {
+    if (!inView) return
     const counter = generation
     counter.current++
     dispatch({ type: 'reset' })
     stateRef.current = initialRowState
+    setWindowStart(0)
     loadMore()
     return () => {
       counter.current++
     }
-  }, [loadMore])
+  }, [inView, loadMore])
+
+  useEffect(() => {
+    if (!inView || state.status === 'loading') return
+    onSettledRef.current?.(row.key, state.items.length, state.status === 'error')
+  }, [inView, row.key, state.status, state.items.length])
 
   const retry = useCallback(() => loadMore(), [loadMore])
 
-  // After a failure, a retry resets status via loadStart (guard allows status 'error').
-  if (state.status === 'idle' && state.items.length === 0 && !state.hasMore) return null
+  if (!inView) {
+    return (
+      <div ref={sentinelRef} className="min-h-[20rem]">
+        <h2 className="mb-3 px-1 text-2xl font-bold">{row.title}</h2>
+        <div className="flex gap-4 overflow-hidden px-1">
+          {Array.from({ length: 6 }, (_, i) => <PosterSkeleton key={i} />)}
+        </div>
+      </div>
+    )
+  }
+
+  // Hide empty unfiltered rows with no genre selector; keep genre-filtered rows visible so user can pick another genre.
+  if (state.status === 'idle' && state.items.length === 0 && !state.hasMore && !genres) return null
+
+  const total = state.items.length
+  const clampedStart = Math.min(windowStart, Math.max(0, total - MAX_DOM_CARDS))
+  const visibleItems = state.items.slice(clampedStart, clampedStart + MAX_DOM_CARDS)
+  const hasPrevWindow = clampedStart > 0
+  const hasNextWindow = clampedStart + MAX_DOM_CARDS < total
+
+  const handleNearEnd = (): void => {
+    if (hasNextWindow) {
+      setWindowStart((w) => Math.min(total - MAX_DOM_CARDS, w + Math.floor(MAX_DOM_CARDS / 2)))
+    } else if (state.status === 'idle') {
+      loadMore()
+    }
+  }
 
   return (
     <ScrollRow
       title={row.title}
+      headerExtra={
+        genres ? (
+          <GenreSelector
+            genres={genres}
+            selected={selectedGenre}
+            allowAll={allowAll}
+            rowTitle={row.title}
+            onSelect={(g) => setSelectedGenre(g)}
+          />
+        ) : undefined
+      }
       loading={state.status === 'loading'}
       error={state.status === 'error'}
       onRetry={retry}
-      onNearEnd={state.status === 'idle' ? loadMore : undefined}
-      contentKey={state.items.length}
+      onNearEnd={state.status === 'idle' || hasNextWindow ? handleNearEnd : undefined}
+      contentKey={visibleItems.length + clampedStart}
+      resetScrollKey={selectedGenre ?? '__all__'}
     >
-      {state.items.map((m) => (
+      {hasPrevWindow && (
+        <div className="flex w-44 shrink-0 items-center justify-center">
+          <Button
+            variant="secondary"
+            onClick={() => setWindowStart((w) => Math.max(0, w - Math.floor(MAX_DOM_CARDS / 2)))}
+          >
+            {it.row.showPrev}
+          </Button>
+        </div>
+      )}
+      {visibleItems.map((m) => (
         <PosterCard key={m.id} meta={m} />
       ))}
+      {hasNextWindow && (
+        <div className="flex w-44 shrink-0 items-center justify-center">
+          <Button
+            variant="secondary"
+            onClick={() => setWindowStart((w) => Math.min(total - MAX_DOM_CARDS, w + Math.floor(MAX_DOM_CARDS / 2)))}
+          >
+            {it.row.showMore}
+          </Button>
+        </div>
+      )}
     </ScrollRow>
   )
 }

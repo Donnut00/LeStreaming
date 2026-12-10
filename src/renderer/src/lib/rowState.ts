@@ -15,7 +15,10 @@ export type RowAction =
 
 export const initialRowState: RowState = { items: [], skip: 0, hasMore: true, status: 'idle' }
 
-/** Paging reducer: dedupes by id; a page without new items ends the row (no endless loops). */
+/** Maximum poster cards kept in the DOM per row. */
+export const MAX_DOM_CARDS = 200
+
+/** Paging reducer: dedupes by id; trusts main's nextSkip and stops if it fails to advance. */
 export function rowReducer(state: RowState, action: RowAction): RowState {
   switch (action.type) {
     case 'reset':
@@ -27,10 +30,11 @@ export function rowReducer(state: RowState, action: RowAction): RowState {
     case 'loadOk': {
       const seen = new Set(state.items.map((i) => i.id))
       const fresh = action.page.items.filter((i) => !seen.has(i.id))
-      const hasMore = action.page.hasMore && fresh.length > 0
+      const advanced = action.page.nextSkip > state.skip
+      const hasMore = action.page.hasMore && fresh.length > 0 && advanced
       return {
         items: [...state.items, ...fresh],
-        skip: action.page.nextSkip > state.skip ? action.page.nextSkip : state.items.length + fresh.length,
+        skip: advanced ? action.page.nextSkip : state.skip,
         hasMore,
         status: 'idle'
       }

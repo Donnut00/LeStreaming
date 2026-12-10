@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest'
+import { defaultGenreForRow, genreLabelIt, isYearGenreList } from './genres'
+
+describe('genres helpers', () => {
+  it('translates common English genres to Italian and preserves others', () => {
+    expect(genreLabelIt('Action')).toBe('Azione')
+    expect(genreLabelIt('Sci-Fi')).toBe('Fantascienza')
+    expect(genreLabelIt('Comedy')).toBe('Commedia')
+    expect(genreLabelIt('2025')).toBe('2025')
+    expect(genreLabelIt('Drammatico')).toBe('Drammatico')
+  })
+
+  it('detects year-only genre lists', () => {
+    expect(isYearGenreList(['2026', '2025', '2024'])).toBe(true)
+    expect(isYearGenreList(['Action', 'Comedy'])).toBe(false)
+    expect(isYearGenreList([])).toBe(false)
+    expect(isYearGenreList(undefined)).toBe(false)
+  })
+
+  it('picks a valid default genre per row', () => {
+    expect(defaultGenreForRow({ genres: ['2026', '2025'] })).toBe('2026')
+    expect(defaultGenreForRow({ genres: ['Action', 'Comedy'] })).toBeUndefined()
+    expect(defaultGenreForRow({ genres: undefined })).toBeUndefined()
+  })
+})

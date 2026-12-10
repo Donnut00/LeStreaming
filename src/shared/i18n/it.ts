@@ -50,7 +50,12 @@ export const it = {
   row: {
     error: 'Impossibile caricare',
     scrollLeft: 'Scorri a sinistra',
-    scrollRight: 'Scorri a destra'
+    scrollRight: 'Scorri a destra',
+    allGenres: 'Tutti',
+    genreFilter: 'Filtra per genere',
+    moreGenres: 'Altri generi',
+    showPrev: 'Mostra precedenti',
+    showMore: 'Mostra altri'
   },
   home: {
     continueWatching: 'Continua a guardare',

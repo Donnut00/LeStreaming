@@ -35,8 +35,10 @@ describe('rowReducer', () => {
     s = rowReducer(s, { type: 'loadStart' })
     expect(s.status).toBe('loading')
   })
-  it('falls back to item count when nextSkip does not advance', () => {
+  it('stops paging when nextSkip does not advance instead of fabricating an offset', () => {
     const s = rowReducer(initialRowState, { type: 'loadOk', page: { items: [m('a'), m('b')], hasMore: true, nextSkip: 0 } })
-    expect(s.skip).toBe(2)
+    expect(s.skip).toBe(0)
+    expect(s.hasMore).toBe(false)
+    expect(s.items).toHaveLength(2)
   })
 })
