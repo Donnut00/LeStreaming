@@ -7,6 +7,10 @@ export interface PlayerWindows {
   syncBounds: () => void
   setFullscreen: (enabled: boolean) => boolean
   isFullscreen: () => boolean
+  /** Move the (frameless) player window by a delta in DIP; no-op in fullscreen/maximized. */
+  moveBy: (dx: number, dy: number) => void
+  /** Resize the player window by a delta in DIP (min size enforced); no-op in fullscreen/maximized. */
+  resizeBy: (dw: number, dh: number) => void
   destroy: () => void
 }
 
@@ -16,6 +20,10 @@ export interface CreatePlayerWindowsOptions {
   onOverlayReady: () => void
   onFullscreenChanged: (fullscreen: boolean) => void
 }
+
+const MIN_WIDTH = 640
+const MIN_HEIGHT = 360
+const DRIFT_CHECK_INTERVAL_MS = 1000
 
 function getInitialBounds(mainWindow: BrowserWindow | null): Rectangle {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -32,19 +40,25 @@ function getInitialBounds(mainWindow: BrowserWindow | null): Rectangle {
   }
 }
 
+function sameBounds(a: Rectangle, b: Rectangle): boolean {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+}
+
 export function createPlayerWindows(options: CreatePlayerWindowsOptions): PlayerWindows {
   const initialBounds = getInitialBounds(options.mainWindow)
   const preloadPath = join(__dirname, '../preload/index.js')
 
   // BaseWindow with transparent: true hosts mpv --wid directly without an opaque
   // Chromium DirectComposition surface occluding mpv's D3D11 flip-model swapchain.
+  // Frameless transparent windows have no native drag/resize frame on Windows: the
+  // overlay top bar / corner grip drive moveBy/resizeBy (see PlayerOverlay).
   const playerWin = new BaseWindow({
     x: initialBounds.x,
     y: initialBounds.y,
     width: initialBounds.width,
     height: initialBounds.height,
-    minWidth: 640,
-    minHeight: 360,
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
     frame: false,
     transparent: true,
     autoHideMenuBar: true,
@@ -76,9 +90,13 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
   })
 
   let destroyed = false
+  let overlayReady = false
+  let overlayReloaded = false
   let fullscreen = false
   let restoreBounds: Rectangle | null = null
   let delayedSyncTimer: ReturnType<typeof setTimeout> | null = null
+  let fullscreenCheckTimer: ReturnType<typeof setTimeout> | null = null
+  let driftTimer: ReturnType<typeof setInterval> | null = null
 
   const syncBounds = (): void => {
     if (destroyed || playerWin.isDestroyed() || overlayWin.isDestroyed()) return
@@ -91,12 +109,19 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
     overlayWin.setBounds(bounds, false)
   }
 
+  const focusOverlay = (): void => {
+    if (destroyed || overlayWin.isDestroyed() || !overlayReady) return
+    if (playerWin.isMinimized() || !overlayWin.isVisible()) return
+    overlayWin.focus()
+  }
+
   const scheduleDelayedSync = (): void => {
     syncBounds()
     if (delayedSyncTimer) clearTimeout(delayedSyncTimer)
     delayedSyncTimer = setTimeout(() => {
       delayedSyncTimer = null
       syncBounds()
+      focusOverlay()
     }, 60)
   }
 
@@ -107,7 +132,8 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
   }
 
   const onRestore = (): void => {
-    if (!destroyed && !overlayWin.isDestroyed()) {
+    // The overlay is created hidden and only shown at ready-to-show.
+    if (!destroyed && !overlayWin.isDestroyed() && overlayReady) {
       syncBounds()
       overlayWin.show()
       overlayWin.focus()
@@ -130,8 +156,12 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
     scheduleDelayedSync()
   }
 
-  const onDisplayMetricsChanged = (): void => {
+  const onDisplayChanged = (): void => {
     scheduleDelayedSync()
+  }
+
+  const onPlayerFocus = (): void => {
+    focusOverlay()
   }
 
   playerWin.on('move', syncBounds)
@@ -145,22 +175,73 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
   playerWin.on('minimize', onMinimize)
   playerWin.on('restore', onRestore)
   playerWin.on('show', onRestore)
-  screen.on('display-metrics-changed', onDisplayMetricsChanged)
+  playerWin.on('focus', onPlayerFocus)
+  screen.on('display-metrics-changed', onDisplayChanged)
+  screen.on('display-added', onDisplayChanged)
+  screen.on('display-removed', onDisplayChanged)
 
-  playerWin.on('closed', () => {
+  const clearTimers = (): void => {
     if (delayedSyncTimer) {
       clearTimeout(delayedSyncTimer)
       delayedSyncTimer = null
     }
-    screen.removeListener('display-metrics-changed', onDisplayMetricsChanged)
+    if (fullscreenCheckTimer) {
+      clearTimeout(fullscreenCheckTimer)
+      fullscreenCheckTimer = null
+    }
+    if (driftTimer) {
+      clearInterval(driftTimer)
+      driftTimer = null
+    }
+  }
+
+  const removeScreenListeners = (): void => {
+    screen.removeListener('display-metrics-changed', onDisplayChanged)
+    screen.removeListener('display-added', onDisplayChanged)
+    screen.removeListener('display-removed', onDisplayChanged)
+  }
+
+  // Mixed-DPI / missed move events: periodically realign the overlay with the host.
+  driftTimer = setInterval(() => {
+    if (destroyed || playerWin.isDestroyed() || overlayWin.isDestroyed()) return
+    if (playerWin.isMinimized() || !overlayWin.isVisible()) return
+    const target = playerWin.getContentBounds()
+    if (target.width > 0 && target.height > 0 && !sameBounds(overlayWin.getBounds(), target)) {
+      syncBounds()
+    }
+  }, DRIFT_CHECK_INTERVAL_MS)
+
+  playerWin.on('closed', () => {
+    clearTimers()
+    removeScreenListeners()
     if (!destroyed) {
       destroyed = true
+      if (!overlayWin.isDestroyed()) overlayWin.destroy()
       options.onPlayerClosed()
     }
   })
 
+  // Overlay closed (Alt+F4 with overlay focused) or crashed = player without controls:
+  // treat it as closing the whole player.
+  overlayWin.on('close', (event) => {
+    if (destroyed) return
+    event.preventDefault()
+    options.onPlayerClosed()
+  })
+
+  overlayWin.webContents.on('render-process-gone', () => {
+    if (destroyed || overlayWin.isDestroyed()) return
+    if (!overlayReloaded) {
+      overlayReloaded = true
+      overlayWin.reload()
+      return
+    }
+    options.onPlayerClosed()
+  })
+
   overlayWin.once('ready-to-show', () => {
     if (destroyed || overlayWin.isDestroyed()) return
+    overlayReady = true
     syncBounds()
     overlayWin.show()
     overlayWin.focus()
@@ -189,14 +270,26 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
       const display = screen.getDisplayMatching(restoreBounds)
       fullscreen = true
       playerWin.setFullScreen(true)
-      // On Windows, transparent frameless BaseWindow may not toggle isFullScreen()
-      // or emit enter-full-screen; ensure exact display bounds explicitly.
-      playerWin.setBounds(display.bounds, false)
+      // On Windows, a transparent frameless BaseWindow may not honour setFullScreen:
+      // only if the native fullscreen did not take effect, fall back to exact display bounds.
+      if (fullscreenCheckTimer) clearTimeout(fullscreenCheckTimer)
+      fullscreenCheckTimer = setTimeout(() => {
+        fullscreenCheckTimer = null
+        if (destroyed || playerWin.isDestroyed() || !fullscreen) return
+        if (!sameBounds(playerWin.getBounds(), display.bounds)) {
+          playerWin.setBounds(display.bounds, false)
+        }
+        scheduleDelayedSync()
+      }, 250)
       options.onFullscreenChanged(true)
       scheduleDelayedSync()
       return true
     }
     fullscreen = false
+    if (fullscreenCheckTimer) {
+      clearTimeout(fullscreenCheckTimer)
+      fullscreenCheckTimer = null
+    }
     playerWin.setFullScreen(false)
     if (restoreBounds) {
       playerWin.setBounds(restoreBounds, false)
@@ -212,14 +305,43 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
     return fullscreen || playerWin.isFullScreen()
   }
 
+  const canReshape = (): boolean =>
+    !destroyed &&
+    !playerWin.isDestroyed() &&
+    !isFullscreen() &&
+    !playerWin.isMaximized() &&
+    !playerWin.isMinimized()
+
+  const moveBy = (dx: number, dy: number): void => {
+    if (!canReshape() || !Number.isFinite(dx) || !Number.isFinite(dy)) return
+    const b = playerWin.getBounds()
+    playerWin.setBounds(
+      { x: Math.round(b.x + dx), y: Math.round(b.y + dy), width: b.width, height: b.height },
+      false
+    )
+    syncBounds()
+  }
+
+  const resizeBy = (dw: number, dh: number): void => {
+    if (!canReshape() || !Number.isFinite(dw) || !Number.isFinite(dh)) return
+    const b = playerWin.getBounds()
+    playerWin.setBounds(
+      {
+        x: b.x,
+        y: b.y,
+        width: Math.max(MIN_WIDTH, Math.round(b.width + dw)),
+        height: Math.max(MIN_HEIGHT, Math.round(b.height + dh))
+      },
+      false
+    )
+    syncBounds()
+  }
+
   const destroy = (): void => {
     if (destroyed) return
     destroyed = true
-    if (delayedSyncTimer) {
-      clearTimeout(delayedSyncTimer)
-      delayedSyncTimer = null
-    }
-    screen.removeListener('display-metrics-changed', onDisplayMetricsChanged)
+    clearTimers()
+    removeScreenListeners()
     if (!overlayWin.isDestroyed()) {
       overlayWin.destroy()
     }
@@ -234,6 +356,8 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
     syncBounds,
     setFullscreen,
     isFullscreen,
+    moveBy,
+    resizeBy,
     destroy
   }
 }
