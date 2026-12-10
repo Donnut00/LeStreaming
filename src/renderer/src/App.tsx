@@ -4,17 +4,17 @@ import { NavShell } from './components/NavShell'
 import {
   HomePage,
   LibraryPage,
-  PlayerOverlayPlaceholder,
   SearchPage,
   SettingsPage
 } from './pages/Placeholders'
+import { PlayerOverlay } from './player/PlayerOverlay'
 
 export function App(): JSX.Element {
   return (
     <ErrorBoundary>
       <HashRouter>
         <Routes>
-          <Route path="/player" element={<PlayerOverlayPlaceholder />} />
+          <Route path="/player" element={<PlayerOverlay />} />
           <Route element={<NavShell />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/search" element={<SearchPage />} />

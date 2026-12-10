@@ -69,10 +69,11 @@ describe('buildMpvArgs', () => {
       preferredSubs: ['ita'],
       player: { ...DEFAULT_SETTINGS.player, hdr: true, hwdec: 'd3d11va', volume: 90 }
     })
-    const args = buildMpvArgs(settings, '123456', '\\.\pipe\lestreaming-mpv-1-1')
+    const pipe = String.raw`\\.\pipe\lestreaming-mpv-1-1`
+    const args = buildMpvArgs(settings, '123456', pipe)
 
     expect(args).toContain('--wid=123456')
-    expect(args).toContain('--input-ipc-server=\\.\pipe\lestreaming-mpv-1-1')
+    expect(args).toContain(`--input-ipc-server=${pipe}`)
     expect(args).toContain('--vo=gpu-next')
     expect(args).toContain('--gpu-api=d3d11')
     expect(args).toContain('--hwdec=d3d11va')
@@ -94,7 +95,7 @@ describe('buildMpvArgs', () => {
       subStyle: { ...DEFAULT_SETTINGS.subStyle, backOpacity: 0 },
       player: { ...DEFAULT_SETTINGS.player, hdr: false }
     })
-    const args = buildMpvArgs(settings, 987654, '\\.\pipe\test')
+    const args = buildMpvArgs(settings, 987654, String.raw`\\.\pipe\test`)
 
     expect(args).toContain('--target-colorspace-hint=no')
     expect(args).toContain('--tone-mapping=spline')

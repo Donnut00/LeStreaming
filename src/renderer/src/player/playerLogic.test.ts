@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_SETTINGS, type Episode, type StreamCandidate } from '@shared/types'
+import {
+  detectChapterSegments,
+  findNextEpisode,
+  formatChannels,
+  formatEpisodeSubtitle,
+  formatRemainingTime,
+  formatSubDelayLabel,
+  formatTime,
+  getActiveSkipSegment,
+  getNextSubTrackId,
+  isInNextEpisodeWindow,
+  mergeSkipSegments,
+  pickStreamForBinge,
+  shouldAutoFetchExternalSub
+} from './playerLogic'
+
+describe('time formatting', () => {
+  it('formats seconds as mm:ss or h:mm:ss', () => {
+    expect(formatTime(0)).toBe('0:00')
+    expect(formatTime(-5)).toBe('0:00')
+    expect(formatTime(65)).toBe('1:05')
+    expect(formatTime(3661)).toBe('1:01:01')
+    expect(formatRemainingTime(65, 125)).toBe('-1:00')
+    expect(formatRemainingTime(200, 125)).toBe('-0:00')
+  })
+})
+
+describe('formatSubDelayLabel', () => {
+  it('formats zero, positive (ritardo), and negative (anticipo) delays in Italian', () => {
+    expect(formatSubDelayLabel(0)).toBe('Sincronizzati (0 s)')
+    expect(formatSubDelayLabel(0.01)).toBe('Sincronizzati (0 s)')
+    expect(formatSubDelayLabel(1.5)).toBe('Sottotitoli in ritardo di 1,5 s')
+    expect(formatSubDelayLabel(-0.5)).toBe('Sottotitoli in anticipo di 0,5 s')
+  })
+})
+
+describe('skip segments and chapter detection', () => {
+  it('detects intro, recap, and credits chapters and computes active segment', () => {
+    const segments = detectChapterSegments(
+      [
+        { title: 'Previously on', timeSec: 0 },
+        { title: 'Opening', timeSec: 45 },
+        { title: 'Act 1', timeSec: 135 },
+        { title: 'End Credits', timeSec: 2500 }
+      ],
+      2700
+    )
+    expect(segments.recap).toEqual({ startSec: 0, endSec: 45 })
+    expect(segments.intro).toEqual({ startSec: 45, endSec: 135 })
+    expect(segments.credits).toEqual({ startSec: 2500, endSec: 2700 })
+
+    expect(getActiveSkipSegment(segments, 10)?.kind).toBe('recap')
+    expect(getActiveSkipSegment(segments, 60)?.kind).toBe('intro')
+    expect(getActiveSkipSegment(segments, 134.8)).toBeNull()
+    expect(getActiveSkipSegment(segments, 500)).toBeNull()
+
+    expect(isInNextEpisodeWindow(segments, 2400, 2700)).toBe(false)
+    expect(isInNextEpisodeWindow(segments, 2510, 2700)).toBe(true)
+    expect(isInNextEpisodeWindow({}, 2675, 2700)).toBe(true)
+    expect(isInNextEpisodeWindow({}, 15, 20)).toBe(false)
+  })
+
+  it('prefers remote segments over chapter fallback when merging', () => {
+    const merged = mergeSkipSegments(
+      { intro: { startSec: 50, endSec: 120 } },
+      { intro: { startSec: 40, endSec: 100 }, credits: { startSec: 2400, endSec: 2600 } }
+    )
+    expect(merged.intro).toEqual({ startSec: 50, endSec: 120 })
+    expect(merged.credits).toEqual({ startSec: 2400, endSec: 2600 })
+  })
+})
+
+describe('next episode & stream selection', () => {
+  const episodes: Episode[] = [
+    { id: 'tt1:1:1', season: 1, episode: 1, title: 'Uno' },
+    { id: 'tt1:1:2', season: 1, episode: 2, title: 'Due' },
+    { id: 'tt1:2:1', season: 2, episode: 1, title: 'Nuova stagione' }
+  ]
+
+  it('selects next episode in videos order and returns null on last', () => {
+    expect(findNextEpisode(episodes, episodes[0])).toEqual(episodes[1])
+    expect(findNextEpisode(episodes, episodes[1])).toEqual(episodes[2])
+    expect(findNextEpisode(episodes, episodes[2])).toBeNull()
+  })
+
+  it('picks stream matching bingeGroup else first', () => {
+    const mk = (title: string, bingeGroup?: string): StreamCandidate => ({
+      addonName: 'Torrentio',
+      url: 'https://example.com/' + title,
+      title,
+      resolution: '1080p',
+      hdr: null,
+      remux: false,
+      languages: ['ita'],
+      cached: true,
+      bingeGroup
+    })
+    const list = [mk('first', 'grp-a'), mk('second', 'grp-b')]
+    expect(pickStreamForBinge(list, 'grp-b')?.title).toBe('second')
+    expect(pickStreamForBinge(list, 'grp-c')?.title).toBe('first')
+    expect(pickStreamForBinge([], 'grp-a')).toBeNull()
+  })
+})
+
+describe('subtitles auto-fetch and cycling helpers', () => {
+  it('decides auto-fetch based on subsMode, audio, and embedded subs', () => {
+    const engAudio = [{ id: 1, type: 'audio' as const, lang: 'eng' }]
+    const itaAudio = [{ id: 1, type: 'audio' as const, lang: 'ita' }]
+    const itaSub = [{ id: 2, type: 'sub' as const, lang: 'it', external: false }]
+
+    expect(shouldAutoFetchExternalSub(DEFAULT_SETTINGS, engAudio, 1, [])).toBe(true)
+    expect(shouldAutoFetchExternalSub(DEFAULT_SETTINGS, itaAudio, 1, [])).toBe(false)
+    expect(shouldAutoFetchExternalSub(DEFAULT_SETTINGS, engAudio, 1, itaSub)).toBe(false)
+    expect(
+      shouldAutoFetchExternalSub({ ...DEFAULT_SETTINGS, subsMode: 'always' }, itaAudio, 1, [])
+    ).toBe(true)
+    expect(
+      shouldAutoFetchExternalSub({ ...DEFAULT_SETTINGS, subsMode: 'off' }, engAudio, 1, [])
+    ).toBe(false)
+  })
+
+  it('cycles subtitle tracks cleanly including turning off after last', () => {
+    const tracks = [
+      { id: 1, type: 'sub' as const },
+      { id: 3, type: 'sub' as const }
+    ]
+    expect(getNextSubTrackId(tracks, null)).toBe(1)
+    expect(getNextSubTrackId(tracks, 1)).toBe(3)
+    expect(getNextSubTrackId(tracks, 3)).toBeNull()
+  })
+
+  it('formats channels and episode subtitle', () => {
+    expect(formatChannels(6)).toBe('5.1')
+    expect(formatChannels(2)).toBe('2.0')
+    expect(formatEpisodeSubtitle({ id: 'x', season: 1, episode: 2, title: 'Pilota' })).toBe(
+      'S1 · E2 – Pilota'
+    )
+  })
+})

@@ -227,7 +227,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     cleanupMpv()
     const settings = deps.settingsStore.get()
     const hwnd = readWindowHwnd(playerWin.getNativeWindowHandle())
-    const pipePath = `\\.\pipe\lestreaming-mpv-${process.pid}-${++pipeCounter}`
+    const pipePath = String.raw`\\.\pipe\lestreaming-mpv-${process.pid}-${++pipeCounter}`
 
     const proc = new MpvProcess()
     mpvProcess = proc
