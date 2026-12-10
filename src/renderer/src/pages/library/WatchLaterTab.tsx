@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   DndContext,
@@ -11,12 +11,13 @@ import {
 } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { ArrowDown, ArrowUp, BookmarkPlus, GripVertical, X } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, BookmarkPlus, GripVertical, X } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { WatchLaterItem } from '@shared/types'
 import { api, errorMessage } from '../../lib/api'
 import { moveById, moveIndex } from '../../lib/watchLater'
 import { useAsync } from '../../hooks/useAsync'
+import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { toast } from '../../store/toastStore'
@@ -25,12 +26,13 @@ interface RowProps {
   item: WatchLaterItem
   index: number
   last: boolean
+  disabled: boolean
   onMove: (dir: 'up' | 'down') => void
   onRemove: () => void
 }
 
-function SortableRow({ item, index, last, onMove, onRemove }: RowProps): JSX.Element {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id })
+function SortableRow({ item, index, last, disabled, onMove, onRemove }: RowProps): JSX.Element {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled })
   const style = { transform: CSS.Transform.toString(transform), transition }
   return (
     <li
@@ -43,9 +45,10 @@ function SortableRow({ item, index, last, onMove, onRemove }: RowProps): JSX.Ele
         {...attributes}
         {...listeners}
         type="button"
+        disabled={disabled}
         aria-label={it.library.drag}
         title={it.library.drag}
-        className="flex h-14 w-10 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg text-text-muted hover:bg-white/10 hover:text-white active:cursor-grabbing"
+        className="flex h-14 w-10 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg text-text-muted hover:bg-white/10 hover:text-white active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-30"
       >
         <GripVertical className="h-7 w-7" />
       </button>
@@ -64,7 +67,7 @@ function SortableRow({ item, index, last, onMove, onRemove }: RowProps): JSX.Ele
       <div className="flex shrink-0 gap-2">
         <button
           type="button"
-          disabled={index === 0}
+          disabled={disabled || index === 0}
           onClick={() => onMove('up')}
           aria-label={`${it.library.moveUp}: ${item.name}`}
           title={it.library.moveUp}
@@ -74,7 +77,7 @@ function SortableRow({ item, index, last, onMove, onRemove }: RowProps): JSX.Ele
         </button>
         <button
           type="button"
-          disabled={last}
+          disabled={disabled || last}
           onClick={() => onMove('down')}
           aria-label={`${it.library.moveDown}: ${item.name}`}
           title={it.library.moveDown}
@@ -84,10 +87,11 @@ function SortableRow({ item, index, last, onMove, onRemove }: RowProps): JSX.Ele
         </button>
         <button
           type="button"
+          disabled={disabled}
           onClick={onRemove}
           aria-label={`${it.common.remove}: ${item.name}`}
           title={it.common.remove}
-          className="flex h-14 w-14 items-center justify-center rounded-xl bg-red-900/40 text-red-200 hover:bg-red-800"
+          className="flex h-14 w-14 items-center justify-center rounded-xl bg-red-900/40 text-red-200 hover:bg-red-800 disabled:opacity-30"
         >
           <X className="h-7 w-7" />
         </button>
@@ -99,27 +103,37 @@ function SortableRow({ item, index, last, onMove, onRemove }: RowProps): JSX.Ele
 export function WatchLaterTab(): JSX.Element {
   const q = useAsync(() => api().libraryGetWatchLater(), [], ['library:changed'])
   const [items, setItems] = useState<WatchLaterItem[]>([])
+  const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   )
 
   useEffect(() => {
-    if (q.data) setItems(q.data)
+    if (q.data && !savingRef.current) setItems(q.data)
   }, [q.data])
 
   const persist = async (next: WatchLaterItem[], previous: WatchLaterItem[]): Promise<void> => {
+    if (savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
     setItems(next)
     try {
-      setItems(await api().libraryReorderWatchLater(next.map((i) => i.id)))
+      const saved = await api().libraryReorderWatchLater(next.map((i) => i.id))
+      setItems(saved)
     } catch (e) {
       setItems(previous)
       toast.error(errorMessage(e))
+      q.reload()
+    } finally {
+      savingRef.current = false
+      setSaving(false)
     }
   }
 
   const onDragEnd = (e: DragEndEvent): void => {
-    if (!e.over || e.active.id === e.over.id) return
+    if (savingRef.current || !e.over || e.active.id === e.over.id) return
     const from = items.findIndex((i) => i.id === e.active.id)
     const to = items.findIndex((i) => i.id === e.over!.id)
     if (from < 0 || to < 0) return
@@ -127,15 +141,32 @@ export function WatchLaterTab(): JSX.Element {
   }
 
   const remove = async (id: string): Promise<void> => {
+    if (savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
     try {
       setItems(await api().libraryRemoveWatchLater(id))
     } catch (e) {
       toast.error(errorMessage(e))
+      q.reload()
+    } finally {
+      savingRef.current = false
+      setSaving(false)
     }
   }
 
   if (q.loading && !q.data) {
     return <div className="flex flex-col gap-3">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-28 w-full" />)}</div>
+  }
+  if (q.error && !q.data) {
+    return (
+      <EmptyState
+        icon={<AlertTriangle className="h-14 w-14 text-amber-400" />}
+        title={it.errors.loadFailed}
+        body={q.error}
+        action={<Button variant="primary" onClick={q.reload}>{it.common.retry}</Button>}
+      />
+    )
   }
   if (items.length === 0) {
     return <EmptyState icon={<BookmarkPlus className="h-14 w-14" />} title={it.library.laterEmptyTitle} body={it.library.laterEmptyBody} />
@@ -143,7 +174,16 @@ export function WatchLaterTab(): JSX.Element {
 
   return (
     <div>
-      <p className="mb-5 text-lg text-text-muted">{it.library.laterHelp}</p>
+      {q.error && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/15 px-4 py-3 text-base text-amber-200">
+          <span>{it.errors.staleWarning}</span>
+          <Button onClick={q.reload}>{it.common.retry}</Button>
+        </div>
+      )}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-lg text-text-muted">{it.library.laterHelp}</p>
+        {saving && <span className="text-base font-semibold text-text-muted" role="status">{it.library.savingOrder}</span>}
+      </div>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
           <ol className="flex flex-col gap-3">
@@ -153,6 +193,7 @@ export function WatchLaterTab(): JSX.Element {
                 item={item}
                 index={i}
                 last={i === items.length - 1}
+                disabled={saving}
                 onMove={(dir) => void persist(moveById(items, item.id, dir), items)}
                 onRemove={() => void remove(item.id)}
               />

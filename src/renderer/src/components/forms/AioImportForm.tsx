@@ -31,11 +31,17 @@ export function AioImportForm({ onDone }: { onDone?: (s: AioStreamsState) => voi
   }
 
   const pick = async (): Promise<void> => {
-    const p = await api().dialogsOpenFile({
-      title: it.aio.import,
-      defaultPath: found ?? undefined,
-      filters: [{ name: 'JSON', extensions: ['json'] }]
-    })
+    let p: string | null
+    try {
+      p = await api().dialogsOpenFile({
+        title: it.aio.import,
+        defaultPath: found ?? undefined,
+        filters: [{ name: 'JSON', extensions: ['json'] }]
+      })
+    } catch (e) {
+      toast.error(errorMessage(e))
+      return
+    }
     if (p) await run(p)
   }
 

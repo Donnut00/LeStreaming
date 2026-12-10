@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom'
-import { BarChart3, CalendarDays, Clapperboard, Clock, Tv } from 'lucide-react'
+import { AlertTriangle, BarChart3, CalendarDays, Clapperboard, Clock, Tv } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { it } from '@shared/i18n/it'
 import { api } from '../../lib/api'
 import { formatHoursMinutes } from '../../lib/format'
 import { useAsync } from '../../hooks/useAsync'
+import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Skeleton } from '../../components/ui/Skeleton'
 
@@ -20,6 +21,16 @@ function StatCard({ icon, label, value }: { icon: ReactNode; label: string; valu
 export function StatsTab(): JSX.Element {
   const q = useAsync(() => api().libraryGetStats(), [], ['library:changed'])
   if (q.loading && !q.data) return <Skeleton className="h-64 w-full" />
+  if (q.error && !q.data) {
+    return (
+      <EmptyState
+        icon={<AlertTriangle className="h-14 w-14 text-amber-400" />}
+        title={it.errors.loadFailed}
+        body={q.error}
+        action={<Button variant="primary" onClick={q.reload}>{it.common.retry}</Button>}
+      />
+    )
+  }
   const s = q.data
   if (!s || (s.totalWatchSec === 0 && s.moviesCount === 0 && s.episodesCount === 0)) {
     return <EmptyState icon={<BarChart3 className="h-14 w-14" />} title={it.library.noStats} />
@@ -27,6 +38,12 @@ export function StatsTab(): JSX.Element {
   const top = [...s.perSeries].sort((a, b) => b.watchSec - a.watchSec).slice(0, 5)
   return (
     <div className="flex flex-col gap-10">
+      {q.error && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/15 px-4 py-3 text-base text-amber-200">
+          <span>{it.errors.staleWarning}</span>
+          <Button onClick={q.reload}>{it.common.retry}</Button>
+        </div>
+      )}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-5">
         <StatCard icon={<Clock className="h-6 w-6" />} label={it.library.statTotal} value={formatHoursMinutes(s.totalWatchSec)} />
         <StatCard icon={<CalendarDays className="h-6 w-6" />} label={it.library.stat30} value={formatHoursMinutes(s.last30DaysSec)} />

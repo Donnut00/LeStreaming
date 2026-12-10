@@ -45,7 +45,10 @@ export const it = {
   errors: {
     genericTitle: 'Qualcosa è andato storto',
     genericBody: 'Si è verificato un errore imprevisto. Ricarica la schermata per continuare.',
-    reload: 'Ricarica'
+    reload: 'Ricarica',
+    loadFailed: 'Impossibile caricare i dati',
+    staleWarning: 'Non sono riuscito ad aggiornare l’elenco. I dati mostrati potrebbero non essere aggiornati.',
+    statusCheckFailed: 'Non sono riuscito a controllare lo stato della chiave.'
   },
   row: {
     error: 'Impossibile caricare',
@@ -141,6 +144,7 @@ export const it = {
     moveUp: 'Sposta su',
     moveDown: 'Sposta giù',
     drag: 'Trascina per spostare',
+    savingOrder: 'Salvataggio in corso…',
     watchedEmptyTitle: 'Non hai ancora visto niente',
     watchedEmptyBody: 'I film e le serie che guardi appariranno qui.',
     episodesSeen: (n: number) => (n === 1 ? '1 episodio visto' : `${n} episodi visti`),

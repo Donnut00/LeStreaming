@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowDown, ArrowUp, FileUp, Link2, Puzzle, Settings2, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, FileUp, Link2, Puzzle, Settings2, Trash2 } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { InstalledAddon } from '@shared/types'
 import { api, errorMessage } from '../../lib/api'
@@ -57,7 +57,13 @@ export function AddonsSection(): JSX.Element {
   }
 
   const importKeys = async (): Promise<void> => {
-    const path = await api().dialogsOpenFile({ title: it.addons.importKeysTitle, filters: [{ name: 'JSON', extensions: ['json'] }] })
+    let path: string | null
+    try {
+      path = await api().dialogsOpenFile({ title: it.addons.importKeysTitle, filters: [{ name: 'JSON', extensions: ['json'] }] })
+    } catch (e) {
+      toast.error(errorMessage(e))
+      return
+    }
     if (!path) return
     setImporting(true)
     try {
@@ -83,10 +89,24 @@ export function AddonsSection(): JSX.Element {
 
       {q.loading && !q.data ? (
         <Skeleton className="h-48 w-full" />
+      ) : q.error && !q.data ? (
+        <EmptyState
+          icon={<AlertTriangle className="h-14 w-14 text-amber-400" />}
+          title={it.errors.loadFailed}
+          body={q.error}
+          action={<Button variant="primary" onClick={q.reload}>{it.common.retry}</Button>}
+        />
       ) : addons.length === 0 ? (
         <EmptyState icon={<Puzzle className="h-14 w-14" />} title={it.addons.empty} />
       ) : (
-        <ul className="flex flex-col gap-3">
+        <>
+          {q.error && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/15 px-4 py-3 text-base text-amber-200">
+              <span>{it.errors.staleWarning}</span>
+              <Button onClick={q.reload}>{it.common.retry}</Button>
+            </div>
+          )}
+          <ul className="flex flex-col gap-3">
           {addons.map((a, i) => {
             const page = configPageFor(a)
             const host = safeHost(a.manifestUrl)
@@ -125,7 +145,8 @@ export function AddonsSection(): JSX.Element {
               </li>
             )
           })}
-        </ul>
+          </ul>
+        </>
       )}
 
       <section className="rounded-2xl bg-surface p-6">

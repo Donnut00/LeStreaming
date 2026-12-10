@@ -9,11 +9,21 @@ import { toast } from '../../store/toastStore'
 export function TmdbKeyForm({ onSaved }: { onSaved?: () => void }): JSX.Element {
   const [key, setKey] = useState('')
   const [hasKey, setHasKey] = useState(false)
+  const [statusError, setStatusError] = useState<string | null>(null)
+  const [statusTick, setStatusTick] = useState(0)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    api().secretsHas('tmdb:apiKey').then((s) => setHasKey(s.exists)).catch(() => undefined)
-  }, [])
+    let alive = true
+    setStatusError(null)
+    api()
+      .secretsHas('tmdb:apiKey')
+      .then((s) => alive && setHasKey(s.exists))
+      .catch((e) => alive && setStatusError(errorMessage(e, it.errors.statusCheckFailed)))
+    return () => {
+      alive = false
+    }
+  }, [statusTick])
 
   const save = async (): Promise<void> => {
     if (!key.trim()) return
@@ -51,6 +61,12 @@ export function TmdbKeyForm({ onSaved }: { onSaved?: () => void }): JSX.Element 
             {it.common.save}
           </Button>
         </div>
+        {statusError && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/15 px-4 py-3 text-base text-amber-200">
+            <span>{statusError}</span>
+            <Button onClick={() => setStatusTick((t) => t + 1)}>{it.common.retry}</Button>
+          </div>
+        )}
       </div>
       <div className="rounded-2xl bg-surface p-6">
         <h3 className="mb-3 text-xl font-semibold">{it.tmdb.howTitle}</h3>
