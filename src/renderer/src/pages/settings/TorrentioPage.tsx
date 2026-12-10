@@ -15,7 +15,7 @@ import {
   TORRENTIO_QUALITY_FILTER,
   TORRENTIO_SORT,
   type Option
-} from './torrentioOptionsFallback' // MERGE: switch to shared/torrentioOptions
+} from '@shared/torrentioOptions'
 
 function CheckGroup({ options, value, onChange, cols = 'md:grid-cols-2' }: { options: Option[]; value: string[]; onChange: (v: string[]) => void; cols?: string }): JSX.Element {
   const toggle = (v: string): void => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v])

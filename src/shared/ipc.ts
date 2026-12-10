@@ -73,6 +73,10 @@ export interface LeApi {
   addonsImportKeysFromAioMetadata(filePath: string): Promise<AioImportResult>
   /** Owner: WP2. Verify the stored (or provided) AllDebrid API key. */
   addonsVerifyDebrid(apiKey?: string): Promise<DebridVerifyResult>
+  /** Owner: WP2. Sync configured addons with the stored AllDebrid key. */
+  addonsRefreshDebrid(): Promise<void>
+  /** Owner: WP2. Find the newest AIOStreams export in Downloads. */
+  addonsFindAioStreamsExport(): Promise<string | null>
 
   // --- Trakt device auth (WP2) ---
   /** Owner: WP2. Start Trakt OAuth device code login flow. */
@@ -173,6 +177,8 @@ export const LE_API_METHODS: readonly LeApiMethod[] = [
   'addonsProvisionAioStreams',
   'addonsImportKeysFromAioMetadata',
   'addonsVerifyDebrid',
+  'addonsRefreshDebrid',
+  'addonsFindAioStreamsExport',
   'traktDeviceLoginStart',
   'traktDeviceLoginPoll',
   'traktDeviceLoginLogout',

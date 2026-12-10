@@ -1,5 +1,4 @@
-// MERGE: switch to shared/torrentioOptions (created by WP2) once merged.
-// Values from research-addons §2 (Torrentio options), with Italian labels.
+// Values from the official Torrentio configurator, with Italian labels.
 
 export interface Option {
   value: string

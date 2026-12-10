@@ -13,9 +13,12 @@ import { createWp1Module } from './ipc/handlers/wp1'
 import { execFile } from 'node:child_process'
 import { screen } from 'electron'
 import type { PlayRequest } from '@shared/types'
+import type { LeEventName, LeEvents } from '@shared/ipc'
 import { createWp3Module, type Wp3Module } from './ipc/handlers/wp3'
-import type { TraktScrobbleService } from './services'
 // --- end WP3 wiring ---
+// --- WP2 wiring ---
+import { createWp2Module } from './ipc/handlers/wp2'
+// --- end WP2 wiring ---
 
 let mainWindow: BrowserWindow | null = null
 let settingsStore: SettingsStore | null = null
@@ -31,38 +34,57 @@ app.whenReady().then(() => {
     crypto: createElectronSafeStorageCrypto(safeStorage)
   })
 
+  const broadcast: <E extends LeEventName>(event: E, payload: LeEvents[E]) => void = (event, payload) => {
+    for (const window of BrowserWindow.getAllWindows()) sendIpcEvent(window.webContents, event, payload)
+  }
+
   // --- WP1 wiring ---
   const wp1Module = createWp1Module({
     userDataDir,
     settings: settingsStore,
     secrets: secretStore,
     request: net.fetch,
-    emit: (event, payload) => {
-      for (const window of BrowserWindow.getAllWindows()) sendIpcEvent(window.webContents, event, payload)
-    }
+    emit: broadcast
   })
   // --- end WP1 wiring ---
 
+  // --- WP2 wiring ---
+  const wp2Module = createWp2Module({
+    registry: wp1Module.services.registry,
+    client: wp1Module.services.client,
+    meta: wp1Module.services.meta,
+    settings: settingsStore,
+    secrets: secretStore,
+    emit: broadcast
+  })
+  // Torrentio is preinstalled: install it with the saved/default config when missing.
+  void wp1Module.services.registry
+    .list()
+    .then(async (addons) => {
+      if (!addons.some((addon) => addon.id === 'com.stremio.torrentio.addon') && settingsStore) {
+        await wp2Module.handlers.addonsSaveTorrentioConfig?.(settingsStore.get().torrentio)
+      }
+    })
+    .catch(() => {
+      /* offline at first start: retried at next launch */
+    })
+  // --- end WP2 wiring ---
+
   // --- WP3 wiring ---
-  // WIRING: replace at merge
-  const noopTrakt: TraktScrobbleService = {
-    scrobble: async () => {}
-  }
   wp3Module = createWp3Module({
     settingsStore,
     library: wp1Module.services.library,
-    trakt: noopTrakt,
+    trakt: wp2Module.services.trakt,
     getMainWindow: () => mainWindow,
     emit: (event, payload) => sendIpcEvent(mainWindow?.webContents, event, payload)
   })
   // --- end WP3 wiring ---
-  // --- WP1 wiring ---
   const handlers = buildAppHandlers(
     { settings: settingsStore, secrets: secretStore },
     wp1Module.handlers,
+    wp2Module.handlers,
     wp3Module.handlers
   )
-  // --- end WP1 wiring ---
   registerIpcHandlers(ipcMain, handlers)
 
   mainWindow = createMainWindow()
