@@ -58,6 +58,10 @@ export const it = {
     emptyTitle: 'Non c’è ancora niente da mostrare',
     emptyBody:
       'Non riesco a trovare i cataloghi. Controlla la connessione a internet e che gli addon siano attivi in Impostazioni.',
+    unavailableTitle: 'Cataloghi non disponibili al momento',
+    unavailableBody:
+      'Nessun catalogo ha risposto. Controlla la connessione a internet e riprova, oppure verifica gli addon attivi in Impostazioni.',
+    openAddons: 'Controlla gli addon',
     heroPlay: 'Guarda',
     heroDetails: 'Dettagli',
     nextEpisode: 'Prossimo:'

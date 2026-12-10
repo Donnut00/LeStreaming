@@ -5,6 +5,7 @@ import { it } from '@shared/i18n/it'
 import type { MetaPreview, SearchResults } from '@shared/types'
 import { api, errorMessage } from '../lib/api'
 import { PosterCard } from '../components/PosterCard'
+import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
 
@@ -30,9 +31,10 @@ export function SearchPage(): JSX.Element {
   const [params, setParams] = useSearchParams()
   const urlQuery = params.get('q') ?? ''
   const [text, setText] = useState(urlQuery)
-  const [results, setResults] = useState<SearchResults | null>(null)
+  const [resultState, setResultState] = useState<{ query: string; data: SearchResults } | null>(null)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [errorState, setErrorState] = useState<{ query: string; message: string } | null>(null)
+  const [retryTick, setRetryTick] = useState(0)
   const seq = useRef(0)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -52,28 +54,40 @@ export function SearchPage(): JSX.Element {
 
   // URL -> search.
   useEffect(() => {
+    const my = ++seq.current
     const q = urlQuery.trim()
     if (q.length < 2) {
-      setResults(null)
+      setResultState(null)
       setLoading(false)
-      setError(null)
-      return
+      setErrorState(null)
+      return () => {
+        seq.current++
+      }
     }
-    const my = ++seq.current
     setLoading(true)
-    setError(null)
+    setErrorState(null)
     api()
       .search(q)
-      .then((r) => seq.current === my && setResults(r))
+      .then((r) => {
+        if (seq.current === my) setResultState({ query: q, data: r })
+      })
       .catch((e) => {
         if (seq.current === my) {
-          setResults(null)
-          setError(errorMessage(e, it.search.error))
+          setResultState(null)
+          setErrorState({ query: q, message: errorMessage(e, it.search.error) })
         }
       })
-      .finally(() => seq.current === my && setLoading(false))
-  }, [urlQuery])
+      .finally(() => {
+        if (seq.current === my) setLoading(false)
+      })
+    return () => {
+      seq.current++
+    }
+  }, [urlQuery, retryTick])
 
+  const confirmedQuery = urlQuery.trim()
+  const results = confirmedQuery.length >= 2 && resultState?.query === confirmedQuery ? resultState.data : null
+  const error = confirmedQuery.length >= 2 && errorState?.query === confirmedQuery ? errorState.message : null
   const empty = results && results.movies.length === 0 && results.series.length === 0
 
   return (
@@ -98,9 +112,27 @@ export function SearchPage(): JSX.Element {
           {Array.from({ length: 12 }, (_, i) => <Skeleton key={i} className="aspect-[2/3]" />)}
         </div>
       )}
-      {error && <EmptyState icon={<SearchX className="h-14 w-14" />} title={it.search.error} body={error} />}
-      {!loading && empty && (
-        <EmptyState icon={<SearchX className="h-14 w-14" />} title={it.search.none} body={it.search.noneBody} />
+      {!loading && error && (
+        <EmptyState
+          icon={<SearchX className="h-14 w-14" />}
+          title={it.search.error}
+          body={error}
+          action={
+            <Button variant="primary" onClick={() => setRetryTick((t) => t + 1)}>
+              {it.common.retry}
+            </Button>
+          }
+        />
+      )}
+      {!loading && !error && empty && (
+        <EmptyState
+          icon={<SearchX className="h-14 w-14" />}
+          title={it.search.none}
+          body={it.search.noneBody}
+          action={
+            <Button onClick={() => setRetryTick((t) => t + 1)}>{it.common.retry}</Button>
+          }
+        />
       )}
       {!loading && results && (
         <>

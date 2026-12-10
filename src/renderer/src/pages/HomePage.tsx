@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Clapperboard } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { CatalogRow, MetaPreview } from '@shared/types'
@@ -39,6 +40,7 @@ function useHeroItem(rows: CatalogRow[] | undefined): MetaPreview | undefined | 
 }
 
 export function HomePage(): JSX.Element {
+  const navigate = useNavigate()
   const rows = useAsync(() => api().catalogsListRows(), [], ['addons:changed'])
   const cont = useAsync(() => api().libraryGetContinueWatching(), [], ['library:changed', 'addons:changed'])
   const later = useAsync(() => api().libraryGetWatchLater(), [], ['library:changed'])
@@ -56,7 +58,17 @@ export function HomePage(): JSX.Element {
           action={<Button variant="primary" onClick={rows.reload}>{it.common.retry}</Button>}
         />
       ) : noRows ? (
-        <EmptyState icon={<Clapperboard className="h-14 w-14" />} title={it.home.emptyTitle} body={it.home.emptyBody} />
+        <EmptyState
+          icon={<Clapperboard className="h-14 w-14" />}
+          title={it.home.emptyTitle}
+          body={it.home.emptyBody}
+          action={
+            <div className="flex flex-wrap justify-center gap-3">
+              <Button variant="primary" onClick={rows.reload}>{it.common.retry}</Button>
+              <Button onClick={() => navigate('/settings/addons')}>{it.home.openAddons}</Button>
+            </div>
+          }
+        />
       ) : (
         hero === null ? null : <Hero item={hero} />
       )}
