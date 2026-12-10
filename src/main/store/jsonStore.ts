@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { rename, writeFile } from 'node:fs/promises'
+import { rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
 interface Envelope<T> {
@@ -12,6 +12,8 @@ export interface JsonStoreOptions<T> {
   schemaVersion: number
   defaults: T
   debounceMs?: number
+  /** Test seam for the final atomic rename. */
+  renameFile?: (from: string, to: string) => Promise<void>
   migrate?: (rawData: unknown, fromVersion: number) => T
 }
 
@@ -51,17 +53,35 @@ export function createJsonStore<T>(options: JsonStoreOptions<T>): JsonStore<T> {
   let timer: NodeJS.Timeout | null = null
   let writeChain: Promise<void> = Promise.resolve()
   let dirty = false
+  let version = 0
+  let seq = 0
+  const renameFile = options.renameFile ?? rename
+  const transient = (error: unknown): boolean => ['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException)?.code ?? '')
 
   const writeNow = async (): Promise<void> => {
     const snapshot: Envelope<T> = {
       schemaVersion: options.schemaVersion,
       data: clone(state)
     }
-    dirty = false
+    const written = version
     mkdirSync(dirname(options.filePath), { recursive: true })
-    const tmpPath = `${options.filePath}.${process.pid}.${Date.now()}.tmp`
-    await writeFile(tmpPath, JSON.stringify(snapshot, null, 2), 'utf8')
-    await rename(tmpPath, options.filePath)
+    const tmpPath = `${options.filePath}.${process.pid}.${++seq}.tmp`
+    try {
+      await writeFile(tmpPath, JSON.stringify(snapshot, null, 2), 'utf8')
+      // Windows Defender/indexers can hold the target briefly: retry transient rename errors.
+      for (let attempt = 0; ; attempt++) {
+        try { await renameFile(tmpPath, options.filePath); break }
+        catch (error) {
+          if (attempt >= 3 || !transient(error)) throw error
+          await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)))
+        }
+      }
+    } catch (error) {
+      await unlink(tmpPath).catch(() => undefined)
+      throw error // dirty stays true so the next flush retries
+    }
+    // Only clean if nothing changed while writing.
+    if (written === version) dirty = false
   }
 
   const enqueueWrite = (): Promise<void> => {
@@ -71,10 +91,11 @@ export function createJsonStore<T>(options: JsonStoreOptions<T>): JsonStore<T> {
 
   const scheduleWrite = (): void => {
     dirty = true
+    version++
     if (timer) clearTimeout(timer)
     timer = setTimeout(() => {
       timer = null
-      void enqueueWrite()
+      enqueueWrite().catch(() => { /* dirty stays set: the next flush retries */ })
     }, debounceMs)
   }
 
