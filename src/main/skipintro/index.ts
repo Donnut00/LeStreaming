@@ -26,11 +26,12 @@ function parseSegment(raw: unknown, duration?: number): SkipSegment | undefined 
 
 export function createSkipIntroGetter(filePath: string, fetcher: typeof fetch = fetch): LeApi['skipIntroGet'] {
   const store = createJsonStore<Record<string, { expires: number; segments: SkipSegments }>>({ filePath, schemaVersion: 1, defaults: {} })
-  const get = async (url: URL): Promise<Record<string, unknown> | undefined> => {
+  /** `null` = the request failed (so the combined answer is incomplete); `{}` = answered with nothing usable. */
+  const get = async (url: URL): Promise<Record<string, unknown> | null> => {
     try {
       const response = await fetcher(url, { signal: AbortSignal.timeout(4_000) })
-      return response.ok ? record(await response.json()) : undefined
-    } catch { return undefined }
+      return response.ok ? record(await response.json()) ?? {} : null
+    } catch { return null }
   }
   return async (params) => {
     try {
@@ -47,24 +48,22 @@ export function createSkipIntroGetter(filePath: string, fetcher: typeof fetch = 
       const key = `${url.search}|${imdb ?? ''}`
       const cached = store.get()[key]
       if (cached?.expires > Date.now()) return cached.segments
-      const primary = await get(url)
+      const fallback = new URL('https://api.introdb.app/segments')
+      fallback.search = new URLSearchParams({ imdb_id: imdb ?? '', ...coordinates, ...(season === undefined ? { is_movie: 'true' } : {}) }).toString()
+      // Both databases are queried in parallel and merged per kind (TheIntroDB wins); IntroDB needs an IMDb id.
+      const [primary, secondary] = await Promise.all([get(url), imdb ? get(fallback) : Promise.resolve({} as Record<string, unknown>)])
       const segments: SkipSegments = {}
       for (const kind of kinds) {
         const options = primary?.[kind]
         const match = (Array.isArray(options) ? options : [options]).map((value) => parseSegment(value, duration)).find(Boolean)
         if (match) segments[kind] = match
       }
-      // IntroDB is only a fallback for a missing intro (recap is rarely present, so it must not trigger the extra call).
-      if (imdb && !segments.intro) {
-        const fallback = new URL('https://api.introdb.app/segments')
-        fallback.search = new URLSearchParams({ imdb_id: imdb, ...coordinates, ...(season === undefined ? { is_movie: 'true' } : {}) }).toString()
-        const secondary = await get(fallback)
-        for (const kind of kinds) {
-          const match = parseSegment(secondary?.[kind === 'credits' ? 'outro' : kind], duration)
-          if (!segments[kind] && match) segments[kind] = match
-        }
+      for (const kind of kinds) {
+        const match = parseSegment(secondary?.[kind === 'credits' ? 'outro' : kind], duration)
+        if (!segments[kind] && match) segments[kind] = match
       }
-      if (Object.keys(segments).length) {
+      // A partial answer (one source failed) is returned but never cached, so the next request retries.
+      if (Object.keys(segments).length && primary && secondary) {
         const now = Date.now()
         store.update((current) => ({ ...Object.fromEntries(Object.entries(current).filter(([, entry]) => entry.expires > now)), [key]: { segments, expires: now + ttl } }))
         await store.flush().catch(() => undefined)
