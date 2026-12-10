@@ -1,0 +1,25 @@
+import { expect, test } from 'vitest'
+import { buildTorrentioManifestUrl, parseTorrentioUrl } from './config'
+import { DEFAULT_SETTINGS, type TorrentioConfig } from '@shared/types'
+
+test('serializes the empty wire defaults without a path segment', () => {
+  expect(buildTorrentioManifestUrl({ providers: [], sort: 'quality', languages: [], qualityfilter: [], debridoptions: [], minseeders: 0 }, null)).toBe('https://torrentio.strem.fun/manifest.json')
+})
+
+test('round-trips combinations of valid wire settings; never extracts credentials', () => {
+  const base = DEFAULT_SETTINGS.torrentio
+  for (const providers of [[], base.providers, ['yts', 'ilcorsaronero']]) {
+    for (const sort of ['quality', 'qualitysize', 'seeders', 'size'] as const) {
+      for (const limit of [undefined, 1, 25]) {
+        const config: TorrentioConfig = { ...base, providers, sort, limit, minseeders: 5, sizefilter: '15GB,4.5GB' }
+        const url = buildTorrentioManifestUrl(config, 'synthetic')
+        expect(url.endsWith('|alldebrid=synthetic/manifest.json')).toBe(true)
+        expect(parseTorrentioUrl(url.replace('https://', 'stremio://'))).toEqual(config)
+      }
+    }
+  }
+})
+
+test('rejects foreign configurator links', () => {
+  expect(parseTorrentioUrl('stremio://torrentio.strem.fun.evil.test/manifest.json')).toBeNull()
+})
