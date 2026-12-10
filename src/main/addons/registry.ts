@@ -32,14 +32,23 @@ export function createAddonRegistry({ filePath, fetchManifest, changed, crypto }
 } {
   const protect = crypto?.isAvailable() ? crypto : undefined
   let legacy = false
+  // Ciphertext we could not decrypt (crypto unavailable/failed): kept verbatim so a save never destroys it.
+  const locked = new Map<string, string>()
   const store = createJsonStore<InstalledAddon[] | null>({
     filePath, defaults: null, schemaVersion: 2,
     // v1 held plaintext URLs: accept them and rewrite encrypted below.
     migrate: (raw) => { legacy = true; return Array.isArray(raw) ? raw as InstalledAddon[] : null },
-    encode: (addons) => addons && protect ? addons.map((a) => a.manifestUrl ? { ...a, manifestUrl: ENC + protect.encrypt(a.manifestUrl) } : a) : addons,
+    encode: (addons) => addons ? addons.map((a) => {
+      if (!a.manifestUrl) { const cipher = locked.get(a.id); return cipher ? { ...a, manifestUrl: cipher } : a }
+      return protect ? { ...a, manifestUrl: ENC + protect.encrypt(a.manifestUrl) } : a
+    }) : addons,
     decode: (raw) => !Array.isArray(raw) ? null : (raw as InstalledAddon[]).map((a) => {
-      if (!a.manifestUrl.startsWith(ENC)) return a
-      try { return { ...a, manifestUrl: protect!.decrypt(a.manifestUrl.slice(ENC.length)) } } catch { return { ...a, manifestUrl: '' } }
+      if (!a.manifestUrl) return a
+      if (!a.manifestUrl.startsWith(ENC)) { legacy = true; return a } // plaintext record inside a v2 file: re-encrypt when possible
+      try {
+        if (!protect) throw new Error('locked')
+        return { ...a, manifestUrl: protect.decrypt(a.manifestUrl.slice(ENC.length)) }
+      } catch { locked.set(a.id, a.manifestUrl); return { ...a, manifestUrl: '' } }
     })
   })
   if (legacy && protect && store.get() !== null) store.set(store.get())
