@@ -54,7 +54,8 @@ export function createSkipIntroGetter(filePath: string, fetcher: typeof fetch = 
         const match = (Array.isArray(options) ? options : [options]).map((value) => parseSegment(value, duration)).find(Boolean)
         if (match) segments[kind] = match
       }
-      if (imdb && kinds.some((kind) => !segments[kind])) {
+      // IntroDB is only a fallback for a missing intro (recap is rarely present, so it must not trigger the extra call).
+      if (imdb && !segments.intro) {
         const fallback = new URL('https://api.introdb.app/segments')
         fallback.search = new URLSearchParams({ imdb_id: imdb, ...coordinates, ...(season === undefined ? { is_movie: 'true' } : {}) }).toString()
         const secondary = await get(fallback)
