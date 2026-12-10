@@ -15,6 +15,7 @@ import type {
   PlayerCommand,
   PlayerState,
   PlayRequest,
+  Progress,
   SearchResults,
   SecretKey,
   SecretStatus,
@@ -135,6 +136,8 @@ export interface LeApi {
   libraryGetHistory(): Promise<HistoryItem[]>
   /** Owner: WP1. Get aggregated watch statistics. */
   libraryGetStats(): Promise<Stats>
+  /** Owner: WP1. All saved progress entries for a meta (per-episode progress bars). */
+  libraryGetProgressForMeta(metaId: string): Promise<Progress[]>
 
   // --- Player (WP3) ---
   /** Owner: WP3. Open the mpv player window and start playback for a PlayRequest. */
@@ -143,6 +146,8 @@ export interface LeApi {
   playerCommand(command: PlayerCommand): Promise<void>
   /** Owner: WP3. Close the active player session and windows. */
   playerClose(): Promise<void>
+  /** Owner: WP3. Current session (used by the overlay route at mount), or null. */
+  playerGetSession(): Promise<PlayRequest | null>
 
   // --- Dialogs (WP0) ---
   /** Owner: WP0. Open a native OS file picker and return the selected file path or null. */
@@ -189,9 +194,11 @@ export const LE_API_METHODS: readonly LeApiMethod[] = [
   'libraryGetWatchedForMeta',
   'libraryGetHistory',
   'libraryGetStats',
+  'libraryGetProgressForMeta',
   'playerOpen',
   'playerCommand',
   'playerClose',
+  'playerGetSession',
   'dialogsOpenFile'
 ] as const
 
@@ -221,6 +228,10 @@ export interface LeEvents {
   'player:state': PlayerState
   /** Owner: WP3. Emitted when playback ends or closes. */
   'player:ended': PlayerEndedEvent
+  /** Owner: WP1. Library data changed (progress/watched/watch-later): renderer refetches. */
+  'library:changed': { metaId?: string }
+  /** Owner: WP1/WP2. Installed addons or their configuration changed. */
+  'addons:changed': Record<string, never>
 }
 
 export type LeEventName = keyof LeEvents
@@ -228,7 +239,9 @@ export type LeEventName = keyof LeEvents
 export const LE_EVENT_NAMES: readonly LeEventName[] = [
   'streams:partial',
   'player:state',
-  'player:ended'
+  'player:ended',
+  'library:changed',
+  'addons:changed'
 ] as const
 
 export interface WindowApi extends LeApi {
