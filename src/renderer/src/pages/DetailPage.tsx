@@ -27,7 +27,6 @@ import { toast } from '../store/toastStore'
 import { EpisodeList } from './detail/EpisodeList'
 import { PlayFlowModal, type PlayTarget } from './detail/PlayFlowModal'
 import { Synopsis } from './detail/Synopsis'
-import './detail/detailPage.css'
 
 interface NavState {
   autoplayVideoId?: string
@@ -251,13 +250,13 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
       <section className="relative isolate bg-canvas">
         {bg && (
           <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-full max-h-[680px] overflow-hidden" aria-hidden="true">
-            <img src={bg} alt="" className="h-full w-full object-cover object-[center_30%]" />
+            <img src={bg} alt="" className="h-full w-full object-cover object-[center_14%]" />
             <div className="absolute inset-0 bg-[linear-gradient(90deg,var(--bg-canvas)_3%,rgba(13,13,14,.91)_26%,rgba(13,13,14,.66)_50%,rgba(13,13,14,.12)_82%)]" />
             <div className="absolute inset-0 bg-[linear-gradient(0deg,var(--bg-canvas)_0%,rgba(13,13,14,.6)_27%,transparent_73%)]" />
           </div>
         )}
         <div className="app-container flex min-h-[clamp(420px,56vh,620px)] flex-col pb-7 pt-[4.75rem]">
-          <Button variant="ghost" className="-ml-2 self-start px-2" icon={<ArrowLeft className="h-5 w-5" aria-hidden="true" />} onClick={() => navigate(-1)}>
+          <Button variant="ghost" className="-ml-4 self-start" icon={<ArrowLeft className="h-5 w-5" aria-hidden="true" />} onClick={() => navigate(-1)}>
             {it.common.back}
           </Button>
 

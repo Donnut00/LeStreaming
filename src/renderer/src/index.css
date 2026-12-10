@@ -21,6 +21,7 @@
   --state-warn: #fbbf24;
   --state-danger: #f87171;
   --state-info: #93c5fd;
+  --gutter: clamp(1.5rem, 4vw, 4.5rem);
 }
 
 @layer base {
@@ -86,8 +87,8 @@
   /* Full-width fluid layout (Netflix-like): no centred max-width column, one fluid gutter everywhere. */
   .app-container {
     width: 100%;
-    padding-left: clamp(1.5rem, 4vw, 4.5rem);
-    padding-right: clamp(1.5rem, 4vw, 4.5rem);
+    padding-left: var(--gutter);
+    padding-right: var(--gutter);
   }
 
   /* Break out of the shell's padded container on hero pages; inner content uses .app-container. */

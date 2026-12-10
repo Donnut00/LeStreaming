@@ -1,5 +1,0 @@
-/* Break out of the shell's padded container; the foreground uses the same grid. */
-#main-scroll > main:has(> .detail-page) {
-  max-width: none;
-  padding: 0;
-}

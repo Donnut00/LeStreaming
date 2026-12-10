@@ -60,7 +60,7 @@ export function SettingsPage(): JSX.Element {
             </NavLink>
           ))}
         </nav>
-        <div data-tour="settings-content" className="min-w-0 flex-1">
+        <div data-tour="settings-content" className="min-w-0 max-w-[80rem] flex-1">
           <Routes>
             <Route index element={<Navigate to="general" replace />} />
             <Route path="general" element={<GeneralSection />} />

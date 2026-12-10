@@ -98,7 +98,7 @@ export function SearchPage(): JSX.Element {
       <h1 className="mb-5 font-display text-[1.875rem] font-bold tracking-tight text-ink-primary">
         {it.search.title}
       </h1>
-      <div className="relative">
+      <div className="relative max-w-3xl">
         <SearchIcon
           className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-muted"
           aria-hidden="true"

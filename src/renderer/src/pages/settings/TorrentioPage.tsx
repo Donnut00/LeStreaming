@@ -22,7 +22,7 @@ function CheckGroup({
   options,
   value,
   onChange,
-  cols = 'md:grid-cols-2'
+  cols = 'grid-cols-[repeat(auto-fill,minmax(17rem,1fr))]'
 }: {
   options: Option[]
   value: string[]
@@ -113,7 +113,7 @@ export function TorrentioPage(): JSX.Element {
 
       <FieldGroup>
         <Field grouped label={it.torrentio.providers} description={it.torrentio.providersHelp}>
-          <CheckGroup options={TORRENTIO_PROVIDERS} value={cfg.providers} onChange={(v) => set({ providers: v })} cols="md:grid-cols-2" />
+          <CheckGroup options={TORRENTIO_PROVIDERS} value={cfg.providers} onChange={(v) => set({ providers: v })} />
         </Field>
 
         <Field grouped label={it.torrentio.sort} description={it.torrentio.sortHelp}>
@@ -147,7 +147,7 @@ export function TorrentioPage(): JSX.Element {
         </Field>
 
         <Field grouped label={it.torrentio.languages} description={it.torrentio.languagesHelp}>
-          <CheckGroup options={TORRENTIO_LANGUAGES} value={cfg.languages} onChange={(v) => set({ languages: v })} cols="md:grid-cols-2 xl:grid-cols-3" />
+          <CheckGroup options={TORRENTIO_LANGUAGES} value={cfg.languages} onChange={(v) => set({ languages: v })} />
         </Field>
 
         <Field grouped label={it.torrentio.exclude} description={it.torrentio.excludeHelp}>

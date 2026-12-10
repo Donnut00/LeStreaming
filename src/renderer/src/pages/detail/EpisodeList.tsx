@@ -73,7 +73,7 @@ export function EpisodeList({ episodes, watchedIds, progress, onPlay, onToggleWa
                 {watched && <Badge label={it.detail.watchedBadge} tone="lang" />}
               </div>
               <h3 className="break-words text-base font-semibold leading-snug">{ep.title}</h3>
-              {ep.overview && <p className="line-clamp-2 text-sm leading-relaxed text-ink-muted">{ep.overview}</p>}
+              {ep.overview && <p className="line-clamp-2 max-w-[90ch] text-sm leading-relaxed text-ink-muted">{ep.overview}</p>}
             </div>
 
             <button

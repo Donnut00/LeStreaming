@@ -195,7 +195,7 @@ export function ScrollRow({
             type="button"
             aria-label={it.row.scrollLeft}
             onClick={() => scrollByPage(-1)}
-            className="absolute -left-2 bottom-10 top-1.5 z-20 flex w-12 items-center justify-center rounded-l-lg bg-gradient-to-r from-canvas/95 via-canvas/65 to-transparent text-ink-primary opacity-0 transition duration-150 ease-out hover:opacity-100 focus-visible:opacity-100 group-hover/row:opacity-100"
+            className="absolute -left-[var(--gutter)] bottom-10 top-1.5 z-20 flex w-12 items-center justify-center rounded-l-lg bg-gradient-to-r from-canvas/95 via-canvas/65 to-transparent text-ink-primary opacity-0 transition duration-150 ease-out hover:opacity-100 focus-visible:opacity-100 group-hover/row:opacity-100"
           >
             <ChevronLeft className="h-8 w-8" aria-hidden="true" />
           </button>
@@ -216,7 +216,7 @@ export function ScrollRow({
               drag.current.suppressClick = false
             }
           }}
-          className="no-scrollbar -mx-1.5 flex cursor-grab gap-4 overflow-x-auto px-1.5 pb-3 pt-1.5 outline-none active:cursor-grabbing"
+          className="no-scrollbar -ml-1.5 -mr-[var(--gutter)] flex cursor-grab gap-4 overflow-x-auto pb-3 pl-1.5 pr-[var(--gutter)] pt-1.5 outline-none active:cursor-grabbing"
         >
           {children}
           {loading && Array.from({ length: 8 }, (_, i) => <PosterSkeleton key={`sk${i}`} />)}
@@ -237,7 +237,7 @@ export function ScrollRow({
             type="button"
             aria-label={it.row.scrollRight}
             onClick={() => scrollByPage(1)}
-            className="absolute -right-2 bottom-10 top-1.5 z-20 flex w-12 items-center justify-center rounded-r-lg bg-gradient-to-l from-canvas/95 via-canvas/65 to-transparent text-ink-primary opacity-0 transition duration-150 ease-out hover:opacity-100 focus-visible:opacity-100 group-hover/row:opacity-100"
+            className="absolute -right-[var(--gutter)] bottom-10 top-1.5 z-20 flex w-12 items-center justify-center rounded-r-lg bg-gradient-to-l from-canvas/95 via-canvas/65 to-transparent text-ink-primary opacity-0 transition duration-150 ease-out hover:opacity-100 focus-visible:opacity-100 group-hover/row:opacity-100"
           >
             <ChevronRight className="h-8 w-8" aria-hidden="true" />
           </button>
