@@ -31,7 +31,8 @@ function headers(value: unknown): Record<string, string> | undefined {
 }
 
 const errorText = /\binvalid\b.*\b(?:api[ _-]?key|apikey|token)\b|\b(?:api[ _-]?key|apikey|token)\b.*\b(?:invalid|wrong|expired)\b|\baccess[ _-]?denied\b|\bexpired\b|\bunauthori[sz]ed\b|\bnot[ _-]premium\b|\bsubscription\b.*\b(?:required|ended)\b/i
-const errorUrl = /\/(?:static\/)?videos\/[\w.-]+\.mp4$/i
+// Provider error clips (e.g. Torrentio "failed_access_v2.mp4"); an ordinary /videos/Movie.mp4 is a real file.
+const errorUrl = /\/(?:static\/)?videos\/(?:failed|download|error|expired|denied|unauthori[sz]ed|blocked|limit|exceeded|not[_-]?(?:found|premium)|no[_-]?(?:match|stream|file)|access|premium|rar)[\w.-]*\.mp4$/i
 // "Italian"/"English" count as audio tags only as release tags (ITALIAN, iTALiAN, italian), never as a Capitalised title word.
 const isTitleWord = (word: string): boolean => word.length > 3 && /^[A-Z][a-z]+$/.test(word)
 // Audio languages come from the label without subtitle segments ("Sub (Rus Eng)", "Subs: ...").
@@ -66,7 +67,8 @@ export function parseStream(value: unknown, addonName: string): StreamCandidate 
     codec: /\b(?:hevc|[xh][ .-]?265)\b/i.test(label) ? 'HEVC' : /\b(?:avc|[xh][ .-]?264)\b/i.test(label) ? 'AVC' : /\bav1\b/i.test(label) ? 'AV1' : undefined,
     audio: audioFormats.find(([, pattern]) => pattern.test(label))?.[0],
     languages: detectLanguages(label),
-    cached: !/⏳|⬇️|\bdownload\b|\b(?:uncached|not[ .-]+cached)\b/i.test(label) && (typeof hint?.cached === 'boolean' ? hint.cached : /\bAD\+|⚡|✅|\bcached\b/i.test(label)),
+    // An explicit provider flag wins; otherwise "download" only counts as a status badge (name), never inside a file name/description.
+    cached: typeof hint?.cached === 'boolean' ? hint.cached : !/⏳|⬇️|\b(?:uncached|not[ .-]+cached)\b/i.test(label) && !/\bdownload\b/i.test(name ?? '') && /\bAD\+|⚡|✅|\bcached\b/i.test(label),
     videoHash: text(hint?.videoHash), videoSize, bingeGroup: text(hint?.bingeGroup),
     proxyHeaders: proxy ? { request: headers(proxy.request), response: headers(proxy.response) } : undefined
   }

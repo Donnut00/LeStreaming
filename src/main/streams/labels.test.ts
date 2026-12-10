@@ -60,3 +60,11 @@ test('drops debrid error streams and recognises extra cache markers (core#4)', (
   for (const name of ['AD+ Movie', '✅ Movie']) expect(parseStream({ name, url: 'https://example.test/v' }, 'A')?.cached).toBe(true)
   for (const name of ['⏳ AD+ Movie', '⬇️ Movie', 'AD download Movie']) expect(parseStream({ name, url: 'https://example.test/v' }, 'A')?.cached).toBe(false)
 })
+
+test('a "Download" file name or an ordinary /videos/ file keeps its cached flag and is not dropped (N14/C04)', () => {
+  expect(parseStream({ name: '[AD+] 720p', description: 'Download.720p.mkv', url: 'https://example.test/a', behaviorHints: { cached: true } }, 'Addon')?.cached).toBe(true)
+  expect(parseStream({ name: '[AD+] 720p', behaviorHints: { filename: 'Download.720p.mkv' }, url: 'https://example.test/a' }, 'Addon')?.cached).toBe(true)
+  expect(parseStream({ name: '[AD download] ⚡', url: 'https://example.test/a' }, 'Addon')?.cached).toBe(false)
+  expect(parseStream({ name: '1080p', url: 'https://cdn.example.test/videos/Valid.mp4' }, 'Addon')).not.toBeNull()
+  expect(parseStream({ name: '1080p', url: 'https://cdn.example.test/videos/failed_access_v2.mp4' }, 'Addon')).toBeNull()
+})
