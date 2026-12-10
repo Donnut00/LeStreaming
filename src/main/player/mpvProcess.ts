@@ -112,6 +112,17 @@ export function readWindowHwnd(nativeHandle: Buffer): string {
   throw new Error(`Handle finestra nativo non valido (${nativeHandle.length} byte)`)
 }
 
+/** Only plain http(s) URLs may reach mpv (blocks file://, smb:// etc. from a compromised renderer). */
+export function isHttpUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  try {
+    const u = new URL(value)
+    return u.protocol === 'http:' || u.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 const ALLOWED_HWDEC: readonly string[] = ['auto-safe', 'd3d11va', 'no']
 
 /** Strip URLs and credential-looking query params from text destined for UI or logs. */

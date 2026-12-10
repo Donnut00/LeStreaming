@@ -5,6 +5,7 @@ import {
   buildSubStyleProps,
   expandLangList,
   hexWithOpacityToMpvColor,
+  isHttpUrl,
   readWindowHwnd,
   redactSensitive
 } from './mpvProcess'
@@ -151,6 +152,17 @@ describe('buildMpvArgs', () => {
     expect(args).toContain('--sub-delay=0')
     expect(args).toContain('--volume=100')
     expect(args).toContain('--mute=yes')
+  })
+})
+
+describe('isHttpUrl', () => {
+  it('accepts only http(s) URLs (#25)', () => {
+    expect(isHttpUrl('https://a.b/c.mkv')).toBe(true)
+    expect(isHttpUrl('http://a.b')).toBe(true)
+    expect(isHttpUrl('file:///C:/x.mkv')).toBe(false)
+    expect(isHttpUrl('smb://x/y')).toBe(false)
+    expect(isHttpUrl('nonsense')).toBe(false)
+    expect(isHttpUrl(undefined)).toBe(false)
   })
 })
 
