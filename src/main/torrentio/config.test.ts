@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { buildTorrentioManifestUrl, parseTorrentioUrl } from './config'
+import { buildTorrentioManifestUrl, parseTorrentioKey, parseTorrentioUrl } from './config'
 import { DEFAULT_SETTINGS, type TorrentioConfig } from '@shared/types'
 
 test('serializes the empty wire defaults without a path segment', () => {
@@ -22,4 +22,11 @@ test('round-trips combinations of valid wire settings; never extracts credential
 
 test('rejects foreign configurator links', () => {
   expect(parseTorrentioUrl('stremio://torrentio.strem.fun.evil.test/manifest.json')).toBeNull()
+})
+
+test('extracts the AllDebrid key typed into the official configurator (core#16)', () => {
+  expect(parseTorrentioKey('stremio://torrentio.strem.fun/language=italian|alldebrid=ABC123/manifest.json')).toBe('ABC123')
+  expect(parseTorrentioKey('https://torrentio.strem.fun/language=italian/manifest.json')).toBeNull()
+  expect(parseTorrentioKey('https://evil.test/alldebrid=ABC123/manifest.json')).toBeNull()
+  expect(parseTorrentioKey('https://torrentio.strem.fun/alldebrid=bad key!/manifest.json')).toBeNull()
 })

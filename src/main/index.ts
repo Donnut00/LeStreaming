@@ -17,6 +17,7 @@ import { withTimeout } from './player/async'
 // --- end WP3 wiring ---
 // --- WP2 wiring ---
 import { createWp2Module } from './ipc/handlers/wp2'
+import { migrateLegacyAioUuid } from './aiostreams'
 // --- end WP2 wiring ---
 
 let mainWindow: BrowserWindow | null = null
@@ -40,35 +41,37 @@ app.whenReady().then(() => {
   }
 
   // --- WP1 wiring ---
+  // Trakt is created later (WP2); catalogs ask it lazily for a refreshed token.
+  let traktToken: () => Promise<string | null> = async () => secretStore.get('trakt:accessToken')
   const wp1Module = createWp1Module({
     userDataDir,
     settings: settingsStore,
     secrets: secretStore,
     request: net.fetch,
+    traktToken: () => traktToken(),
     emit: broadcast
   })
   // --- end WP1 wiring ---
 
   // --- WP2 wiring ---
+  // WP2 modules take a global-fetch-shaped transport (they pass URL objects); route it through Chromium's stack like WP1.
+  const netFetch: typeof fetch = (input, init) => net.fetch(input instanceof URL ? input.href : input, init)
   const wp2Module = createWp2Module({
     registry: wp1Module.services.registry,
     client: wp1Module.services.client,
     meta: wp1Module.services.meta,
     settings: settingsStore,
     secrets: secretStore,
+    fetcher: netFetch,
     emit: broadcast
   })
-  // Torrentio is preinstalled: install it with the saved/default config when missing.
-  void wp1Module.services.registry
-    .list()
-    .then(async (addons) => {
-      if (!addons.some((addon) => addon.id === 'com.stremio.torrentio.addon') && settingsStore) {
-        await wp2Module.handlers.addonsSaveTorrentioConfig?.(settingsStore.get().torrentio)
-      }
-    })
-    .catch(() => {
-      /* offline at first start: retried at next launch */
-    })
+  traktToken = () => wp2Module.services.trakt.getAccessToken()
+  // AIOStreams uuid used to live in settings.json: move it into the secret store.
+  void migrateLegacyAioUuid(settingsStore, secretStore).catch(() => { /* retried at next launch */ })
+  // Torrentio is preinstalled on the first run only (a manual uninstall is respected afterwards).
+  void wp2Module.services.seedTorrentio().catch(() => {
+    /* offline at first start: retried at next launch */
+  })
   // --- end WP2 wiring ---
 
   // --- WP3 wiring ---

@@ -42,3 +42,16 @@ test('returns null when the user closes without saving', async () => {
   await expect(capture).resolves.toBeNull()
   expect(save).not.toHaveBeenCalled()
 })
+
+test('hands a key typed into the official page to onKey before saving (core#16)', async () => {
+  const order: string[] = []
+  const save = vi.fn(async () => { order.push('save'); return example })
+  const onKey = vi.fn(async () => { order.push('key') })
+  const capture = openTorrentioConfigurator(save, onKey)
+  const window = mocks.windows.at(-1) as FakeWindow
+  window.openHandler?.({ url: 'stremio://torrentio.strem.fun/language=italian|alldebrid=ABC123/manifest.json' })
+  await capture
+  expect(onKey).toHaveBeenCalledWith('ABC123')
+  expect(order).toEqual(['key', 'save'])
+  expect(JSON.stringify(save.mock.calls)).not.toContain('ABC123')
+})

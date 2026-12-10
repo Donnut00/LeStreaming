@@ -53,3 +53,16 @@ export function parseTorrentioUrl(input: string): TorrentioConfig | null {
     return null
   }
 }
+
+/** The AllDebrid key the user typed into the official configurator page, if any (never part of TorrentioConfig). */
+export function parseTorrentioKey(input: string): string | null {
+  try {
+    const url = new URL(input.replace(/^stremio:\/\//i, 'https://'))
+    if (url.origin !== TORRENTIO_ORIGIN || url.username || url.password) return null
+    const segment = /^\/(?:([^/]+)\/)?manifest\.json$/.exec(url.pathname)?.[1]
+    const key = segment && decodeURIComponent(segment).split('|').map((pair) => pair.split('=')).find(([name, , ...rest]) => name === 'alldebrid' && !rest.length)?.[1]
+    return key && validItem(key) ? key : null
+  } catch {
+    return null
+  }
+}

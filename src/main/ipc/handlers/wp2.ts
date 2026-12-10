@@ -14,6 +14,7 @@ import { record, text } from '../../streams/labels'
 import { createSubtitlesFinder } from '../../subtitles/find'
 import { buildTorrentioManifestUrl, TORRENTIO_ID } from '../../torrentio/config'
 import { openTorrentioConfigurator } from '../../torrentio/configurator'
+import { refreshTorrentioIfInstalled, seedTorrentioOnce } from '../../torrentio/seed'
 import { createTrakt } from '../../trakt'
 
 async function readJson(path: string): Promise<unknown> {
@@ -39,8 +40,10 @@ export function createWp2Module(deps: {
   settings: SettingsStore
   secrets: SecretStore
   emit: <E extends LeEventName>(event: E, payload: LeEvents[E]) => void
+  /** Transport for all WP2 network calls (Electron net.fetch in production). */
+  fetcher?: typeof fetch
 }) {
-  const { registry, settings, secrets, emit } = deps
+  const { registry, settings, secrets } = deps
   const aio = createAioStreams(deps)
   const trakt = createTrakt(deps)
   const installTorrentio: LeApi['addonsSaveTorrentioConfig'] = async (config) => {
@@ -49,22 +52,23 @@ export function createWp2Module(deps: {
       const addon = await registry.installFromUrl(url, { replaceId: TORRENTIO_ID })
       settings.update({ torrentio: { ...config, limit: config.limit ?? 0, minseeders: config.minseeders ?? 0, sizefilter: config.sizefilter ?? '' } })
       await settings.flush()
-      emit('addons:changed', {})
+      // registry.installFromUrl already emitted addons:changed
       return { ...addon, manifestUrl: '' }
     } catch { throw new Error('Impossibile salvare la configurazione di Torrentio') }
   }
   async function refreshDebridDependentAddons(): Promise<void> {
-    const results = await Promise.allSettled([installTorrentio(settings.get().torrentio), aio.refresh()])
+    const results = await Promise.allSettled([refreshTorrentioIfInstalled({ registry, install: () => installTorrentio(settings.get().torrentio) }), aio.refresh()])
     const failure = results.find((result) => result.status === 'rejected')
     if (failure?.status === 'rejected') throw failure.reason
   }
   const handlers = {
     addonsSaveTorrentioConfig: installTorrentio,
-    addonsOpenTorrentioConfigurator: () => openTorrentioConfigurator(installTorrentio),
+    addonsOpenTorrentioConfigurator: () => openTorrentioConfigurator(installTorrentio, async (key) => {
+      // A key typed into the official page is kept only when none is configured yet.
+      if (!secrets.get('debrid:alldebrid')) await secrets.set('debrid:alldebrid', key)
+    }),
     addonsProvisionAioStreams: async (path) => {
-      const state = await aio.provision(await readJson(path))
-      emit('addons:changed', {})
-      return state
+      return aio.provision(await readJson(path))
     },
     addonsImportKeysFromAioMetadata: async (path) => {
       const exported = record(await readJson(path))
@@ -79,13 +83,14 @@ export function createWp2Module(deps: {
     },
     addonsRefreshDebrid: refreshDebridDependentAddons,
     addonsFindAioStreamsExport: findNewestExport,
-    addonsVerifyDebrid: (key) => verifyAllDebrid(key ?? secrets.get('debrid:alldebrid')),
+    addonsVerifyDebrid: (key) => verifyAllDebrid(key ?? secrets.get('debrid:alldebrid'), deps.fetcher),
     streamsFind: createStreamsFinder(deps),
     subtitlesFind: createSubtitlesFinder(deps),
-    skipIntroGet: createSkipIntroGetter(join(app.getPath('userData'), 'skipintro.json')),
+    skipIntroGet: createSkipIntroGetter(join(app.getPath('userData'), 'skipintro.json'), deps.fetcher),
     traktDeviceLoginStart: trakt.start,
     traktDeviceLoginPoll: trakt.poll,
     traktDeviceLoginLogout: trakt.logout
   } satisfies Partial<LeApi>
-  return { handlers, services: { trakt, refreshDebridDependentAddons } }
+  const seedTorrentio = (): Promise<void> => seedTorrentioOnce({ settings, registry, install: () => installTorrentio(settings.get().torrentio) })
+  return { handlers, services: { trakt, refreshDebridDependentAddons, seedTorrentio } }
 }

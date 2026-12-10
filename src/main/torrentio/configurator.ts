@@ -1,8 +1,8 @@
 import { BrowserWindow } from 'electron'
 import type { InstalledAddon, TorrentioConfig } from '@shared/types'
-import { parseTorrentioUrl, TORRENTIO_ORIGIN } from './config'
+import { parseTorrentioKey, parseTorrentioUrl, TORRENTIO_ORIGIN } from './config'
 
-export function openTorrentioConfigurator(save: (config: TorrentioConfig) => Promise<InstalledAddon>): Promise<InstalledAddon | null> {
+export function openTorrentioConfigurator(save: (config: TorrentioConfig) => Promise<InstalledAddon>, onKey?: (key: string) => Promise<void>): Promise<InstalledAddon | null> {
   const parent = BrowserWindow.getFocusedWindow() ?? undefined
   const window = new BrowserWindow({ width: 1100, height: 800, parent, title: 'Configuratore Torrentio', webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } })
   return new Promise((resolve, reject) => {
@@ -11,7 +11,8 @@ export function openTorrentioConfigurator(save: (config: TorrentioConfig) => Pro
       const config = parseTorrentioUrl(url)
       if (!config || captured) return
       captured = true
-      void save(config).then(resolve, reject).finally(() => { if (!window.isDestroyed()) window.close() })
+      const key = parseTorrentioKey(url)
+      void (key && onKey ? onKey(key).then(() => save(config)) : save(config)).then(resolve, reject).finally(() => { if (!window.isDestroyed()) window.close() })
     }
     const navigate = (event: { preventDefault(): void }, url: string): void => {
       if (url === `${TORRENTIO_ORIGIN}/configure` || url === `${TORRENTIO_ORIGIN}/configure/`) return

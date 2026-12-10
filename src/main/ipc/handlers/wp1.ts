@@ -19,12 +19,14 @@ interface Wp1Deps {
   secrets: Pick<SecretStore, 'get'>
   emit<E extends 'addons:changed' | 'library:changed'>(event: E, payload: LeEvents[E]): void
   request?: FetchJsonTransport
+  /** Returns a non-expired Trakt access token (refreshing when needed). */
+  traktToken?: () => Promise<string | null>
 }
 
 // Keep the existing renderer contract, but never send private installation URLs over IPC.
 export const publicAddon = (addon: InstalledAddon): InstalledAddon => ({ ...addon, manifestUrl: '' })
 
-export function createWp1Module({ userDataDir, settings, secrets, emit, request = fetch }: Wp1Deps) {
+export function createWp1Module({ userDataDir, settings, secrets, emit, request = fetch, traktToken }: Wp1Deps) {
   const client = createAddonClient(request)
   const registry = createAddonRegistry({
     filePath: join(userDataDir, 'addons.json'), fetchManifest: client.fetchManifest, changed: () => {
@@ -36,7 +38,7 @@ export function createWp1Module({ userDataDir, settings, secrets, emit, request 
   const tmdb = createTmdb(() => secrets.get('tmdb:apiKey'), request)
   const meta = createMeta(registry, client, tmdb)
   const trakt = createTrakt({
-    request, clientId: () => settings.get().keys.traktClientId, accessToken: () => secrets.get('trakt:accessToken'),
+    request, clientId: () => settings.get().keys.traktClientId, accessToken: () => secrets.get('trakt:accessToken'), freshToken: traktToken,
     async artwork(type, imdb, tmdbId) {
       if (tmdb.available()) {
         const id = tmdbId ?? (imdb ? await tmdb.find(type, imdb).catch(() => null) : null)
