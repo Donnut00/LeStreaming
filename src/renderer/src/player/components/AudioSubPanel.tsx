@@ -53,7 +53,7 @@ function TrackRow({ label, detail, selected, onClick }: {
         <span className="block font-semibold">{label}</span>
         {detail && <span className="player-meta block">{detail}</span>}
       </span>
-      {selected && <Check className="size-[22px] shrink-0 text-accent" aria-hidden="true" />}
+      {selected && <Check className="size-[22px] shrink-0 text-brand" aria-hidden="true" />}
     </button>
   )
 }
@@ -72,7 +72,7 @@ function StyleRange({ label, value, display, min, max, step, onChange }: {
       <span className="flex items-baseline justify-between gap-[8px] font-medium">
         {label}<span className="player-meta tabular-nums" aria-hidden="true">{Math.round(display)}%</span>
       </span>
-      <input type="range" min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={`${Math.round(display)}%`} className="block h-[44px] w-full cursor-pointer accent-accent" onChange={(e) => onChange(Number(e.target.value))} />
+      <input type="range" min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={`${Math.round(display)}%`} className="block h-[44px] w-full cursor-pointer accent-brand" onChange={(e) => onChange(Number(e.target.value))} />
     </label>
   )
 }

@@ -118,7 +118,7 @@ export function SeekBar({
         {durationSec > 0 && (
           <>
             <div className="absolute inset-y-0 left-0 rounded-full bg-white/40" style={{ width: `${bufferedPct}%` }} />
-            <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${progressPct}%` }} />
+            <div className="absolute inset-y-0 left-0 rounded-full bg-brand" style={{ width: `${progressPct}%` }} />
             <div className="player-seek-thumb" style={{ left: `${progressPct}%` }} />
           </>
         )}

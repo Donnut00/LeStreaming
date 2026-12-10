@@ -14,7 +14,7 @@ export function ErrorOverlay({
 }: ErrorOverlayProps): JSX.Element {
   return (
     <div className="absolute inset-0 z-40 grid place-items-center bg-black/[.68] p-[16px]" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-      <section id="player-error" role="alertdialog" aria-modal="true" aria-labelledby="player-error-title" aria-describedby="player-error-detail" className="w-full max-w-[440px] rounded-xl border border-[var(--border-strong)] bg-surface p-[24px]">
+      <section id="player-error" role="alertdialog" aria-modal="true" aria-labelledby="player-error-title" aria-describedby="player-error-detail" className="w-full max-w-[440px] rounded-xl border border-[var(--border-strong)] bg-panel p-[24px]">
         <div className="flex items-center gap-[8px]">
           <AlertTriangle className="size-[24px] shrink-0 text-[var(--state-danger)]" aria-hidden="true" />
           <h2 id="player-error-title" className="text-[max(22px,1em)] font-semibold">{playerStrings.errorTitle}</h2>

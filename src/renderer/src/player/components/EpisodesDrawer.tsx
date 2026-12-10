@@ -57,7 +57,7 @@ export function EpisodesDrawer({
       </header>
       {seasons.length > 1 && (
         <div className="relative mb-[8px] shrink-0">
-          <select className="min-h-[44px] w-full appearance-none rounded-md border border-[var(--border-strong)] bg-surface-2 px-[12px] pr-[44px]" value={selectedSeason} aria-label={playerStrings.season} onChange={(e) => setBrowsing({ currentId: currentEpisode?.id, season: Number(e.target.value) })}>
+          <select className="min-h-[44px] w-full appearance-none rounded-md border border-[var(--border-strong)] bg-elevated px-[12px] pr-[44px]" value={selectedSeason} aria-label={playerStrings.season} onChange={(e) => setBrowsing({ currentId: currentEpisode?.id, season: Number(e.target.value) })}>
             {seasons.map((season) => <option key={season} value={season}>{playerStrings.seasonLabel(season)}</option>)}
           </select>
           <ChevronDown className="pointer-events-none absolute right-[12px] top-1/2 size-[22px] -translate-y-1/2" aria-hidden="true" />
@@ -85,11 +85,11 @@ export function EpisodesDrawer({
 
             return (
               <button key={ep.id} type="button" disabled={resolvingEpisodeId !== null} aria-current={isCurrent || undefined} onClick={() => onSelectEpisode(ep)} className="player-track !min-h-[72px] !justify-start !gap-[12px] disabled:opacity-70">
-                <span className="relative grid h-[54px] w-[96px] shrink-0 place-items-center overflow-hidden rounded-md bg-surface-2 text-[var(--text-muted)]">
+                <span className="relative grid h-[54px] w-[96px] shrink-0 place-items-center overflow-hidden rounded-md bg-elevated text-[var(--text-muted)]">
                   {ep.thumbnail ? <img src={ep.thumbnail} alt="" className="size-full object-cover" /> : <Film className="size-[24px]" aria-hidden="true" />}
                   {pct > 0 && (
                     <span className="absolute inset-x-0 bottom-0 h-[3px] bg-black/60" role="progressbar" aria-label={playerStrings.progress} aria-valuenow={pct}>
-                      <span className="block h-full bg-accent" style={{ width: `${pct}%` }} />
+                      <span className="block h-full bg-brand" style={{ width: `${pct}%` }} />
                     </span>
                   )}
                 </span>
@@ -97,7 +97,7 @@ export function EpisodesDrawer({
                   <span className="line-clamp-2 font-semibold" title={ep.title}>{ep.episode}. {ep.title}</span>
                   <span className="player-meta flex flex-wrap items-center gap-x-[8px] tabular-nums">
                     {ep.runtimeMin ? <span>{playerStrings.minutesShort(ep.runtimeMin)}</span> : null}
-                    {isWatched && <span className="inline-flex items-center gap-[4px]"><CheckCircle2 className="size-[16px] text-accent" aria-hidden="true" />{playerStrings.watched}</span>}
+                    {isWatched && <span className="inline-flex items-center gap-[4px]"><CheckCircle2 className="size-[16px] text-brand" aria-hidden="true" />{playerStrings.watched}</span>}
                   </span>
                   {isCurrent && <span className="player-meta block !text-[var(--accent-hover)]">{playerStrings.nowPlaying}</span>}
                   {isResolving && <span role="status" className="player-meta flex items-center gap-[4px]"><Loader2 className="size-[16px] motion-safe:animate-spin" aria-hidden="true" />{playerStrings.resolvingStream}</span>}

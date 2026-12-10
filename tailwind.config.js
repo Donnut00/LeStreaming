@@ -33,16 +33,6 @@ module.exports = {
           danger: 'var(--state-danger)',
           info: 'var(--state-info)'
         },
-        // Temporary aliases (remove after WP-A/B/C/D migration)
-        bg: 'var(--bg-canvas)',
-        surface: 'var(--bg-surface)',
-        'surface-2': 'var(--bg-surface-2)',
-        'surface-hover': 'var(--bg-surface-hover)',
-        accent: 'var(--accent)',
-        'accent-hover': 'var(--accent-hover)',
-        'text-primary': 'var(--text-primary)',
-        'text-muted': 'var(--text-muted)',
-        good: 'var(--state-good)'
       },
       transitionTimingFunction: {
         out: 'cubic-bezier(0.16, 1, 0.3, 1)'
