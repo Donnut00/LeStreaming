@@ -1,0 +1,279 @@
+import { EventEmitter } from 'node:events'
+import { spawn, type ChildProcess } from 'node:child_process'
+import type { Settings, SubStyle } from '@shared/types'
+import { getMpvPath } from '../paths'
+
+const LANG_ALIASES: Record<string, string[]> = {
+  ita: ['ita', 'it'],
+  it: ['ita', 'it'],
+  eng: ['eng', 'en'],
+  en: ['eng', 'en'],
+  fra: ['fra', 'fre', 'fr'],
+  fre: ['fra', 'fre', 'fr'],
+  fr: ['fra', 'fre', 'fr'],
+  spa: ['spa', 'es'],
+  es: ['spa', 'es'],
+  deu: ['deu', 'ger', 'de'],
+  ger: ['deu', 'ger', 'de'],
+  de: ['deu', 'ger', 'de'],
+  por: ['por', 'pt'],
+  pt: ['por', 'pt'],
+  jpn: ['jpn', 'ja'],
+  ja: ['jpn', 'ja'],
+  kor: ['kor', 'ko'],
+  ko: ['kor', 'ko'],
+  rus: ['rus', 'ru'],
+  ru: ['rus', 'ru'],
+  zho: ['zho', 'chi', 'zh'],
+  chi: ['zho', 'chi', 'zh'],
+  zh: ['zho', 'chi', 'zh'],
+  ara: ['ara', 'ar'],
+  ar: ['ara', 'ar']
+}
+
+export const DEFAULT_SUB_FONT_SIZE = 38
+
+export function expandLangList(langs: string[]): string {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const raw of langs) {
+    const code = raw.trim().toLowerCase()
+    if (!code) continue
+    const expanded = LANG_ALIASES[code] ?? [code]
+    for (const item of expanded) {
+      if (!seen.has(item)) {
+        seen.add(item)
+        out.push(item)
+      }
+    }
+  }
+  return out.join(',')
+}
+
+export function hexWithOpacityToMpvColor(hex: string, opacity: number): string {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(opacity) ? opacity : 1))
+  const alpha = Math.round(clamped * 255)
+    .toString(16)
+    .padStart(2, '0')
+    .toUpperCase()
+  const clean = hex.trim().replace(/^#/, '')
+  let rgb = 'FFFFFF'
+  if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+    rgb = clean.toUpperCase()
+  } else if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+    rgb = clean
+      .split('')
+      .map((c) => c + c)
+      .join('')
+      .toUpperCase()
+  }
+  return `#${alpha}${rgb}`
+}
+
+export function buildSubStyleProps(style: SubStyle): Record<string, string | number> {
+  const scale = Math.max(0.4, Math.min(3, Number.isFinite(style.scale) ? style.scale : 1))
+  const pos = Math.max(0, Math.min(100, Number.isFinite(style.posPercent) ? style.posPercent : 95))
+  const backOpacity = Math.max(0, Math.min(1, Number.isFinite(style.backOpacity) ? style.backOpacity : 0))
+  const props: Record<string, string | number> = {
+    'sub-font-size': DEFAULT_SUB_FONT_SIZE,
+    'sub-scale': Number(scale.toFixed(2)),
+    'sub-pos': Math.round(pos),
+    'sub-color': hexWithOpacityToMpvColor(style.color, style.opacity),
+    'sub-back-color': hexWithOpacityToMpvColor(style.backColor, backOpacity),
+    'sub-border-style': backOpacity > 0 ? 'opaque-box' : 'outline-and-shadow'
+  }
+  return props
+}
+
+export function buildHdrProps(hdrEnabled: boolean): Record<string, string> {
+  if (hdrEnabled) {
+    return {
+      'target-colorspace-hint': 'yes',
+      'd3d11-output-csp': 'auto',
+      'target-trc': 'auto',
+      'tone-mapping': 'auto'
+    }
+  }
+  return {
+    'target-colorspace-hint': 'no',
+    'd3d11-output-csp': 'srgb',
+    'target-trc': 'gamma2.2',
+    'tone-mapping': 'spline'
+  }
+}
+
+export function readWindowHwnd(nativeHandle: Buffer): string {
+  if (nativeHandle.length >= 8) {
+    return nativeHandle.readBigUInt64LE(0).toString()
+  }
+  if (nativeHandle.length >= 4) {
+    return nativeHandle.readUInt32LE(0).toString()
+  }
+  throw new Error(`Handle finestra nativo non valido (${nativeHandle.length} byte)`)
+}
+
+export function buildMpvArgs(
+  settings: Settings,
+  hwnd: string | number | bigint,
+  pipe: string
+): string[] {
+  const args: string[] = [
+    `--wid=${hwnd.toString()}`,
+    `--input-ipc-server=${pipe}`,
+    '--idle=yes',
+    '--keep-open=yes',
+    '--force-window=yes',
+    '--osc=no',
+    '--osd-level=0',
+    '--input-default-bindings=no',
+    '--input-vo-keyboard=no',
+    '--cursor-autohide=no',
+    '--vo=gpu-next',
+    '--gpu-api=d3d11',
+    `--hwdec=${settings.player.hwdec}`,
+    '--cache=yes',
+    '--demuxer-max-bytes=512MiB',
+    '--demuxer-readahead-secs=20',
+    '--network-timeout=60',
+    '--sub-auto=no',
+    `--volume=${Math.max(0, Math.min(130, Math.round(settings.player.volume)))}`,
+    `--sub-delay=${settings.defaultSubDelay}`
+  ]
+
+  const alang = expandLangList(settings.preferredAudio)
+  if (alang) {
+    args.push(`--alang=${alang}`)
+  }
+
+  if (settings.subsMode === 'off') {
+    args.push('--sid=no')
+  } else {
+    const slang = expandLangList(settings.preferredSubs)
+    if (slang) {
+      args.push(`--slang=${slang}`)
+    }
+  }
+
+  const subProps = buildSubStyleProps(settings.subStyle)
+  for (const [key, value] of Object.entries(subProps)) {
+    args.push(`--${key}=${value}`)
+  }
+
+  if (settings.player.hdr) {
+    args.push('--target-colorspace-hint=yes')
+  } else {
+    args.push('--target-colorspace-hint=no', '--tone-mapping=spline')
+  }
+
+  return args
+}
+
+export interface MpvCrashEvent {
+  code: number | null
+  signal: NodeJS.Signals | null
+  message: string
+}
+
+export function killProcessTree(pid: number): void {
+  if (process.platform === 'win32') {
+    try {
+      const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true
+      })
+      killer.unref()
+    } catch {
+      // Fall back to direct kill below
+    }
+  }
+  try {
+    process.kill(pid, 'SIGKILL')
+  } catch {
+    // Already exited
+  }
+}
+
+export class MpvProcess extends EventEmitter {
+  private child: ChildProcess | null = null
+  private expectedExit = false
+  private stderrLines: string[] = []
+
+  start(settings: Settings, hwnd: string | number | bigint, pipe: string, mpvPath?: string): void {
+    if (this.child) {
+      throw new Error('Processo mpv già avviato')
+    }
+    const binary = mpvPath ?? getMpvPath()
+    const args = buildMpvArgs(settings, hwnd, pipe)
+    this.expectedExit = false
+    this.stderrLines = []
+
+    const child = spawn(binary, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true
+    })
+    this.child = child
+
+    child.stderr?.setEncoding('utf8')
+    child.stderr?.on('data', (chunk: string) => {
+      for (const line of chunk.split(/\r?\n/)) {
+        const trimmed = line.trim()
+        if (!trimmed) continue
+        this.stderrLines.push(trimmed)
+        if (this.stderrLines.length > 30) {
+          this.stderrLines.shift()
+        }
+      }
+    })
+
+    child.on('error', (err: Error) => {
+      this.child = null
+      if (this.expectedExit) return
+      const payload: MpvCrashEvent = {
+        code: null,
+        signal: null,
+        message: `Impossibile avviare il lettore video (${err.message}).`
+      }
+      this.emit('crash', payload)
+    })
+
+    child.on('exit', (code, signal) => {
+      this.child = null
+      if (this.expectedExit) {
+        this.emit('exit', { code, signal })
+        return
+      }
+      const detail = this.stderrLines.slice(-2).join(' — ')
+      const payload: MpvCrashEvent = {
+        code,
+        signal,
+        message: detail
+          ? `Il lettore video si è chiuso in modo imprevisto (${detail}).`
+          : 'Il lettore video si è chiuso in modo imprevisto. Riprova o scegli un\'altra fonte.'
+      }
+      this.emit('crash', payload)
+    })
+  }
+
+  isRunning(): boolean {
+    return this.child !== null && this.child.exitCode === null && !this.child.killed
+  }
+
+  getPid(): number | undefined {
+    return this.child?.pid
+  }
+
+  kill(): void {
+    this.expectedExit = true
+    const child = this.child
+    this.child = null
+    if (!child) return
+    if (typeof child.pid === 'number') {
+      killProcessTree(child.pid)
+    }
+    try {
+      child.kill('SIGKILL')
+    } catch {
+      // Already dead
+    }
+  }
+}

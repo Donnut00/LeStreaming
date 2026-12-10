@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_SETTINGS, type Settings } from '@shared/types'
+import {
+  buildMpvArgs,
+  buildSubStyleProps,
+  expandLangList,
+  hexWithOpacityToMpvColor,
+  readWindowHwnd
+} from './mpvProcess'
+
+function makeSettings(overrides: Partial<Settings> = {}): Settings {
+  return {
+    ...structuredClone(DEFAULT_SETTINGS),
+    ...overrides
+  }
+}
+
+describe('expandLangList', () => {
+  it('expands 3-letter codes with 2-letter aliases and deduplicates', () => {
+    expect(expandLangList(['ita', 'eng'])).toBe('ita,it,eng,en')
+    expect(expandLangList(['ita', 'it', 'fra', 'und'])).toBe('ita,it,fra,fre,fr,und')
+  })
+})
+
+describe('hexWithOpacityToMpvColor', () => {
+  it('formats #AARRGGBB accurately', () => {
+    expect(hexWithOpacityToMpvColor('#ffffff', 1)).toBe('#FFFFFFFF')
+    expect(hexWithOpacityToMpvColor('#000000', 0)).toBe('#00000000')
+    expect(hexWithOpacityToMpvColor('#000000', 0.5)).toBe('#80000000')
+    expect(hexWithOpacityToMpvColor('#ff0', 1)).toBe('#FFFFFF00')
+  })
+})
+
+describe('buildSubStyleProps', () => {
+  it('uses opaque-box when backOpacity > 0 and outline-and-shadow when 0', () => {
+    const withBox = buildSubStyleProps({
+      scale: 1.2,
+      posPercent: 90,
+      color: '#FFFFFF',
+      opacity: 1,
+      backColor: '#000000',
+      backOpacity: 0.6
+    })
+    expect(withBox['sub-border-style']).toBe('opaque-box')
+    expect(withBox['sub-scale']).toBe(1.2)
+    expect(withBox['sub-pos']).toBe(90)
+    expect(withBox['sub-color']).toBe('#FFFFFFFF')
+    expect(withBox['sub-back-color']).toBe('#99000000')
+    expect(withBox['sub-font-size']).toBe(38)
+
+    const noBox = buildSubStyleProps({
+      scale: 1.0,
+      posPercent: 95,
+      color: '#FFE600',
+      opacity: 0.8,
+      backColor: '#000000',
+      backOpacity: 0
+    })
+    expect(noBox['sub-border-style']).toBe('outline-and-shadow')
+    expect(noBox['sub-color']).toBe('#CCFFE600')
+    expect(noBox['sub-back-color']).toBe('#00000000')
+  })
+})
+
+describe('buildMpvArgs', () => {
+  it('builds expected flags when HDR is enabled', () => {
+    const settings = makeSettings({
+      preferredAudio: ['ita', 'eng'],
+      preferredSubs: ['ita'],
+      player: { ...DEFAULT_SETTINGS.player, hdr: true, hwdec: 'd3d11va', volume: 90 }
+    })
+    const args = buildMpvArgs(settings, '123456', '\\.\pipe\lestreaming-mpv-1-1')
+
+    expect(args).toContain('--wid=123456')
+    expect(args).toContain('--input-ipc-server=\\.\pipe\lestreaming-mpv-1-1')
+    expect(args).toContain('--vo=gpu-next')
+    expect(args).toContain('--gpu-api=d3d11')
+    expect(args).toContain('--hwdec=d3d11va')
+    expect(args).toContain('--cache=yes')
+    expect(args).toContain('--demuxer-max-bytes=512MiB')
+    expect(args).toContain('--demuxer-readahead-secs=20')
+    expect(args).toContain('--network-timeout=60')
+    expect(args).toContain('--alang=ita,it,eng,en')
+    expect(args).toContain('--slang=ita,it')
+    expect(args).toContain('--sub-auto=no')
+    expect(args).toContain('--target-colorspace-hint=yes')
+    expect(args).not.toContain('--tone-mapping=spline')
+    expect(args).toContain('--sub-border-style=opaque-box')
+  })
+
+  it('enables spline tone-mapping when HDR is disabled and disables subs when subsMode is off', () => {
+    const settings = makeSettings({
+      subsMode: 'off',
+      subStyle: { ...DEFAULT_SETTINGS.subStyle, backOpacity: 0 },
+      player: { ...DEFAULT_SETTINGS.player, hdr: false }
+    })
+    const args = buildMpvArgs(settings, 987654, '\\.\pipe\test')
+
+    expect(args).toContain('--target-colorspace-hint=no')
+    expect(args).toContain('--tone-mapping=spline')
+    expect(args).toContain('--sid=no')
+    expect(args.some((a) => a.startsWith('--slang='))).toBe(false)
+    expect(args).toContain('--sub-border-style=outline-and-shadow')
+  })
+})
+
+describe('readWindowHwnd', () => {
+  it('reads 64-bit and 32-bit native HWND buffers', () => {
+    const buf64 = Buffer.alloc(8)
+    buf64.writeBigUInt64LE(0x001a052cn, 0)
+    expect(readWindowHwnd(buf64)).toBe(String(0x001a052c))
+
+    const buf32 = Buffer.alloc(4)
+    buf32.writeUInt32LE(0x00040100, 0)
+    expect(readWindowHwnd(buf32)).toBe(String(0x00040100))
+  })
+})

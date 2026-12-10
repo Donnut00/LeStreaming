@@ -346,6 +346,7 @@ export interface MediaTrack {
   lang?: string
   title?: string
   codec?: string
+  channels?: number
   external?: boolean
   default?: boolean
   forced?: boolean
@@ -381,6 +382,11 @@ export interface PlayerState {
   bufferingPct: number
   chapters: Chapter[]
   error?: string
+  bufferedSec?: number
+  fullscreen?: boolean
+  hdrEnabled?: boolean
+  fileLoaded?: boolean
+  sessionSeq?: number
 }
 
 export interface PlayRequest {

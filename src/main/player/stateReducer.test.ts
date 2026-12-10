@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest'
+import {
+  createInitialPlayerState,
+  reduceEndFile,
+  reduceFileLoaded,
+  reduceMpvProperty
+} from './stateReducer'
+
+describe('player stateReducer', () => {
+  it('reduces playback, buffering, tracks, chapters, and HDR properties cleanly', () => {
+    let state = createInitialPlayerState({ volume: 80, hdrEnabled: true })
+    expect(state.status).toBe('loading')
+
+    state = reduceFileLoaded(state)
+    expect(state.status).toBe('playing')
+    expect(state.fileLoaded).toBe(true)
+
+    state = reduceMpvProperty(state, 'duration', 5400, { hdrEnabled: true })
+    state = reduceMpvProperty(state, 'time-pos', 120.4, { hdrEnabled: true })
+    state = reduceMpvProperty(state, 'demuxer-cache-time', 180.2, { hdrEnabled: true })
+    state = reduceMpvProperty(state, 'pause', true, { hdrEnabled: true })
+    expect(state.durationSec).toBe(5400)
+    expect(state.positionSec).toBe(120.4)
+    expect(state.bufferedSec).toBe(180.2)
+    expect(state.paused).toBe(true)
+    expect(state.status).toBe('paused')
+
+    state = reduceMpvProperty(state, 'paused-for-cache', true, { hdrEnabled: true })
+    state = reduceMpvProperty(state, 'cache-buffering-state', 42.6, { hdrEnabled: true })
+    expect(state.status).toBe('buffering')
+    expect(state.bufferingPct).toBe(43)
+
+    state = reduceMpvProperty(state, 'paused-for-cache', false, { hdrEnabled: true })
+    expect(state.status).toBe('paused')
+
+    state = reduceMpvProperty(
+      state,
+      'track-list',
+      [
+        { id: 1, type: 'video', codec: 'hevc' },
+        {
+          id: 1,
+          type: 'audio',
+          lang: 'ita',
+          title: 'Italiano 5.1',
+          codec: 'eac3',
+          'demux-channel-count': 6,
+          default: true
+        },
+        {
+          id: 2,
+          type: 'sub',
+          lang: 'ita',
+          title: 'Italiano',
+          external: false
+        }
+      ],
+      { hdrEnabled: true }
+    )
+    expect(state.audioTracks).toHaveLength(1)
+    expect(state.audioTracks[0].channels).toBe(6)
+    expect(state.subTracks).toHaveLength(1)
+    expect(state.subTracks[0].external).toBe(false)
+
+    state = reduceMpvProperty(state, 'aid', 1, { hdrEnabled: true })
+    state = reduceMpvProperty(state, 'sid', false, { hdrEnabled: true })
+    state = reduceMpvProperty(state, 'sub-delay', -1.5, { hdrEnabled: true })
+    expect(state.selectedAid).toBe(1)
+    expect(state.selectedSid).toBeNull()
+    expect(state.subDelay).toBe(-1.5)
+
+    state = reduceMpvProperty(
+      state,
+      'chapter-list',
+      [
+        { title: 'Intro', time: 10 },
+        { title: 'Episode', time: 95 }
+      ],
+      { hdrEnabled: true }
+    )
+    expect(state.chapters).toEqual([
+      { title: 'Intro', timeSec: 10 },
+      { title: 'Episode', timeSec: 95 }
+    ])
+
+    state = reduceMpvProperty(state, 'video-params', { gamma: 'pq' }, { hdrEnabled: true })
+    expect(state.hdrActive).toBe(true)
+
+    state = reduceMpvProperty(state, 'video-params', { gamma: 'pq' }, { hdrEnabled: false })
+    expect(state.hdrActive).toBe(false)
+
+    state = reduceMpvProperty(state, 'video-params', { gamma: 'bt.1886' }, { hdrEnabled: true })
+    expect(state.hdrActive).toBe(false)
+  })
+
+  it('handles end-file eof and error states', () => {
+    const base = reduceFileLoaded(createInitialPlayerState())
+    const ended = reduceEndFile(base, 'eof')
+    expect(ended.status).toBe('ended')
+
+    const errored = reduceEndFile(base, 'error')
+    expect(errored.status).toBe('error')
+    expect(errored.error).toContain('Impossibile riprodurre')
+  })
+})
