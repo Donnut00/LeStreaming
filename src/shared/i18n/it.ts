@@ -51,7 +51,7 @@ export const it = {
     statusCheckFailed: 'Non sono riuscito a controllare lo stato della chiave.'
   },
   row: {
-    error: 'Impossibile caricare',
+    error: 'Servizio non raggiungibile',
     scrollLeft: 'Scorri a sinistra',
     scrollRight: 'Scorri a destra',
     allGenres: 'Tutti',
@@ -83,7 +83,8 @@ export const it = {
     none: 'Nessun risultato',
     noneBody: 'Prova a scrivere il nome in modo diverso, magari più corto.',
     searching: 'Sto cercando…',
-    error: 'La ricerca non è riuscita. Riprova.'
+    error: 'Servizio non raggiungibile',
+    partialError: 'Servizio non raggiungibile: alcuni risultati potrebbero mancare.'
   },
   detail: {
     notFoundTitle: 'Non riesco a trovare questo titolo',

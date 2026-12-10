@@ -21,6 +21,7 @@ export function HomePage(): JSX.Element {
   const later = useAsync(() => api().libraryGetWatchLater(), [], ['library:changed'])
   const [hero, setHero] = useState<MetaPreview | undefined | null>(undefined)
   const [settled, setSettled] = useState<Record<string, { count: number; isError: boolean }>>({})
+  const [retryKey, setRetryKey] = useState(0)
 
   const firstKey = rows.data?.[0]?.key
   useEffect(() => {
@@ -28,6 +29,13 @@ export function HomePage(): JSX.Element {
     setSettled({})
     setHero(firstKey ? undefined : null)
   }, [firstKey, rows.data])
+
+  const handleRetry = useCallback(() => {
+    setRetryKey((k) => k + 1)
+    setSettled({})
+    setHero(undefined)
+    rows.reload()
+  }, [rows])
 
   const handleFirstPage = useCallback((items: MetaPreview[]) => {
     setHero(items.find((i) => i.background) ?? items[0] ?? null)
@@ -47,6 +55,7 @@ export function HomePage(): JSX.Element {
     rows.data.length > 0 &&
     Object.keys(settled).length >= rows.data.length &&
     Object.values(settled).every((s) => s.count === 0)
+  const anyRowError = Object.values(settled).some((s) => s.isError)
 
   return (
     <div className="mx-auto flex max-w-[110rem] flex-col gap-10">
@@ -55,7 +64,7 @@ export function HomePage(): JSX.Element {
           icon={<Clapperboard className="h-14 w-14" />}
           title={it.row.error}
           body={rows.error}
-          action={<Button variant="primary" onClick={rows.reload}>{it.common.retry}</Button>}
+          action={<Button variant="primary" onClick={handleRetry}>{it.common.retry}</Button>}
         />
       ) : noRows ? (
         <EmptyState
@@ -64,7 +73,7 @@ export function HomePage(): JSX.Element {
           body={it.home.emptyBody}
           action={
             <div className="flex flex-wrap justify-center gap-3">
-              <Button variant="primary" onClick={rows.reload}>{it.common.retry}</Button>
+              <Button variant="primary" onClick={handleRetry}>{it.common.retry}</Button>
               <Button onClick={() => navigate('/settings/addons')}>{it.home.openAddons}</Button>
             </div>
           }
@@ -114,11 +123,11 @@ export function HomePage(): JSX.Element {
         {allRowsEmpty && (
           <EmptyState
             icon={<Clapperboard className="h-14 w-14" />}
-            title={it.home.unavailableTitle}
+            title={anyRowError ? it.row.error : it.home.unavailableTitle}
             body={it.home.unavailableBody}
             action={
               <div className="flex flex-wrap justify-center gap-3">
-                <Button variant="primary" onClick={rows.reload}>{it.common.retry}</Button>
+                <Button variant="primary" onClick={handleRetry}>{it.common.retry}</Button>
                 <Button onClick={() => navigate('/settings/addons')}>{it.home.openAddons}</Button>
               </div>
             }
@@ -126,7 +135,7 @@ export function HomePage(): JSX.Element {
         )}
         {rows.data?.map((r, i) => (
           <CatalogRowView
-            key={r.key}
+            key={`${r.key}:${retryKey}`}
             row={r}
             eager={i === 0}
             onFirstPage={i === 0 ? handleFirstPage : undefined}

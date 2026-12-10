@@ -41,4 +41,12 @@ describe('rowReducer', () => {
     expect(s.hasMore).toBe(false)
     expect(s.items).toHaveLength(2)
   })
+  it('treats page.failed as error and keeps hasMore for retry', () => {
+    let s = rowReducer(initialRowState, { type: 'loadStart' })
+    s = rowReducer(s, { type: 'loadOk', page: { items: [], hasMore: false, nextSkip: 0, failed: true } })
+    expect(s.status).toBe('error')
+    expect(s.hasMore).toBe(true)
+    s = rowReducer(s, { type: 'loadStart' })
+    expect(s.status).toBe('loading')
+  })
 })

@@ -28,6 +28,7 @@ export function rowReducer(state: RowState, action: RowAction): RowState {
     case 'loadFail':
       return { ...state, status: 'error' }
     case 'loadOk': {
+      if (action.page.failed) return { ...state, status: 'error' }
       const seen = new Set(state.items.map((i) => i.id))
       const fresh = action.page.items.filter((i) => !seen.has(i.id))
       const advanced = action.page.nextSkip > state.skip

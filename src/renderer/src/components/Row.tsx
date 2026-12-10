@@ -366,6 +366,12 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
       .then((page) => {
         if (gen !== generation.current) return
         dispatch({ type: 'loadOk', page })
+        if (page.failed) {
+          if (isInitial && !reportedFirstPage.current && selectedGenre === initialGenre) {
+            onFirstPageRef.current?.([])
+          }
+          return
+        }
         if (isInitial && !reportedFirstPage.current && selectedGenre === initialGenre) {
           reportedFirstPage.current = true
           onFirstPageRef.current?.(page.items)
@@ -375,7 +381,6 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
         if (gen !== generation.current) return
         dispatch({ type: 'loadFail' })
         if (isInitial && !reportedFirstPage.current && selectedGenre === initialGenre) {
-          reportedFirstPage.current = true
           onFirstPageRef.current?.([])
         }
       })

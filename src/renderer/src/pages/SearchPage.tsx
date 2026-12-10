@@ -89,7 +89,8 @@ export function SearchPage(): JSX.Element {
   const confirmedQuery = urlQuery.trim()
   const results = confirmedQuery.length >= 2 && resultState?.query === confirmedQuery ? resultState.data : null
   const error = confirmedQuery.length >= 2 && errorState?.query === confirmedQuery ? errorState.message : null
-  const empty = results && results.movies.length === 0 && results.series.length === 0
+  const empty = Boolean(results && results.movies.length === 0 && results.series.length === 0)
+  const hasFailedProviders = Boolean(results?.failedProviders && results.failedProviders.length > 0)
 
   return (
     <div className="mx-auto max-w-[110rem]">
@@ -125,7 +126,19 @@ export function SearchPage(): JSX.Element {
           }
         />
       )}
-      {!loading && !error && empty && (
+      {!loading && !error && empty && hasFailedProviders && (
+        <EmptyState
+          icon={<SearchX className="h-14 w-14" />}
+          title={it.search.error}
+          body={it.search.partialError}
+          action={
+            <Button variant="primary" onClick={() => setRetryTick((t) => t + 1)}>
+              {it.common.retry}
+            </Button>
+          }
+        />
+      )}
+      {!loading && !error && empty && !hasFailedProviders && (
         <EmptyState
           icon={<SearchX className="h-14 w-14" />}
           title={it.search.none}
@@ -135,8 +148,14 @@ export function SearchPage(): JSX.Element {
           }
         />
       )}
-      {!loading && results && (
+      {!loading && results && !empty && (
         <>
+          {hasFailedProviders && (
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/15 px-5 py-3 text-base text-amber-200">
+              <span>{it.search.partialError}</span>
+              <Button onClick={() => setRetryTick((t) => t + 1)}>{it.common.retry}</Button>
+            </div>
+          )}
           <Grid title={it.search.movies} items={results.movies} />
           <Grid title={it.search.series} items={results.series} />
         </>
