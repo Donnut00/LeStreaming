@@ -30,20 +30,33 @@ function headers(value: unknown): Record<string, string> | undefined {
   return Object.fromEntries(Object.entries(object).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
 }
 
+const errorText = /\binvalid\b.*\b(?:api[ _-]?key|apikey|token)\b|\b(?:api[ _-]?key|apikey|token)\b.*\b(?:invalid|wrong|expired)\b|\baccess[ _-]?denied\b|\bexpired\b|\bunauthori[sz]ed\b|\bnot[ _-]premium\b|\bsubscription\b.*\b(?:required|ended)\b/i
+const errorUrl = /\/(?:static\/)?videos\/[\w.-]+\.mp4$/i
+// "Italian"/"English" count as audio tags only as release tags (ITALIAN, iTALiAN, italian), never as a Capitalised title word.
+const isTitleWord = (word: string): boolean => word.length > 3 && /^[A-Z][a-z]+$/.test(word)
+// Audio languages come from the label without subtitle segments ("Sub (Rus Eng)", "Subs: ...").
+const audioLabel = (label: string): string => label.replace(/\bsubs?(?:titles?)?\b.*$/gim, '')
+function detectLanguages(label: string): string[] {
+  const audio = audioLabel(label)
+  const flags = audio.match(/\p{Regional_Indicator}{2}/gu) ?? []
+  return languages.filter(([, icons, words]) => flags.some((flag) => icons.includes(flag)) ||
+    [...audio.matchAll(new RegExp(`\\b(?:${words})\\b`, 'gi'))].some((match) => !isTitleWord(match[0]))).map(([code]) => code)
+}
+
 export function parseStream(value: unknown, addonName: string): StreamCandidate | null {
   const stream = record(value)
   const url = httpUrl(stream?.url)
-  if (!stream || !url) return null
+  if (!stream || !url || errorUrl.test(new URL(url).pathname)) return null
   const hint = record(stream.behaviorHints)
   const name = text(stream.name)
   const description = text(stream.description) ?? text(stream.title)
   const filename = text(hint?.filename) ?? description?.split('\n')[0].match(/^.+\.(?:mkv|mp4|avi|m4v|webm|mov)$/i)?.[0]
+  if (errorText.test([name, description].filter(Boolean).join('\n'))) return null
   const label = [name, description, filename].filter(Boolean).join('\n').replace(/_/g, ' ')
   const size = /\b(\d+(?:[.,]\d+)?)\s*(Gi?B|Mi?B)\b/i.exec(label)
   const rawSize = hint?.videoSize
   const videoSize = typeof rawSize === 'number' && Number.isSafeInteger(rawSize) && rawSize > 0 ? rawSize : undefined
   const proxy = record(hint?.proxyHeaders)
-  const flags = label.match(/\p{Regional_Indicator}{2}/gu) ?? []
   return {
     addonName, url, title: description ?? filename ?? name ?? addonName, filename,
     sizeBytes: size ? Math.round(Number(size[1].replace(',', '.')) * 1024 ** (/^g/i.test(size[2]) ? 3 : 2)) : videoSize,
@@ -52,8 +65,8 @@ export function parseStream(value: unknown, addonName: string): StreamCandidate 
     remux: /\b(?:br)?remux\b/i.test(label),
     codec: /\b(?:hevc|[xh][ .-]?265)\b/i.test(label) ? 'HEVC' : /\b(?:avc|[xh][ .-]?264)\b/i.test(label) ? 'AVC' : /\bav1\b/i.test(label) ? 'AV1' : undefined,
     audio: audioFormats.find(([, pattern]) => pattern.test(label))?.[0],
-    languages: languages.filter(([, icons, words]) => flags.some((flag) => icons.includes(flag)) || new RegExp(`\\b(?:${words})\\b`, 'i').test(label)).map(([code]) => code),
-    cached: !/\[(?:AD|AllDebrid)\s+download\]|\b(?:uncached|not[ .-]+cached)\b/i.test(label) && (typeof hint?.cached === 'boolean' ? hint.cached : /\[AD\+\]|⚡|\bcached\b/i.test(label)),
+    languages: detectLanguages(label),
+    cached: !/⏳|⬇️|\bdownload\b|\b(?:uncached|not[ .-]+cached)\b/i.test(label) && (typeof hint?.cached === 'boolean' ? hint.cached : /\bAD\+|⚡|✅|\bcached\b/i.test(label)),
     videoHash: text(hint?.videoHash), videoSize, bingeGroup: text(hint?.bingeGroup),
     proxyHeaders: proxy ? { request: headers(proxy.request), response: headers(proxy.response) } : undefined
   }
@@ -68,10 +81,15 @@ const score = { '2160p': 4, '1080p': 3, '720p': 2, sd: 1, '?': 0 }
 export function rankStreams(candidates: StreamCandidate[], settings: Settings): StreamCandidate[] {
   const audioRank = (stream: StreamCandidate): number => {
     const index = settings.preferredAudio.findIndex((lang) => stream.languages.includes(lang))
-    return index === -1 ? settings.preferredAudio.length : index
+    if (index !== -1) return index
+    // Multi-audio and untagged releases (most English ones) come right after the preferred languages.
+    return stream.languages.length === 0 || stream.languages.includes('mul') ? settings.preferredAudio.length : settings.preferredAudio.length + 1
   }
   const seen = new Set<string>()
-  return candidates.filter((stream) => score[stream.resolution] <= score[settings.player.maxQuality])
+  // maxQuality is a preference: when nothing fits under the cap, keep the lowest tier above it.
+  const within = candidates.filter((stream) => score[stream.resolution] <= score[settings.player.maxQuality])
+  const lowestAbove = Math.min(...candidates.map((stream) => score[stream.resolution]))
+  return (within.length ? within : candidates.filter((stream) => score[stream.resolution] === lowestAbove))
     .sort((a, b) => Number(b.cached) - Number(a.cached) || audioRank(a) - audioRank(b) ||
       (settings.player.hdr ? 0 : Number(!!a.hdr) - Number(!!b.hdr)) || score[b.resolution] - score[a.resolution] ||
       Number(b.remux) - Number(a.remux) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
