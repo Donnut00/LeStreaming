@@ -24,17 +24,19 @@ let mainWindow: BrowserWindow | null = null
 let settingsStore: SettingsStore | null = null
 // --- WP3 wiring ---
 let wp3Module: Wp3Module | null = null
-let playerClosedForQuit = false
-let quitInProgress = false
 // --- end WP3 wiring ---
+let quitInProgress = false
+let quitReady = false
+// Every persistent store registers here so the single before-quit handler can flush them all.
+const storeFlushers: Array<() => Promise<void>> = []
 
 app.whenReady().then(() => {
   const userDataDir = app.getPath('userData')
   settingsStore = createSettingsStore({ filePath: join(userDataDir, 'settings.json') })
-  const secretStore = createSecretStore({
-    filePath: join(userDataDir, 'secrets.json'),
-    crypto: createElectronSafeStorageCrypto(safeStorage)
-  })
+  const crypto = createElectronSafeStorageCrypto(safeStorage)
+  const secretStore = createSecretStore({ filePath: join(userDataDir, 'secrets.json'), crypto })
+
+  storeFlushers.push(() => settingsStore!.flush(), () => secretStore.flush())
 
   const broadcast: <E extends LeEventName>(event: E, payload: LeEvents[E]) => void = (event, payload) => {
     for (const window of BrowserWindow.getAllWindows()) sendIpcEvent(window.webContents, event, payload)
@@ -48,9 +50,11 @@ app.whenReady().then(() => {
     settings: settingsStore,
     secrets: secretStore,
     request: net.fetch,
+    crypto,
     traktToken: () => traktToken(),
     emit: broadcast
   })
+  storeFlushers.push(() => wp1Module.services.library.flush(), () => wp1Module.services.registry.flush())
   // --- end WP1 wiring ---
 
   // --- WP2 wiring ---
@@ -113,24 +117,24 @@ app.whenReady().then(() => {
   })
 })
 
+// ONE before-quit handler: hold the quit, close the player (mpv killed first, then progress/scrobble
+// with a timeout, so no mpv.exe is ever left behind), then flush every store, then quit for real.
 app.on('before-quit', (event) => {
-  // --- WP3 wiring ---
-  // Hold the quit until the player session is closed once (mpv killed first, then
-  // progress/scrobble with a timeout), so no mpv.exe is ever left behind.
-  if (wp3Module && !playerClosedForQuit) {
-    event.preventDefault()
-    if (quitInProgress) return
-    quitInProgress = true
-    const session = wp3Module.session
-    void withTimeout(session.close(), 5000).finally(() => {
-      session.killNow()
-      playerClosedForQuit = true
-      app.quit()
-    })
-    return
-  }
-  // --- end WP3 wiring ---
-  void settingsStore?.flush()
+  if (quitReady) return
+  event.preventDefault()
+  if (quitInProgress) return
+  quitInProgress = true
+  void (async () => {
+    // --- WP3 wiring ---
+    const session = wp3Module?.session
+    if (session) await withTimeout(session.close(), 5000)
+    session?.killNow()
+    // --- end WP3 wiring ---
+    await withTimeout(Promise.allSettled(storeFlushers.map((flush) => flush())), 5000)
+  })().finally(() => {
+    quitReady = true
+    app.quit()
+  })
 })
 
 // --- WP3 wiring ---

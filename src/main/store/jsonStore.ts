@@ -2,9 +2,9 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
-interface Envelope<T> {
+interface Envelope<D> {
   schemaVersion: number
-  data: T
+  data: D
 }
 
 export interface JsonStoreOptions<T> {
@@ -15,6 +15,10 @@ export interface JsonStoreOptions<T> {
   /** Test seam for the final atomic rename. */
   renameFile?: (from: string, to: string) => Promise<void>
   migrate?: (rawData: unknown, fromVersion: number) => T
+  /** Transforms the data just before it is written (e.g. encrypting fields). */
+  encode?: (data: T) => unknown
+  /** Inverse of encode, applied to data stored with the current schemaVersion. */
+  decode?: (raw: unknown) => T
 }
 
 export interface JsonStore<T> {
@@ -33,7 +37,7 @@ function loadInitial<T>(options: JsonStoreOptions<T>): T {
     return clone(options.defaults)
   }
   try {
-    const parsed = JSON.parse(readFileSync(options.filePath, 'utf8')) as Partial<Envelope<T>>
+    const parsed = JSON.parse(readFileSync(options.filePath, 'utf8')) as Partial<Envelope<unknown>>
     if (typeof parsed !== 'object' || parsed === null || !('data' in parsed)) {
       return clone(options.defaults)
     }
@@ -41,7 +45,7 @@ function loadInitial<T>(options: JsonStoreOptions<T>): T {
     if (version !== options.schemaVersion && options.migrate) {
       return options.migrate(parsed.data, version)
     }
-    return parsed.data as T
+    return options.decode ? options.decode(parsed.data) : parsed.data as T
   } catch {
     return clone(options.defaults)
   }
@@ -59,9 +63,9 @@ export function createJsonStore<T>(options: JsonStoreOptions<T>): JsonStore<T> {
   const transient = (error: unknown): boolean => ['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException)?.code ?? '')
 
   const writeNow = async (): Promise<void> => {
-    const snapshot: Envelope<T> = {
+    const snapshot: Envelope<unknown> = {
       schemaVersion: options.schemaVersion,
-      data: clone(state)
+      data: options.encode ? options.encode(clone(state)) : clone(state)
     }
     const written = version
     mkdirSync(dirname(options.filePath), { recursive: true })

@@ -164,6 +164,7 @@ export function createLibrary({ filePath, meta, changed, now = Date.now }: Libra
       const ids = await lookupIds(id)
       return Object.values(store.get().progress).filter((p) => ids.has(p.metaId))
     },
+    flush: () => store.flush(),
     async getHistory() { return store.get().history.sort((a, b) => b.watchedAt - a.watchedAt) },
     async getStats() { return stats(store.get(), now()) }
   }

@@ -15,7 +15,8 @@ export function injectKey(config: Config, key: string | null): Config {
   const services = Array.isArray(config.services) ? [...config.services as unknown[]] : []
   const index = services.findIndex((entry) => record(entry)?.id === 'alldebrid')
   const current = record(services[index])
-  const { apiKey: _old, ...otherCredentials } = record(current?.credentials) ?? {}
+  const otherCredentials = { ...record(current?.credentials) }
+  delete otherCredentials.apiKey
   const entry = { ...current, id: 'alldebrid', enabled: !!key, credentials: key ? { ...otherCredentials, apiKey: key } : otherCredentials }
   if (index >= 0) services[index] = entry
   else services.push(entry)

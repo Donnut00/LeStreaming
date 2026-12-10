@@ -33,7 +33,8 @@ export interface SettingsStoreOptions {
 function withoutUuid<T>(settings: T): T {
   const aio = (settings as { aiostreams?: Record<string, unknown> }).aiostreams
   if (!aio || !('uuid' in aio)) return settings
-  const { uuid: _uuid, ...rest } = aio
+  const rest = { ...aio }
+  delete rest.uuid
   return { ...settings, aiostreams: rest } as T
 }
 

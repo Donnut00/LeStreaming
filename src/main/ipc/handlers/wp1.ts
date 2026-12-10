@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import type { LeEvents } from '@shared/ipc'
 import type { InstalledAddon } from '@shared/types'
 import type { SettingsReader } from '../../services'
-import type { SecretStore } from '../../store/secrets'
+import type { SecretCrypto, SecretStore } from '../../store/secrets'
 import { createAddonClient, type FetchJsonTransport } from '../../addons/client'
 import { CINEMETA, TMDB, TRAKT } from '../../addons/manifests'
 import { createAddonRegistry } from '../../addons/registry'
@@ -21,15 +21,17 @@ interface Wp1Deps {
   request?: FetchJsonTransport
   /** Returns a non-expired Trakt access token (refreshing when needed). */
   traktToken?: () => Promise<string | null>
+  /** Encrypts addon manifest URLs at rest. */
+  crypto?: SecretCrypto
 }
 
 // Keep the existing renderer contract, but never send private installation URLs over IPC.
 export const publicAddon = (addon: InstalledAddon): InstalledAddon => ({ ...addon, manifestUrl: '' })
 
-export function createWp1Module({ userDataDir, settings, secrets, emit, request = fetch, traktToken }: Wp1Deps) {
+export function createWp1Module({ userDataDir, settings, secrets, emit, request = fetch, traktToken, crypto }: Wp1Deps) {
   const client = createAddonClient(request)
   const registry = createAddonRegistry({
-    filePath: join(userDataDir, 'addons.json'), fetchManifest: client.fetchManifest, changed: () => {
+    filePath: join(userDataDir, 'addons.json'), fetchManifest: client.fetchManifest, crypto, changed: () => {
       meta.invalidate()
       catalogs.invalidate()
       emit('addons:changed', {})

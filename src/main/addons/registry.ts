@@ -1,6 +1,7 @@
 import type { InstalledAddon, StremioManifest } from '@shared/types'
 import type { AddonRegistryService, AddonResource } from '../services'
 import { createJsonStore } from '../store/jsonStore'
+import type { SecretCrypto } from '../store/secrets'
 import { manifestUrl } from './client'
 import { seeds } from './manifests'
 import { orderByIds } from './order'
@@ -9,6 +10,8 @@ export interface RegistryDeps {
   filePath: string
   fetchManifest(url: string, name?: string): Promise<StremioManifest>
   changed(): void
+  /** When given (and available), manifest URLs (they embed API keys) are encrypted in addons.json. */
+  crypto?: SecretCrypto
 }
 
 export function supportsResource(addon: InstalledAddon, resource: AddonResource, type?: string, id?: string): boolean {
@@ -20,11 +23,26 @@ export function supportsResource(addon: InstalledAddon, resource: AddonResource,
   })
 }
 
-export function createAddonRegistry({ filePath, fetchManifest, changed }: RegistryDeps): AddonRegistryService & {
+const ENC = 'enc:'
+
+export function createAddonRegistry({ filePath, fetchManifest, changed, crypto }: RegistryDeps): AddonRegistryService & {
   toggle(id: string, enabled: boolean): Promise<InstalledAddon>
   reorder(ids: string[]): Promise<InstalledAddon[]>
+  flush(): Promise<void>
 } {
-  const store = createJsonStore<InstalledAddon[] | null>({ filePath, defaults: null, schemaVersion: 1 })
+  const protect = crypto?.isAvailable() ? crypto : undefined
+  let legacy = false
+  const store = createJsonStore<InstalledAddon[] | null>({
+    filePath, defaults: null, schemaVersion: 2,
+    // v1 held plaintext URLs: accept them and rewrite encrypted below.
+    migrate: (raw) => { legacy = true; return Array.isArray(raw) ? raw as InstalledAddon[] : null },
+    encode: (addons) => addons && protect ? addons.map((a) => a.manifestUrl ? { ...a, manifestUrl: ENC + protect.encrypt(a.manifestUrl) } : a) : addons,
+    decode: (raw) => !Array.isArray(raw) ? null : (raw as InstalledAddon[]).map((a) => {
+      if (!a.manifestUrl.startsWith(ENC)) return a
+      try { return { ...a, manifestUrl: protect!.decrypt(a.manifestUrl.slice(ENC.length)) } } catch { return { ...a, manifestUrl: '' } }
+    })
+  })
+  if (legacy && protect && store.get() !== null) store.set(store.get())
   const ready = store.get() !== null ? Promise.resolve() : Promise.all(seeds.map(async ({ url, fallback }, order): Promise<InstalledAddon> => {
     const manifest = url ? await fetchManifest(url, fallback.name).catch(() => fallback) : fallback
     return { id: manifest.id, manifestUrl: url, manifest, enabled: true, kind: url ? 'stremio' : 'native', order, configurable: Boolean(manifest.behaviorHints?.configurable) }
@@ -76,6 +94,7 @@ export function createAddonRegistry({ filePath, fetchManifest, changed }: Regist
       })
       return next.find((a) => a.id === id)!
     },
-    reorder: (ids) => commit((addons) => orderByIds(addons, ids))
+    reorder: (ids) => commit((addons) => orderByIds(addons, ids)),
+    flush: () => store.flush()
   }
 }
