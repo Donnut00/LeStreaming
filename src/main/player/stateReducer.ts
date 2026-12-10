@@ -115,7 +115,24 @@ export function isHdrGamma(gamma: unknown): boolean {
 
 export interface ReduceContext {
   hdrEnabled: boolean
+  /** Gamma of the decoded source (video-params). */
   lastVideoGamma?: string | null
+  /** Gamma of the actual output (video-target-params); null/undefined = unknown. */
+  lastTargetGamma?: string | null
+}
+
+/**
+ * HDR indicator: HDR enabled in settings AND the source is PQ/HLG AND, when known,
+ * the output is PQ/HLG too (tone-mapping to an SDR display is not "HDR active").
+ */
+export function computeHdrActive(
+  hdrEnabled: boolean,
+  sourceGamma: unknown,
+  targetGamma?: unknown
+): boolean {
+  if (!hdrEnabled || !isHdrGamma(sourceGamma)) return false
+  if (typeof targetGamma !== 'string') return true
+  return isHdrGamma(targetGamma)
 }
 
 export function reduceMpvProperty(
@@ -198,8 +215,30 @@ export function reduceMpvProperty(
       return {
         ...state,
         hdrEnabled: context.hdrEnabled,
-        hdrActive: context.hdrEnabled && isHdrGamma(gamma)
+        hdrActive: computeHdrActive(context.hdrEnabled, gamma, context.lastTargetGamma)
       }
+    }
+    case 'video-target-params': {
+      // Actual output colorspace: HDR is only "active" when mpv outputs PQ/HLG.
+      return {
+        ...state,
+        hdrEnabled: context.hdrEnabled,
+        hdrActive: computeHdrActive(
+          context.hdrEnabled,
+          context.lastVideoGamma,
+          context.lastTargetGamma
+        )
+      }
+    }
+    case 'eof-reached': {
+      if (data === true) {
+        if (!state.fileLoaded || state.status === 'error') return state
+        return { ...state, status: 'ended', paused: true }
+      }
+      if (data === false && state.status === 'ended') {
+        return { ...state, status: state.paused ? 'paused' : 'playing' }
+      }
+      return state
     }
     default:
       return state

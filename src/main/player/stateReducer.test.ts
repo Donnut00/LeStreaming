@@ -102,4 +102,46 @@ describe('player stateReducer', () => {
     expect(errored.status).toBe('error')
     expect(errored.error).toContain('Impossibile riprodurre')
   })
+
+  it('treats eof-reached=true as ended once loaded, and ignores it before load (#1)', () => {
+    const ctx = { hdrEnabled: true }
+    const loading = createInitialPlayerState()
+    expect(reduceMpvProperty(loading, 'eof-reached', true, ctx).status).toBe('loading')
+
+    const playing = reduceFileLoaded(loading)
+    const ended = reduceMpvProperty(playing, 'eof-reached', true, ctx)
+    expect(ended.status).toBe('ended')
+    expect(ended.paused).toBe(true)
+    // pause=true arriving after eof keeps "ended"
+    expect(reduceMpvProperty(ended, 'pause', true, ctx).status).toBe('ended')
+    // eof-reached reset to false (new file / seek back) leaves ended
+    expect(reduceMpvProperty(ended, 'eof-reached', false, ctx).status).not.toBe('ended')
+    // false while playing is a no-op
+    expect(reduceMpvProperty(playing, 'eof-reached', false, ctx)).toBe(playing)
+  })
+
+  it('hdrActive requires HDR enabled, PQ/HLG source and (when known) PQ/HLG output (#14)', () => {
+    let state = reduceFileLoaded(createInitialPlayerState())
+    state = reduceMpvProperty(state, 'video-params', { gamma: 'pq' }, { hdrEnabled: true })
+    expect(state.hdrActive).toBe(true)
+    // SDR output (tone-mapped): not active
+    state = reduceMpvProperty(state, 'video-target-params', { gamma: 'gamma2.2' }, {
+      hdrEnabled: true,
+      lastVideoGamma: 'pq',
+      lastTargetGamma: 'gamma2.2'
+    })
+    expect(state.hdrActive).toBe(false)
+    state = reduceMpvProperty(state, 'video-target-params', { gamma: 'pq' }, {
+      hdrEnabled: true,
+      lastVideoGamma: 'pq',
+      lastTargetGamma: 'pq'
+    })
+    expect(state.hdrActive).toBe(true)
+    state = reduceMpvProperty(state, 'video-target-params', { gamma: 'pq' }, {
+      hdrEnabled: false,
+      lastVideoGamma: 'pq',
+      lastTargetGamma: 'pq'
+    })
+    expect(state.hdrActive).toBe(false)
+  })
 })
