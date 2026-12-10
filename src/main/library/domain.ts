@@ -24,6 +24,7 @@ export function continueWatching(data: LibraryData, now: number): ContinueWatchi
   const lastWatched = new Map<string, number>()
   for (const item of Object.values(data.watched)) lastWatched.set(item.metaId, Math.max(item.watchedAt, lastWatched.get(item.metaId) ?? 0))
   const newestOfSeries = new Map<string, ContinueWatchingItem>()
+  const superseded = new Map<string, ContinueWatchingItem>()
   for (const p of Object.values(data.progress)) {
     const snapshot = data.meta[p.metaId]
     if (!snapshot || data.watched[p.videoId] || pct(p) < 0.05 || isWatched(p)) continue
@@ -35,7 +36,7 @@ export function continueWatching(data: LibraryData, now: number): ContinueWatchi
   }
   for (const [metaId, item] of newestOfSeries) {
     // ...unless a later episode was finished afterwards: then the next episode is suggested instead.
-    if ((lastWatched.get(metaId) ?? 0) > item.updatedAt) continue
+    if ((lastWatched.get(metaId) ?? 0) > item.updatedAt) { superseded.set(metaId, item); continue }
     ongoing.push(item)
     ongoingSeries.add(metaId)
   }
@@ -50,10 +51,13 @@ export function continueWatching(data: LibraryData, now: number): ContinueWatchi
     const ordered = (videos ?? []).filter((e) => e.season > 0).sort(episodeOrder)
     let last = ordered.length - 1
     while (last >= 0 && !data.watched[ordered[last].id]) last--
-    if (last < 0) continue
+    // When no successor can be built, the unfinished episode stays resumable instead of vanishing.
+    const keepInProgress = (): void => { const item = superseded.get(metaId); if (item) ongoing.push(item) }
+    if (last < 0) { keepInProgress(); continue }
     const nextEpisode = ordered.slice(last + 1).find((v) => !v.released || !(Date.parse(v.released) > now))
-    if (!nextEpisode) continue
+    if (!nextEpisode) { keepInProgress(); continue }
     next.push({ meta, videoId: nextEpisode.id, nextEpisode, updatedAt })
+    superseded.delete(metaId)
   }
   return [...ongoing.sort(newest), ...next.sort(newest)]
 }

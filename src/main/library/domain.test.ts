@@ -47,3 +47,11 @@ it('a more recently watched episode supersedes an older unfinished one (core#9)'
   state.watched['tt9:1:2'] = { metaId: 'tt9', videoId: 'tt9:1:2', watchedAt: 200 }
   expect(d.continueWatching(state, 300)).toMatchObject([{ videoId: 'tt9:1:3', nextEpisode: episode(3) }])
 })
+
+it('keeps the in-progress episode when the finished one has no next episode (N10)', () => {
+  const state = d.blankLibrary()
+  state.meta.tt9 = { meta, videos: [episode(1), episode(2)] }
+  state.progress['tt9:1:1'] = { ...progress(40), videoId: 'tt9:1:1', updatedAt: 100 }
+  state.watched['tt9:1:2'] = { metaId: 'tt9', videoId: 'tt9:1:2', watchedAt: 200 }
+  expect(d.continueWatching(state, 300)).toMatchObject([{ videoId: 'tt9:1:1', progress: { positionSec: 40 } }])
+})
