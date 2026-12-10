@@ -7,6 +7,8 @@ interface NextEpisodeCardProps {
   episode: Episode
   countdownSec: number | null
   loading: boolean
+  /** Italian error shown when the next episode could not be resolved (autoplay is stopped). */
+  error?: string | null
   onPlayNow: () => void
   onCancel: () => void
 }
@@ -15,6 +17,7 @@ export function NextEpisodeCard({
   episode,
   countdownSec,
   loading,
+  error,
   onPlayNow,
   onCancel
 }: NextEpisodeCardProps): JSX.Element {
@@ -24,14 +27,14 @@ export function NextEpisodeCard({
       className="absolute bottom-32 right-8 z-20 flex w-[410px] max-w-[90vw] flex-col gap-4 rounded-2xl border border-white/20 bg-[#12121a]/95 p-5 text-white shadow-2xl backdrop-blur-xl"
     >
       <div className="flex items-center justify-between">
-        <span className="text-sm font-bold uppercase tracking-wider text-accent">
+        <span className="text-base font-bold uppercase tracking-wider text-accent">
           {playerStrings.nextEpisodeHeading}
         </span>
         <button
           type="button"
           onClick={onCancel}
           aria-label={playerStrings.cancel}
-          className="rounded-full p-1 text-white/70 hover:bg-white/15 hover:text-white"
+          className="flex h-12 w-12 items-center justify-center rounded-full text-white/70 hover:bg-white/15 hover:text-white"
         >
           <X className="h-5 w-5" />
         </button>
@@ -55,8 +58,13 @@ export function NextEpisodeCard({
           <div className="line-clamp-2 text-base font-bold">
             {formatEpisodeSubtitle(episode)}
           </div>
-          {countdownSec !== null && !loading && (
-            <div className="mt-1 text-sm text-white/75">
+          {error && !loading && (
+            <div role="alert" className="mt-1 text-base font-semibold text-red-300">
+              {error}
+            </div>
+          )}
+          {countdownSec !== null && !loading && !error && (
+            <div className="mt-1 text-base text-white/75">
               {playerStrings.startingIn(countdownSec)}
             </div>
           )}

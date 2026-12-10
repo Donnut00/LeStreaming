@@ -70,7 +70,7 @@ export function EpisodesDrawer({
           type="button"
           onClick={onClose}
           aria-label={playerStrings.close}
-          className="rounded-full p-2 text-white/75 hover:bg-white/15 hover:text-white"
+          className="flex h-12 w-12 items-center justify-center rounded-full text-white/75 hover:bg-white/15 hover:text-white"
         >
           <X className="h-6 w-6" />
         </button>
@@ -83,7 +83,7 @@ export function EpisodesDrawer({
               key={s}
               type="button"
               onClick={() => setSelectedSeason(s)}
-              className={`shrink-0 rounded-xl px-4 py-2 text-sm font-bold transition ${
+              className={`shrink-0 rounded-xl px-5 py-3 text-base font-bold transition ${
                 s === selectedSeason
                   ? 'bg-accent text-white'
                   : 'bg-white/10 text-white/80 hover:bg-white/20'
@@ -96,7 +96,7 @@ export function EpisodesDrawer({
       )}
 
       {resolveError && (
-        <div className="mx-6 mt-4 rounded-xl border border-red-500/40 bg-red-500/15 px-4 py-3 text-sm text-red-100">
+        <div className="mx-6 mt-4 rounded-xl border border-red-500/40 bg-red-500/15 px-4 py-3 text-base text-red-100">
           {resolveError}
         </div>
       )}
@@ -161,7 +161,7 @@ export function EpisodesDrawer({
                 </div>
 
                 <div className="flex min-w-0 flex-1 flex-col justify-center">
-                  <div className="flex items-center gap-2 text-xs font-bold text-white/70">
+                  <div className="flex items-center gap-2 text-base font-bold text-white/70">
                     <span>E{ep.episode}</span>
                     {ep.runtimeMin ? (
                       <span>· {playerStrings.minutesShort(ep.runtimeMin)}</span>
@@ -177,12 +177,12 @@ export function EpisodesDrawer({
                     {ep.title}
                   </div>
                   {isCurrent && (
-                    <span className="mt-1 inline-block w-fit rounded bg-accent px-2 py-0.5 text-xs font-bold text-white">
+                    <span className="mt-1 inline-block w-fit rounded bg-accent px-2 py-0.5 text-base font-bold text-white">
                       {playerStrings.nowPlaying}
                     </span>
                   )}
                   {isResolving && (
-                    <span className="mt-1 text-xs font-semibold text-white/80">
+                    <span className="mt-1 text-base font-semibold text-white/80">
                       {playerStrings.resolvingStream}
                     </span>
                   )}

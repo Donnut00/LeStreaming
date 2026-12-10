@@ -42,7 +42,9 @@ import {
   formatRemainingTime,
   formatTime,
   getActiveSkipSegment,
+  getAutoplayStep,
   getNextSubTrackId,
+  getRetryStartAt,
   isInNextEpisodeWindow,
   mergeSkipSegments,
   pickStreamForBinge,
@@ -74,6 +76,10 @@ const INITIAL_STATE: PlayerState = {
 
 const AUTO_HIDE_DELAY_MS = 3000
 const NEXT_EPISODE_COUNTDOWN_SEC = 10
+// Slow double-clicks (elderly users) must not pause before toggling fullscreen.
+const SURFACE_CLICK_DELAY_MS = 350
+const SUB_STYLE_LIVE_INTERVAL_MS = 100
+const SETTINGS_SAVE_DEBOUNCE_MS = 400
 
 type OpenPanel = 'tracks' | 'episodes' | null
 
@@ -101,6 +107,8 @@ export function PlayerOverlay(): JSX.Element {
   const [remoteSegments, setRemoteSegments] = useState<SkipSegments | null>(null)
   const [dismissedNextForSeq, setDismissedNextForSeq] = useState<number | null>(null)
   const [countdownSec, setCountdownSec] = useState<number | null>(null)
+  // Session for which automatic next-episode resolution failed: autoplay stays stopped.
+  const [autoplayFailedForSeq, setAutoplayFailedForSeq] = useState<number | null>(null)
 
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -108,6 +116,11 @@ export function PlayerOverlay(): JSX.Element {
   const autoSubCheckedSeqRef = useRef<number>(-1)
   const skipFetchedKeyRef = useRef<string>('')
   const countdownRunningRef = useRef(false)
+  const windowDragRef = useRef<{ kind: 'move' | 'resize'; x: number; y: number } | null>(null)
+  const latestStyleRef = useRef<SubStyle | null>(null)
+  const styleLiveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const styleSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const styleLastLiveAtRef = useRef(0)
 
   const sendCommand = useCallback((cmd: PlayerCommand): void => {
     void window.api.playerCommand(cmd).catch(() => {})
@@ -353,12 +366,19 @@ export function PlayerOverlay(): JSX.Element {
       if (!session) return
       setResolvingEpisodeId(episode.id)
       setEpisodeResolveError(null)
+      // Any resolution failure stops the automatic countdown for this session and shows the
+      // Italian error card; the user decides whether to retry (no endless stream searches).
+      const failResolution = (): void => {
+        setEpisodeResolveError(playerStrings.streamNotFound)
+        setCountdownSec(null)
+        countdownRunningRef.current = false
+        setAutoplayFailedForSeq(lastSessionSeqRef.current)
+      }
       try {
         const streams = await window.api.streamsFind('series', episode.id)
         const chosen = pickStreamForBinge(streams, session.stream.bingeGroup)
         if (!chosen) {
-          setEpisodeResolveError(playerStrings.streamNotFound)
-          setResolvingEpisodeId(null)
+          failResolution()
           return
         }
         const nextReq: PlayRequest = {
@@ -374,7 +394,7 @@ export function PlayerOverlay(): JSX.Element {
         countdownRunningRef.current = false
         await window.api.playerOpen(nextReq)
       } catch {
-        setEpisodeResolveError(playerStrings.streamNotFound)
+        failResolution()
       } finally {
         setResolvingEpisodeId(null)
       }
@@ -390,8 +410,10 @@ export function PlayerOverlay(): JSX.Element {
       isInNextEpisodeWindow(mergedSegments, state.positionSec, state.durationSec))
 
   // Next episode 10-second autoplay countdown
+  const autoplayBlocked = autoplayFailedForSeq === (state.sessionSeq ?? 0)
+
   useEffect(() => {
-    if (!showNextEpisodeCard || !nextEpisode || !settings.player.autoplayNext) {
+    if (!showNextEpisodeCard || !nextEpisode || !settings.player.autoplayNext || autoplayBlocked) {
       setCountdownSec(null)
       countdownRunningRef.current = false
       return
@@ -400,12 +422,19 @@ export function PlayerOverlay(): JSX.Element {
       countdownRunningRef.current = true
       setCountdownSec(NEXT_EPISODE_COUNTDOWN_SEC)
     }
-  }, [showNextEpisodeCard, nextEpisode, settings.player.autoplayNext])
+  }, [showNextEpisodeCard, nextEpisode, settings.player.autoplayNext, autoplayBlocked])
 
   useEffect(() => {
-    if (countdownSec === null || !nextEpisode || resolvingEpisodeId !== null) return
-    if (state.paused && state.status !== 'ended') return
-    if (countdownSec <= 0) {
+    const step = getAutoplayStep({
+      countdownSec,
+      hasNext: nextEpisode !== null,
+      resolving: resolvingEpisodeId !== null,
+      hasError: autoplayBlocked,
+      paused: state.paused,
+      status: state.status
+    })
+    if (step === 'idle' || step === 'wait' || !nextEpisode) return
+    if (step === 'play') {
       void playEpisode(nextEpisode)
       return
     }
@@ -413,7 +442,15 @@ export function PlayerOverlay(): JSX.Element {
       setCountdownSec((prev) => (prev !== null ? prev - 1 : null))
     }, 1000)
     return () => clearTimeout(timer)
-  }, [countdownSec, nextEpisode, playEpisode, resolvingEpisodeId, state.paused, state.status])
+  }, [
+    autoplayBlocked,
+    countdownSec,
+    nextEpisode,
+    playEpisode,
+    resolvingEpisodeId,
+    state.paused,
+    state.status
+  ])
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -470,9 +507,8 @@ export function PlayerOverlay(): JSX.Element {
             setOpenPanel(null)
           } else if (state.fullscreen) {
             sendCommand({ type: 'setFullscreen', enabled: false })
-          } else {
-            void window.api.playerClose()
           }
+          // Esc never leaves the player by accident: use the "Indietro" button.
           break
         default:
           break
@@ -502,7 +538,7 @@ export function PlayerOverlay(): JSX.Element {
     clickTimerRef.current = setTimeout(() => {
       clickTimerRef.current = null
       sendCommand({ type: 'togglePause' })
-    }, 180)
+    }, SURFACE_CLICK_DELAY_MS)
   }
 
   const handleSurfaceDoubleClick = (): void => {
@@ -513,15 +549,84 @@ export function PlayerOverlay(): JSX.Element {
     sendCommand({ type: 'toggleFullscreen' })
   }
 
+  // Live preview to mpv at most every ~100 ms; disk write debounced to ~400 ms.
+  const sendLiveStyle = useCallback((): void => {
+    if (styleLiveTimerRef.current) {
+      clearTimeout(styleLiveTimerRef.current)
+      styleLiveTimerRef.current = null
+    }
+    if (!latestStyleRef.current) return
+    styleLastLiveAtRef.current = Date.now()
+    sendCommand({ type: 'setSubStyle', style: latestStyleRef.current })
+  }, [sendCommand])
+
+  const flushStyleSave = useCallback((): void => {
+    if (styleSaveTimerRef.current) {
+      clearTimeout(styleSaveTimerRef.current)
+      styleSaveTimerRef.current = null
+      if (latestStyleRef.current) {
+        void window.api.settingsUpdate({ subStyle: latestStyleRef.current }).catch(() => {})
+      }
+    }
+    if (styleLiveTimerRef.current) sendLiveStyle()
+  }, [sendLiveStyle])
+
+  useEffect(() => flushStyleSave, [flushStyleSave])
+
   const handleSubStyleChange = (patch: Partial<SubStyle>): void => {
-    const nextSubStyle: SubStyle = { ...settings.subStyle, ...patch }
+    const nextSubStyle: SubStyle = { ...(latestStyleRef.current ?? settings.subStyle), ...patch }
+    latestStyleRef.current = nextSubStyle
     setSettings((prev) => ({ ...prev, subStyle: nextSubStyle }))
-    sendCommand({ type: 'setSubStyle', style: nextSubStyle })
-    void window.api.settingsUpdate({ subStyle: nextSubStyle }).catch(() => {})
+
+    const sinceLive = Date.now() - styleLastLiveAtRef.current
+    if (sinceLive >= SUB_STYLE_LIVE_INTERVAL_MS) {
+      sendLiveStyle()
+    } else if (!styleLiveTimerRef.current) {
+      styleLiveTimerRef.current = setTimeout(sendLiveStyle, SUB_STYLE_LIVE_INTERVAL_MS - sinceLive)
+    }
+
+    if (styleSaveTimerRef.current) clearTimeout(styleSaveTimerRef.current)
+    styleSaveTimerRef.current = setTimeout(() => {
+      styleSaveTimerRef.current = null
+      if (latestStyleRef.current) {
+        void window.api.settingsUpdate({ subStyle: latestStyleRef.current }).catch(() => {})
+      }
+    }, SETTINGS_SAVE_DEBOUNCE_MS)
+  }
+
+  // Frameless transparent player window: drag/resize driven from the overlay.
+  const startWindowDrag = (kind: 'move' | 'resize', e: React.PointerEvent<HTMLElement>): void => {
+    if (state.fullscreen) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    windowDragRef.current = { kind, x: e.screenX, y: e.screenY }
+  }
+
+  const moveWindowDrag = (e: React.PointerEvent<HTMLElement>): void => {
+    const drag = windowDragRef.current
+    if (!drag) return
+    const dx = e.screenX - drag.x
+    const dy = e.screenY - drag.y
+    if (dx === 0 && dy === 0) return
+    windowDragRef.current = { ...drag, x: e.screenX, y: e.screenY }
+    sendCommand(
+      drag.kind === 'move'
+        ? { type: 'moveWindowBy', dx, dy }
+        : { type: 'resizeWindowBy', dw: dx, dh: dy }
+    )
+  }
+
+  const endWindowDrag = (e: React.PointerEvent<HTMLElement>): void => {
+    if (!windowDragRef.current) return
+    windowDragRef.current = null
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    }
   }
 
   const handleVolumeWheel = (e: React.WheelEvent<HTMLDivElement>): void => {
-    e.preventDefault()
+    // React wheel listeners are passive: preventDefault() is not allowed (and not needed here).
     e.stopPropagation()
     const delta = e.deltaY < 0 ? 5 : -5
     sendCommand({ type: 'setVolume', volume: Math.max(0, Math.min(130, state.volume + delta)) })
@@ -546,8 +651,16 @@ export function PlayerOverlay(): JSX.Element {
       {/* Top gradient bar */}
       <div
         onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => {
+          // Drag the window from the empty part of the top bar (buttons keep their click).
+          if ((e.target as HTMLElement).closest('button')) return
+          startWindowDrag('move', e)
+        }}
+        onPointerMove={moveWindowDrag}
+        onPointerUp={endWindowDrag}
+        onPointerCancel={endWindowDrag}
         className={`absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/85 via-black/45 to-transparent px-8 pt-6 pb-16 transition-opacity duration-200 ${
-          showUi ? 'opacity-100' : 'pointer-events-none opacity-0'
+          showUi ? 'opacity-100' : 'invisible pointer-events-none opacity-0'
         }`}
       >
         <div className="flex min-w-0 items-center gap-5">
@@ -574,7 +687,7 @@ export function PlayerOverlay(): JSX.Element {
 
         <div className="flex shrink-0 items-center gap-3">
           {state.hdrActive && (
-            <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/25 px-3.5 py-2 text-sm font-bold text-amber-200 ring-1 ring-amber-400/50 backdrop-blur-md">
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/25 px-3.5 py-2 text-base font-bold text-amber-200 ring-1 ring-amber-400/50 backdrop-blur-md">
               <Sparkles className="h-4 w-4" />
               {playerStrings.hdrActive}
             </span>
@@ -613,7 +726,7 @@ export function PlayerOverlay(): JSX.Element {
       ) : state.status !== 'error' ? (
         <div
           className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center transition-opacity duration-200 ${
-            showUi && openPanel === null ? 'opacity-100' : 'opacity-0'
+            showUi && openPanel === null ? 'opacity-100' : 'invisible opacity-0'
           }`}
         >
           <button
@@ -657,6 +770,7 @@ export function PlayerOverlay(): JSX.Element {
           episode={nextEpisode}
           countdownSec={countdownSec}
           loading={resolvingEpisodeId === nextEpisode.id}
+          error={episodeResolveError}
           onPlayNow={() => void playEpisode(nextEpisode)}
           onCancel={() => {
             setDismissedNextForSeq(state.sessionSeq ?? 0)
@@ -715,7 +829,7 @@ export function PlayerOverlay(): JSX.Element {
       <div
         onClick={(e) => e.stopPropagation()}
         className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-8 pt-16 pb-6 transition-opacity duration-200 ${
-          showUi ? 'opacity-100' : 'pointer-events-none opacity-0'
+          showUi ? 'opacity-100' : 'invisible pointer-events-none opacity-0'
         }`}
       >
         <SeekBar
@@ -790,9 +904,9 @@ export function PlayerOverlay(): JSX.Element {
                   }
                   sendCommand({ type: 'setVolume', volume: val })
                 }}
-                className="h-2 w-28 cursor-pointer accent-accent"
+                className="h-11 w-28 cursor-pointer accent-accent"
               />
-              <span className="w-10 text-right text-sm font-semibold tabular-nums text-white/85">
+              <span className="w-14 text-right text-base font-semibold tabular-nums text-white/85">
                 {state.muted ? '0%' : `${state.volume}%`}
               </span>
             </div>
@@ -825,6 +939,7 @@ export function PlayerOverlay(): JSX.Element {
             <button
               type="button"
               onClick={() => sendCommand({ type: 'setHdr', enabled: !hdrEnabled })}
+              aria-pressed={hdrEnabled}
               title={hdrEnabled ? playerStrings.hdrDisable : playerStrings.hdrEnable}
               className={`flex h-12 items-center gap-2 rounded-xl px-4 text-base font-bold transition ${
                 state.hdrActive
@@ -835,7 +950,13 @@ export function PlayerOverlay(): JSX.Element {
               }`}
             >
               <Sparkles className="h-5 w-5" />
-              <span>{state.hdrActive ? playerStrings.hdrActive : playerStrings.hdr}</span>
+              <span>
+                {state.hdrActive
+                  ? playerStrings.hdrActive
+                  : hdrEnabled
+                    ? playerStrings.hdrOn
+                    : playerStrings.hdrOff}
+              </span>
             </button>
 
             <button
@@ -859,12 +980,38 @@ export function PlayerOverlay(): JSX.Element {
         </div>
       </div>
 
+      {/* Resize grip (bottom-right corner, hidden in fullscreen) */}
+      {!state.fullscreen && (
+        <div
+          role="separator"
+          aria-label={playerStrings.resizeWindow}
+          onPointerDown={(e) => startWindowDrag('resize', e)}
+          onPointerMove={moveWindowDrag}
+          onPointerUp={endWindowDrag}
+          onPointerCancel={endWindowDrag}
+          onClick={(e) => e.stopPropagation()}
+          className={`absolute bottom-0 right-0 z-30 h-8 w-8 cursor-nwse-resize touch-none transition-opacity duration-200 ${
+            showUi ? 'opacity-100' : 'invisible opacity-0'
+          }`}
+        >
+          <svg viewBox="0 0 32 32" className="h-full w-full text-white/60" aria-hidden="true">
+            <path d="M28 12 12 28M28 20 20 28M28 4 4 28" stroke="currentColor" strokeWidth="2" fill="none" />
+          </svg>
+        </div>
+      )}
+
       {/* Error card */}
       {state.status === 'error' && (
         <ErrorOverlay
           message={state.error}
           onRetry={() => {
-            if (session) void window.api.playerOpen(session)
+            if (session) {
+              // Resume from where playback broke instead of restarting from the beginning.
+              void window.api.playerOpen({
+                ...session,
+                startAtSec: getRetryStartAt(state.positionSec, session.startAtSec)
+              })
+            }
           }}
           onChooseAnother={() => void window.api.playerClose()}
         />

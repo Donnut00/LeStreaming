@@ -71,7 +71,18 @@ export function SeekBar({
       aria-valuemin={0}
       aria-valuemax={Math.round(durationSec)}
       aria-valuenow={Math.round(effectivePos)}
+      aria-valuetext={`${formatTime(effectivePos)} di ${formatTime(durationSec)}`}
       tabIndex={0}
+      onKeyDown={(e) => {
+        if (durationSec <= 0) return
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          // Handled here (not by the global ±10 s shortcut) so a focused slider seeks once.
+          e.preventDefault()
+          e.stopPropagation()
+          const delta = e.key === 'ArrowLeft' ? -10 : 10
+          onSeek(Math.max(0, Math.min(durationSec, positionSec + delta)))
+        }
+      }}
       onClick={(e) => e.stopPropagation()}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -83,11 +94,11 @@ export function SeekBar({
       onPointerLeave={() => {
         if (!dragging) setHover(null)
       }}
-      className="group relative flex h-8 w-full cursor-pointer items-center select-none touch-none"
+      className="group relative flex h-12 w-full cursor-pointer items-center select-none touch-none"
     >
       {hover && durationSec > 0 && (
         <div
-          className="pointer-events-none absolute -top-10 -translate-x-1/2 rounded-lg bg-black/90 px-3 py-1 text-sm font-semibold text-white shadow-lg ring-1 ring-white/20"
+          className="pointer-events-none absolute -top-10 -translate-x-1/2 rounded-lg bg-black/90 px-3 py-1 text-base font-semibold text-white shadow-lg ring-1 ring-white/20"
           style={{ left: `${Math.min(96, Math.max(4, hover.pct * 100))}%` }}
         >
           {formatTime(hover.sec)}

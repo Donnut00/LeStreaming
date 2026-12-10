@@ -69,7 +69,7 @@ export function AudioSubPanel({
           <button
             type="button"
             onClick={() => setTab('tracks')}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-base font-semibold transition ${
+            className={`flex items-center gap-2 rounded-xl px-4 py-3 text-base font-semibold transition ${
               tab === 'tracks'
                 ? 'bg-accent text-white'
                 : 'bg-white/10 text-white/80 hover:bg-white/20'
@@ -81,7 +81,7 @@ export function AudioSubPanel({
           <button
             type="button"
             onClick={() => setTab('style')}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-base font-semibold transition ${
+            className={`flex items-center gap-2 rounded-xl px-4 py-3 text-base font-semibold transition ${
               tab === 'style'
                 ? 'bg-accent text-white'
                 : 'bg-white/10 text-white/80 hover:bg-white/20'
@@ -95,7 +95,7 @@ export function AudioSubPanel({
           type="button"
           onClick={onClose}
           aria-label={playerStrings.close}
-          className="rounded-full p-2 text-white/75 hover:bg-white/15 hover:text-white"
+          className="flex h-12 w-12 items-center justify-center rounded-full text-white/75 hover:bg-white/15 hover:text-white"
         >
           <X className="h-6 w-6" />
         </button>
@@ -106,12 +106,12 @@ export function AudioSubPanel({
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             {/* Audio tracks */}
             <div>
-              <div className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-white/60">
+              <div className="mb-3 flex items-center gap-2 text-base font-bold uppercase tracking-wider text-white/60">
                 <Volume2 className="h-4 w-4" />
                 {playerStrings.audioSection}
               </div>
               {audioTracks.length === 0 ? (
-                <p className="rounded-xl bg-white/5 px-4 py-3 text-sm text-white/60">
+                <p className="rounded-xl bg-white/5 px-4 py-3 text-base text-white/60">
                   {playerStrings.noAudioTracks}
                 </p>
               ) : (
@@ -139,7 +139,7 @@ export function AudioSubPanel({
                               ? ` — ${track.title}`
                               : ''}
                           </div>
-                          {meta && <div className="text-xs text-white/65">{meta}</div>}
+                          {meta && <div className="text-base text-white/65">{meta}</div>}
                         </div>
                         {active && <Check className="h-5 w-5 shrink-0 text-accent" />}
                       </button>
@@ -151,7 +151,7 @@ export function AudioSubPanel({
 
             {/* Subtitle tracks */}
             <div>
-              <div className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-white/60">
+              <div className="mb-3 flex items-center gap-2 text-base font-bold uppercase tracking-wider text-white/60">
                 <Subtitles className="h-4 w-4" />
                 {playerStrings.subsSection}
               </div>
@@ -191,7 +191,7 @@ export function AudioSubPanel({
                           {langName}
                           {!track.external && track.title ? ` — ${track.title}` : ''}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-white/65">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-base text-white/65">
                           <span className="rounded bg-white/10 px-2 py-0.5">
                             {sourceBadge}
                           </span>
@@ -227,14 +227,14 @@ export function AudioSubPanel({
                 </button>
 
                 {searchDone && externalSubs.length === 0 && !searchingSubs && (
-                  <p className="text-center text-sm text-white/60">
+                  <p className="text-center text-base text-white/60">
                     {playerStrings.noExternalSubsFound}
                   </p>
                 )}
 
                 {externalSubs.length > 0 && (
                   <div className="mt-3 space-y-1.5 border-t border-white/10 pt-3">
-                    <div className="text-xs font-bold uppercase tracking-wider text-white/55">
+                    <div className="text-base font-bold uppercase tracking-wider text-white/55">
                       {playerStrings.externalSubsResults}
                     </div>
                     {externalSubs.map((sub) => (
@@ -242,14 +242,14 @@ export function AudioSubPanel({
                         key={sub.id}
                         type="button"
                         onClick={() => onAddExternalSub(sub)}
-                        className="flex w-full items-center justify-between rounded-xl bg-white/5 px-3.5 py-2.5 text-left transition hover:bg-white/15"
+                        className="flex w-full items-center justify-between rounded-xl bg-white/5 px-4 py-3.5 text-left transition hover:bg-white/15"
                       >
                         <div className="min-w-0 pr-2">
-                          <div className="truncate text-sm font-semibold">
+                          <div className="truncate text-base font-semibold">
                             {getLanguageNameIt(sub.lang)}
                             {sub.label ? ` — ${sub.label}` : ''}
                           </div>
-                          <div className="truncate text-xs text-white/60">
+                          <div className="truncate text-base text-white/60">
                             {sub.addonName ?? playerStrings.externalBadge}
                             {sub.isHashMatch ? ' · corrispondenza esatta' : ''}
                           </div>
@@ -265,7 +265,7 @@ export function AudioSubPanel({
           {/* Subtitle sync section */}
           <div className="mt-6 rounded-xl border border-white/10 bg-white/5 p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-bold uppercase tracking-wider text-white/70">
+              <span className="text-base font-bold uppercase tracking-wider text-white/70">
                 {playerStrings.syncSection}
               </span>
               <span className="text-base font-semibold text-white">
@@ -325,7 +325,7 @@ export function AudioSubPanel({
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             {/* Size */}
             <label className="flex flex-col gap-2">
-              <div className="flex justify-between text-sm font-semibold">
+              <div className="flex justify-between text-base font-semibold">
                 <span>{playerStrings.subSize}</span>
                 <span className="text-white/70">{Math.round(subStyle.scale * 100)}%</span>
               </div>
@@ -336,13 +336,13 @@ export function AudioSubPanel({
                 step={0.05}
                 value={subStyle.scale}
                 onChange={(e) => onChangeStyle({ scale: Number(e.target.value) })}
-                className="h-2 w-full cursor-pointer accent-accent"
+                className="h-11 w-full cursor-pointer accent-accent"
               />
             </label>
 
             {/* Vertical position */}
             <label className="flex flex-col gap-2">
-              <div className="flex justify-between text-sm font-semibold">
+              <div className="flex justify-between text-base font-semibold">
                 <span>{playerStrings.subPosition}</span>
                 <span className="text-white/70">{Math.round(subStyle.posPercent)}%</span>
               </div>
@@ -353,13 +353,13 @@ export function AudioSubPanel({
                 step={1}
                 value={subStyle.posPercent}
                 onChange={(e) => onChangeStyle({ posPercent: Number(e.target.value) })}
-                className="h-2 w-full cursor-pointer accent-accent"
+                className="h-11 w-full cursor-pointer accent-accent"
               />
             </label>
 
             {/* Text color */}
             <div className="flex flex-col gap-2">
-              <span className="text-sm font-semibold">{playerStrings.subTextColor}</span>
+              <span className="text-base font-semibold">{playerStrings.subTextColor}</span>
               <div className="flex items-center gap-3">
                 {TEXT_COLORS.map((hex) => (
                   <button
@@ -367,7 +367,7 @@ export function AudioSubPanel({
                     type="button"
                     onClick={() => onChangeStyle({ color: hex })}
                     aria-label={hex}
-                    className={`h-9 w-9 rounded-full border-2 transition ${
+                    className={`h-12 w-12 rounded-full border-2 transition ${
                       subStyle.color.toUpperCase() === hex
                         ? 'scale-110 border-accent ring-2 ring-white'
                         : 'border-white/30 hover:scale-105'
@@ -380,7 +380,7 @@ export function AudioSubPanel({
 
             {/* Text opacity */}
             <label className="flex flex-col gap-2">
-              <div className="flex justify-between text-sm font-semibold">
+              <div className="flex justify-between text-base font-semibold">
                 <span>{playerStrings.subTextOpacity}</span>
                 <span className="text-white/70">{Math.round(subStyle.opacity * 100)}%</span>
               </div>
@@ -391,13 +391,13 @@ export function AudioSubPanel({
                 step={0.05}
                 value={subStyle.opacity}
                 onChange={(e) => onChangeStyle({ opacity: Number(e.target.value) })}
-                className="h-2 w-full cursor-pointer accent-accent"
+                className="h-11 w-full cursor-pointer accent-accent"
               />
             </label>
 
             {/* Background color */}
             <div className="flex flex-col gap-2">
-              <span className="text-sm font-semibold">{playerStrings.subBackColor}</span>
+              <span className="text-base font-semibold">{playerStrings.subBackColor}</span>
               <div className="flex items-center gap-3">
                 {BACK_COLORS.map((hex) => (
                   <button
@@ -405,7 +405,7 @@ export function AudioSubPanel({
                     type="button"
                     onClick={() => onChangeStyle({ backColor: hex })}
                     aria-label={hex}
-                    className={`h-9 w-9 rounded-full border-2 transition ${
+                    className={`h-12 w-12 rounded-full border-2 transition ${
                       subStyle.backColor.toUpperCase() === hex
                         ? 'scale-110 border-accent ring-2 ring-white'
                         : 'border-white/30 hover:scale-105'
@@ -418,7 +418,7 @@ export function AudioSubPanel({
 
             {/* Background opacity */}
             <label className="flex flex-col gap-2">
-              <div className="flex justify-between text-sm font-semibold">
+              <div className="flex justify-between text-base font-semibold">
                 <span>{playerStrings.subBackOpacity}</span>
                 <span className="text-white/70">{Math.round(subStyle.backOpacity * 100)}%</span>
               </div>
@@ -429,7 +429,7 @@ export function AudioSubPanel({
                 step={0.05}
                 value={subStyle.backOpacity}
                 onChange={(e) => onChangeStyle({ backOpacity: Number(e.target.value) })}
-                className="h-2 w-full cursor-pointer accent-accent"
+                className="h-11 w-full cursor-pointer accent-accent"
               />
             </label>
           </div>
