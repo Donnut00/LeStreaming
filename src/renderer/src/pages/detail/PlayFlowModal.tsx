@@ -4,7 +4,7 @@ import { AlertTriangle, Loader2, Play, SearchX } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { Episode, MediaType, PlayRequest, StreamCandidate } from '@shared/types'
 import { api, errorMessage } from '../../lib/api'
-import { streamBadges } from '../../lib/streamBadges'
+import { mergeUniqueStreams, streamBadges } from '../../lib/streamBadges'
 import { Modal } from '../../components/ui/Modal'
 import { Button } from '../../components/ui/Button'
 import { Badge } from '../../components/ui/Badge'
@@ -28,10 +28,33 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
   const navigate = useNavigate()
   const [phase, setPhase] = useState<Phase>('searching')
   const [streams, setStreams] = useState<StreamCandidate[]>([])
-  const [partialCount, setPartialCount] = useState(0)
+  const [searchingMore, setSearchingMore] = useState(false)
   const [seconds, setSeconds] = useState(COUNTDOWN_SEC)
   const [message, setMessage] = useState('')
-  const alive = useRef(true)
+  const [hasDebrid, setHasDebrid] = useState<boolean | null>(null)
+  const [retryTick, setRetryTick] = useState(0)
+  const mountedRef = useRef(true)
+  const searchSeqRef = useRef(0)
+  const phaseRef = useRef<Phase>(phase)
+  phaseRef.current = phase
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    api()
+      .secretsHas('debrid:alldebrid')
+      .then((s) => active && setHasDebrid(s.exists))
+      .catch(() => active && setHasDebrid(null))
+    return () => {
+      active = false
+    }
+  }, [])
 
   const open = useCallback(
     async (stream: StreamCandidate): Promise<void> => {
@@ -47,9 +70,9 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
       }
       try {
         await api().playerOpen(request)
-        if (alive.current) onClose()
+        if (mountedRef.current) onClose()
       } catch (e) {
-        if (!alive.current) return
+        if (!mountedRef.current) return
         setMessage(`${it.play.openError} ${errorMessage(e, '')}`.trim())
         setPhase('choose')
       }
@@ -57,41 +80,62 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
     [target, onClose]
   )
 
-  // Search for sources, listening to partial results.
+  // Search for sources with per-invocation isolation and immediate partial results.
   useEffect(() => {
-    alive.current = true
+    const mySeq = ++searchSeqRef.current
+    let cancelled = false
+    let finished = false
     setPhase('searching')
+    setStreams([])
+    setSearchingMore(true)
+    setMessage('')
+
     const off = window.api.on('streams:partial', (p) => {
-      if (p.videoId !== target.videoId) return
-      setPartialCount((c) => c + p.streams.length)
+      if (cancelled || finished || searchSeqRef.current !== mySeq) return
+      if (p.videoId !== target.videoId || p.streams.length === 0) return
+      setStreams((prev) => mergeUniqueStreams(prev, p.streams))
+      if (target.mode === 'choose' && phaseRef.current === 'searching') {
+        setPhase('choose')
+      }
     })
+
     api()
       .streamsFind(target.type, target.videoId)
       .then((list) => {
-        if (!alive.current) return
+        if (cancelled || searchSeqRef.current !== mySeq) return
+        finished = true
+        setSearchingMore(false)
+        if (phaseRef.current === 'opening') return
         setStreams(list)
-        if (list.length === 0) setPhase('none')
-        else if (target.mode === 'auto') {
+        if (list.length === 0) {
+          setPhase('none')
+        } else if (target.mode === 'auto' && phaseRef.current !== 'choose') {
           setSeconds(COUNTDOWN_SEC)
           setPhase('countdown')
-        } else setPhase('choose')
+        } else {
+          setPhase('choose')
+        }
       })
       .catch((e) => {
-        if (!alive.current) return
+        if (cancelled || searchSeqRef.current !== mySeq) return
+        finished = true
+        setSearchingMore(false)
+        if (phaseRef.current === 'opening') return
         setMessage(errorMessage(e))
         setPhase('error')
       })
+
     return () => {
-      alive.current = false
+      cancelled = true
       off()
     }
-  }, [target])
+  }, [target, retryTick])
 
   // 3 second countdown, then play the best source.
   useEffect(() => {
     if (phase !== 'countdown') return
     if (seconds <= 0) {
-      void open(streams[0])
+      if (streams[0]) void open(streams[0])
       return
     }
     const t = setTimeout(() => setSeconds((s) => s - 1), 1000)
@@ -105,12 +149,17 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
           <Loader2 className="h-14 w-14 animate-spin text-accent" />
           <div className="text-2xl font-bold">{it.play.searching}</div>
           <p className="text-lg text-text-muted">{it.play.searchingBody}</p>
-          {partialCount > 0 && <div className="text-lg font-semibold text-good">{it.play.found(partialCount)}</div>}
+          {streams.length > 0 && (
+            <>
+              <div className="text-lg font-semibold text-good">{it.play.found(streams.length)}</div>
+              <Button onClick={() => setPhase('choose')}>{it.play.showPartialNow}</Button>
+            </>
+          )}
           <Button variant="ghost" onClick={onClose}>{it.common.cancel}</Button>
         </div>
       )}
 
-      {phase === 'countdown' && (
+      {phase === 'countdown' && streams[0] && (
         <div className="flex flex-col items-center gap-5 py-4 text-center" role="status">
           <div className="text-6xl font-extrabold tabular-nums text-accent">{Math.max(seconds, 1)}</div>
           <div className="text-2xl font-bold">{it.play.starting}</div>
@@ -136,6 +185,12 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
       {phase === 'choose' && (
         <div>
           <p className="mb-4 text-base text-text-muted">{it.play.chooseHelp}</p>
+          {searchingMore && (
+            <div className="mb-4 flex items-center gap-3 rounded-xl bg-white/5 px-4 py-3 text-base text-text-muted" role="status">
+              <Loader2 className="h-5 w-5 animate-spin text-accent" />
+              {it.play.searchingMore}
+            </div>
+          )}
           {message && (
             <div className="mb-4 flex items-center gap-3 rounded-xl bg-red-500/15 p-4 text-lg text-red-200">
               <AlertTriangle className="h-6 w-6 shrink-0" /> {message}
@@ -150,7 +205,7 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
                   className={`flex w-full flex-col gap-2 rounded-2xl p-4 text-left transition hover:bg-white/15 ${i === 0 ? 'bg-surface-2 ring-2 ring-good/60' : 'bg-surface-2'}`}
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {i === 0 && <Badge label={it.play.recommended} tone="ready" />}
+                    {i === 0 && !searchingMore && <Badge label={it.play.recommended} tone="ready" />}
                     {streamBadges(s).map((b) => <Badge key={b.key} label={b.label} tone={b.tone} />)}
                   </div>
                   <div className="flex items-center justify-between gap-3 text-base text-text-muted">
@@ -168,12 +223,20 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
         <div className="flex flex-col items-center gap-4 py-4 text-center">
           <SearchX className="h-14 w-14 text-text-muted" />
           <div className="text-2xl font-bold">{it.play.noneTitle}</div>
-          <p className="text-xl leading-relaxed">{it.play.noneBody}</p>
+          <p className="text-xl leading-relaxed">
+            {hasDebrid === false ? it.play.noneBody : it.play.noneBodyConfigured}
+          </p>
           <p className="text-base text-text-muted">{it.play.noneHelp}</p>
           <div className="mt-2 flex flex-wrap justify-center gap-3">
-            <Button variant="primary" size="lg" onClick={() => { onClose(); navigate('/settings/debrid') }}>
-              {it.play.goSettings}
-            </Button>
+            {hasDebrid === false ? (
+              <Button variant="primary" size="lg" onClick={() => { onClose(); navigate('/settings/debrid') }}>
+                {it.play.goSettings}
+              </Button>
+            ) : (
+              <Button variant="primary" size="lg" onClick={() => setRetryTick((t) => t + 1)}>
+                {it.common.retry}
+              </Button>
+            )}
             <Button size="lg" onClick={onClose}>{it.common.close}</Button>
           </div>
         </div>
@@ -184,7 +247,12 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
           <AlertTriangle className="h-14 w-14 text-amber-400" />
           <div className="text-2xl font-bold">{it.play.errorTitle}</div>
           <p className="text-lg text-text-muted">{message}</p>
-          <Button size="lg" onClick={onClose}>{it.common.close}</Button>
+          <div className="mt-2 flex flex-wrap justify-center gap-3">
+            <Button variant="primary" size="lg" onClick={() => setRetryTick((t) => t + 1)}>
+              {it.common.retry}
+            </Button>
+            <Button size="lg" onClick={onClose}>{it.common.close}</Button>
+          </div>
         </div>
       )}
     </Modal>

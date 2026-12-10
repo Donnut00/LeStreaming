@@ -27,3 +27,19 @@ export function streamBadges(s: StreamCandidate): StreamBadge[] {
   for (const l of languageNames(s.languages)) out.push({ key: `lang-${l}`, label: l, tone: 'lang' })
   return out
 }
+
+/** Appends incoming streams while deduplicating by URL (preserving first seen). */
+export function mergeUniqueStreams(
+  existing: readonly StreamCandidate[],
+  incoming: readonly StreamCandidate[]
+): StreamCandidate[] {
+  if (incoming.length === 0) return [...existing]
+  const seen = new Set(existing.map((s) => s.url))
+  const out = [...existing]
+  for (const s of incoming) {
+    if (!s.url || seen.has(s.url)) continue
+    seen.add(s.url)
+    out.push(s)
+  }
+  return out
+}

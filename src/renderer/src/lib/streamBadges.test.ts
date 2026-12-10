@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { StreamCandidate } from '@shared/types'
-import { streamBadges } from './streamBadges'
+import { mergeUniqueStreams, streamBadges } from './streamBadges'
 
 const base: StreamCandidate = {
   addonName: 'Torrentio',
@@ -33,5 +33,15 @@ describe('streamBadges', () => {
   })
   it('unknown resolution has no quality badge', () => {
     expect(streamBadges({ ...base, resolution: '?' })).toEqual([])
+  })
+})
+
+describe('mergeUniqueStreams', () => {
+  it('deduplicates by url while preserving order', () => {
+    const s1 = { ...base, url: 'https://a/1' }
+    const s2 = { ...base, url: 'https://a/2' }
+    const s3 = { ...base, url: 'https://a/3' }
+    const merged = mergeUniqueStreams([s1, s2], [s2, s3, s1])
+    expect(merged.map((s) => s.url)).toEqual(['https://a/1', 'https://a/2', 'https://a/3'])
   })
 })
