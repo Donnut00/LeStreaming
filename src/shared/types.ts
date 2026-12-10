@@ -484,11 +484,24 @@ export interface AioImportResult {
   importedKeys: string[]
 }
 
+/** A cast member matched by the search query (typo-tolerant), with the titles they appear in. */
+export interface PersonMatch {
+  id: string
+  name: string
+  photo?: string
+  /** 0..1 similarity between the typed query and the person's name (1 = exact). */
+  similarity: number
+  movies: MetaPreview[]
+  series: MetaPreview[]
+}
+
 export interface SearchResults {
   movies: MetaPreview[]
   series: MetaPreview[]
   /** Names of providers whose search failed (results may be incomplete). */
   failedProviders?: string[]
+  /** Actors/actresses whose name matches the query (also with typos), best match first. */
+  people?: PersonMatch[]
 }
 
 export interface OpenFileOptions {
