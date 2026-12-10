@@ -30,6 +30,11 @@ export function redactWith(secrets: Iterable<string>): Redact {
 export function manifestSecrets(manifestUrl: string): string[] {
   if (!manifestUrl) return []
   const base = manifestUrl.replace(/\/manifest\.json(?:[?#].*)?$/i, '')
+  // Unconfigured public addons (no path before /manifest.json) hold no secret: masking their
+  // origin would only break logos and links served from the same host.
+  let path = ''
+  try { path = new URL(base).pathname } catch { return [manifestUrl, base] }
+  if (path === '' || path === '/') return []
   return [manifestUrl, base]
 }
 
