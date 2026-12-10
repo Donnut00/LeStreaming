@@ -1,12 +1,11 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { NavShell } from './components/NavShell'
-import {
-  HomePage,
-  LibraryPage,
-  SearchPage,
-  SettingsPage
-} from './pages/Placeholders'
+import { DetailPage } from './pages/DetailPage'
+import { HomePage } from './pages/HomePage'
+import { LibraryPage } from './pages/LibraryPage'
+import { SearchPage } from './pages/SearchPage'
+import { SettingsPage } from './pages/settings/SettingsPage'
 import { PlayerOverlay } from './player/PlayerOverlay'
 
 export function App(): JSX.Element {
@@ -18,8 +17,9 @@ export function App(): JSX.Element {
           <Route element={<NavShell />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/search" element={<SearchPage />} />
+            <Route path="/detail/:type/:id" element={<DetailPage />} />
             <Route path="/library" element={<LibraryPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/settings/*" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
