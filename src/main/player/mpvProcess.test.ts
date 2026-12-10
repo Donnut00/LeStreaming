@@ -5,7 +5,8 @@ import {
   buildSubStyleProps,
   expandLangList,
   hexWithOpacityToMpvColor,
-  readWindowHwnd
+  readWindowHwnd,
+  redactSensitive
 } from './mpvProcess'
 
 function makeSettings(overrides: Partial<Settings> = {}): Settings {
@@ -102,6 +103,66 @@ describe('buildMpvArgs', () => {
     expect(args).toContain('--sid=no')
     expect(args.some((a) => a.startsWith('--slang='))).toBe(false)
     expect(args).toContain('--sub-border-style=outline-and-shadow')
+    // Same HDR property set as the runtime toggle (#14)
+    expect(args).toContain('--d3d11-output-csp=srgb')
+    expect(args).toContain('--target-trc=gamma2.2')
+  })
+
+  it('isolates mpv from user config/scripts/ytdl and hardens networking (#16, #17)', () => {
+    const args = buildMpvArgs(makeSettings(), 1, 'pipe')
+    for (const flag of [
+      '--no-config',
+      '--ytdl=no',
+      '--load-scripts=no',
+      '--no-resume-playback',
+      '--network-timeout=60',
+      '--demuxer-max-back-bytes=128MiB',
+      '--cache-pause-initial=yes',
+      '--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5'
+    ]) {
+      expect(args).toContain(flag)
+    }
+  })
+
+  it('maps subsMode to --subs-with-matching-audio (#11)', () => {
+    expect(buildMpvArgs(makeSettings({ subsMode: 'auto' }), 1, 'p')).toContain(
+      '--subs-with-matching-audio=no'
+    )
+    expect(buildMpvArgs(makeSettings({ subsMode: 'always' }), 1, 'p')).toContain(
+      '--subs-with-matching-audio=yes'
+    )
+    const off = buildMpvArgs(makeSettings({ subsMode: 'off' }), 1, 'p')
+    expect(off).toContain('--sid=no')
+    expect(off.some((a) => a.startsWith('--subs-with-matching-audio'))).toBe(false)
+  })
+
+  it('persists mute and sanitizes invalid hwdec/sub-delay/volume (#13, #17)', () => {
+    const bad = makeSettings({
+      defaultSubDelay: Number.NaN,
+      player: {
+        ...DEFAULT_SETTINGS.player,
+        hwdec: 'bogus' as never,
+        volume: Number.NaN,
+        muted: true
+      }
+    })
+    const args = buildMpvArgs(bad, 1, 'p')
+    expect(args).toContain('--hwdec=auto-safe')
+    expect(args).toContain('--sub-delay=0')
+    expect(args).toContain('--volume=100')
+    expect(args).toContain('--mute=yes')
+  })
+})
+
+describe('redactSensitive', () => {
+  it('removes URLs and credential query params (#15)', () => {
+    const out = redactSensitive(
+      'Failed to open https://cdn.example.com/f.mkv?token=abc123&x=1 then key=zzz'
+    )
+    expect(out).not.toContain('example.com')
+    expect(out).not.toContain('abc123')
+    expect(out).not.toContain('zzz')
+    expect(out).toContain('[url]')
   })
 })
 

@@ -112,12 +112,32 @@ export function readWindowHwnd(nativeHandle: Buffer): string {
   throw new Error(`Handle finestra nativo non valido (${nativeHandle.length} byte)`)
 }
 
+const ALLOWED_HWDEC: readonly string[] = ['auto-safe', 'd3d11va', 'no']
+
+/** Strip URLs and credential-looking query params from text destined for UI or logs. */
+export function redactSensitive(text: string): string {
+  return text
+    .replace(/https?:\/\/\S+/gi, '[url]')
+    .replace(/\b(token|key|apikey|api_key|password)=[^&\s]+/gi, '$1=[redacted]')
+}
+
 export function buildMpvArgs(
   settings: Settings,
   hwnd: string | number | bigint,
   pipe: string
 ): string[] {
+  const hwdec = ALLOWED_HWDEC.includes(settings.player.hwdec) ? settings.player.hwdec : 'auto-safe'
+  const subDelay = Number.isFinite(settings.defaultSubDelay) ? settings.defaultSubDelay : 0
+  const volume = Number.isFinite(settings.player.volume)
+    ? Math.max(0, Math.min(130, Math.round(settings.player.volume)))
+    : 100
   const args: string[] = [
+    // Isolation: our args are authoritative (no user mpv.conf/scripts/yt-dlp/resume).
+    '--no-config',
+    '--ytdl=no',
+    '--load-scripts=no',
+    '--no-resume-playback',
+    '--no-input-terminal',
     `--wid=${hwnd.toString()}`,
     `--input-ipc-server=${pipe}`,
     '--idle=yes',
@@ -130,14 +150,18 @@ export function buildMpvArgs(
     '--cursor-autohide=no',
     '--vo=gpu-next',
     '--gpu-api=d3d11',
-    `--hwdec=${settings.player.hwdec}`,
+    `--hwdec=${hwdec}`,
     '--cache=yes',
+    '--cache-pause-initial=yes',
     '--demuxer-max-bytes=512MiB',
+    '--demuxer-max-back-bytes=128MiB',
     '--demuxer-readahead-secs=20',
     '--network-timeout=60',
+    '--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5',
     '--sub-auto=no',
-    `--volume=${Math.max(0, Math.min(130, Math.round(settings.player.volume)))}`,
-    `--sub-delay=${settings.defaultSubDelay}`
+    `--volume=${volume}`,
+    `--mute=${settings.player.muted === true ? 'yes' : 'no'}`,
+    `--sub-delay=${subDelay}`
   ]
 
   const alang = expandLangList(settings.preferredAudio)
@@ -152,6 +176,12 @@ export function buildMpvArgs(
     if (slang) {
       args.push(`--slang=${slang}`)
     }
+    // auto: subtitles only when the audio is not already in the preferred language.
+    args.push(
+      settings.subsMode === 'always'
+        ? '--subs-with-matching-audio=yes'
+        : '--subs-with-matching-audio=no'
+    )
   }
 
   const subProps = buildSubStyleProps(settings.subStyle)
@@ -159,10 +189,9 @@ export function buildMpvArgs(
     args.push(`--${key}=${value}`)
   }
 
-  if (settings.player.hdr) {
-    args.push('--target-colorspace-hint=yes')
-  } else {
-    args.push('--target-colorspace-hint=no', '--tone-mapping=spline')
+  // Same property set at startup and at runtime (single source of truth).
+  for (const [key, value] of Object.entries(buildHdrProps(settings.player.hdr))) {
+    args.push(`--${key}=${value}`)
   }
 
   return args
@@ -171,7 +200,10 @@ export function buildMpvArgs(
 export interface MpvCrashEvent {
   code: number | null
   signal: NodeJS.Signals | null
+  /** Generic, UI-safe Italian message (never contains URLs). */
   message: string
+  /** Sanitized stderr tail, for logs only. */
+  detail?: string
 }
 
 export function killProcessTree(pid: number): void {
@@ -219,13 +251,13 @@ export class MpvProcess extends EventEmitter {
     const debugMpv = process.env['LESTREAMING_MPV_DEBUG'] === '1'
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => {
-      if (debugMpv) process.stdout.write(`[mpv:out] ${chunk}`)
+      if (debugMpv) process.stdout.write(`[mpv:out] ${redactSensitive(chunk)}`)
     })
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (chunk: string) => {
-      if (debugMpv) process.stderr.write(`[mpv:err] ${chunk}`)
+      if (debugMpv) process.stderr.write(`[mpv:err] ${redactSensitive(chunk)}`)
       for (const line of chunk.split(/\r?\n/)) {
-        const trimmed = line.trim()
+        const trimmed = redactSensitive(line.trim())
         if (!trimmed) continue
         this.stderrLines.push(trimmed)
         if (this.stderrLines.length > 30) {
@@ -255,9 +287,8 @@ export class MpvProcess extends EventEmitter {
       const payload: MpvCrashEvent = {
         code,
         signal,
-        message: detail
-          ? `Il lettore video si è chiuso in modo imprevisto (${detail}).`
-          : 'Il lettore video si è chiuso in modo imprevisto. Riprova o scegli un\'altra fonte.'
+        message: 'Il lettore video si è chiuso in modo imprevisto. Riprova o scegli un\'altra fonte.',
+        detail: detail || undefined
       }
       this.emit('crash', payload)
     })
