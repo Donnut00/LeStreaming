@@ -231,6 +231,7 @@ export interface Settings {
   player: {
     hdr: boolean
     volume: number
+    muted?: boolean
     hwdec: 'auto-safe' | 'd3d11va' | 'no'
     maxQuality: MaxQuality
     autoplayNext: boolean
@@ -417,6 +418,8 @@ export type PlayerCommand =
   | { type: 'setHdr'; enabled: boolean }
   | { type: 'toggleFullscreen' }
   | { type: 'setFullscreen'; enabled: boolean }
+  | { type: 'moveWindowBy'; dx: number; dy: number }
+  | { type: 'resizeWindowBy'; dw: number; dh: number }
 
 export interface DebridVerifyResult {
   ok: boolean

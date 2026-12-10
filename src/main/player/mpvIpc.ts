@@ -150,7 +150,8 @@ export class MpvIpcClient extends EventEmitter {
     })
 
     sock.on('error', (err: Error) => {
-      if (!this.closed) {
+      // An 'error' event without listeners would throw in the main process.
+      if (!this.closed && this.listenerCount('error') > 0) {
         this.emit('error', err)
       }
     })

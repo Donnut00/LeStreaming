@@ -10,17 +10,20 @@ import type {
 import { sendIpcEvent } from '../ipc/registry'
 import type { LibraryService, TraktScrobbleService } from '../services'
 import type { SettingsStore } from '../store/settings'
+import { createDebouncer, createSerialQueue, withTimeout } from './async'
 import { MpvIpcClient, type MpvEndFileEvent, type MpvPropertyChangeEvent } from './mpvIpc'
 import {
   buildHdrProps,
   buildSubStyleProps,
+  isHttpUrl,
   MpvProcess,
   readWindowHwnd,
+  redactSensitive,
   type MpvCrashEvent
 } from './mpvProcess'
 import {
+  computeHdrActive,
   createInitialPlayerState,
-  isHdrGamma,
   reduceEndFile,
   reduceFileLoaded,
   reduceMpvProperty
@@ -31,6 +34,7 @@ const OBSERVED_PROPERTIES: readonly string[] = [
   'time-pos',
   'duration',
   'pause',
+  'eof-reached',
   'volume',
   'mute',
   'track-list',
@@ -41,7 +45,8 @@ const OBSERVED_PROPERTIES: readonly string[] = [
   'paused-for-cache',
   'cache-buffering-state',
   'demuxer-cache-time',
-  'video-params'
+  'video-params',
+  'video-target-params'
 ]
 
 const THROTTLED_PROPS = new Set<string>([
@@ -52,6 +57,9 @@ const THROTTLED_PROPS = new Set<string>([
 
 const STATE_PUSH_MIN_INTERVAL_MS = 250
 const PROGRESS_SAVE_INTERVAL_MS = 10_000
+const FINALIZE_TIMEOUT_MS = 3000
+const PREFS_DEBOUNCE_MS = 500
+const IPC_RECONNECT_ATTEMPTS = 2
 
 export interface PlayerSessionDeps {
   settingsStore: SettingsStore
@@ -65,6 +73,8 @@ export interface PlayerSessionManager {
   open(request: PlayRequest): Promise<void>
   command(command: PlayerCommand): Promise<void>
   close(): Promise<void>
+  /** Synchronously kill the mpv process (safety net for app exit). */
+  killNow(): void
   getSession(): PlayRequest | null
   getState(): PlayerState
   getWindows(): PlayerWindows | null
@@ -91,29 +101,57 @@ function formatHeaderFields(headers?: Record<string, string>): string[] {
     .map(([k, v]) => `${k}: ${v}`)
 }
 
+function log(...parts: unknown[]): void {
+  console.warn(
+    '[player]',
+    ...parts.map((p) => (typeof p === 'string' ? redactSensitive(p) : p))
+  )
+}
+
 export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessionManager {
   let pipeCounter = 0
   let sessionSeq = 0
+  let closeEpoch = 0
   let currentRequest: PlayRequest | null = null
   let windows: PlayerWindows | null = null
   let mpvProcess: MpvProcess | null = null
   let mpvIpc: MpvIpcClient | null = null
+  let currentPipePath: string | null = null
   let state: PlayerState = createInitialPlayerState({
     volume: deps.settingsStore.get().player.volume,
     subDelay: deps.settingsStore.get().defaultSubDelay,
     hdrEnabled: deps.settingsStore.get().player.hdr
   })
   let lastVideoGamma: string | null = null
+  let lastTargetGamma: string | null = null
   let progressTimer: ReturnType<typeof setInterval> | null = null
   let throttleTimer: ReturnType<typeof setTimeout> | null = null
   let lastStateEmitAt = 0
   let closing = false
+  let closePromise: Promise<void> | null = null
   let endedEmittedForSeq = -1
-  let replacingFile = false
+  let eofHandledForSeq = -1
+  let stoppedForSeq = -1
   let traktStartedForSeq = -1
+  let pendingPrefs: { volume?: number; muted?: boolean } = {}
 
+  const serial = createSerialQueue()
+
+  const prefsDebouncer = createDebouncer(() => {
+    const prefs = pendingPrefs
+    pendingPrefs = {}
+    if (prefs.volume === undefined && prefs.muted === undefined) return
+    try {
+      deps.settingsStore.update({ player: prefs })
+    } catch {
+      // Never break playback on settings persistence errors
+    }
+  }, PREFS_DEBOUNCE_MS)
+
+  // Per-state events only go to the overlay (the main window is hidden while playing);
+  // `player:ended` is also delivered to the main window.
   const broadcast = <E extends LeEventName>(event: E, payload: LeEvents[E]): void => {
-    deps.emit(event, payload)
+    if (event !== 'player:state') deps.emit(event, payload)
     if (windows && !windows.overlayWin.isDestroyed()) {
       sendIpcEvent(windows.overlayWin.webContents, event, payload)
     }
@@ -146,27 +184,34 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     }
   }
 
-  const emitEndedOnce = (reason: PlayerEndedEvent['reason'], req: PlayRequest | null): void => {
+  const emitEndedOnce = (
+    reason: PlayerEndedEvent['reason'],
+    req: PlayRequest | null,
+    snap: PlayerState = state
+  ): void => {
     if (!req || endedEmittedForSeq === sessionSeq) return
     endedEmittedForSeq = sessionSeq
     broadcast('player:ended', {
       metaId: req.metaId,
       videoId: req.videoId,
       reason,
-      positionSec: state.positionSec,
-      durationSec: state.durationSec
+      positionSec: snap.positionSec,
+      durationSec: snap.durationSec
     })
   }
 
-  const saveProgress = async (req: PlayRequest | null): Promise<void> => {
+  const saveProgress = async (
+    req: PlayRequest | null,
+    snap: PlayerState = state
+  ): Promise<void> => {
     if (!req) return
-    if (state.durationSec <= 0 && state.positionSec <= 0) return
+    if (snap.durationSec <= 0 && snap.positionSec <= 0) return
     const progress: Progress = {
       videoId: req.videoId,
       metaId: req.metaId,
       type: req.type,
-      positionSec: Math.max(0, state.positionSec),
-      durationSec: Math.max(0, state.durationSec),
+      positionSec: Math.max(0, snap.positionSec),
+      durationSec: Math.max(0, snap.durationSec),
       updatedAt: Date.now()
     }
     try {
@@ -183,10 +228,16 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
   const scrobble = async (
     action: 'start' | 'pause' | 'stop',
     req: PlayRequest | null,
-    overridePct?: number
+    overridePct?: number,
+    snap: PlayerState = state
   ): Promise<void> => {
     if (!req) return
-    const pct = overridePct ?? calcProgressPct(state.positionSec, state.durationSec)
+    if (action === 'stop') {
+      // Trakt must see a single stop per played file (EOF, then close).
+      if (stoppedForSeq === sessionSeq) return
+      stoppedForSeq = sessionSeq
+    }
+    const pct = overridePct ?? calcProgressPct(snap.positionSec, snap.durationSec)
     try {
       await deps.trakt.scrobble(action, req, pct)
     } catch {
@@ -223,42 +274,35 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     }
   }
 
-  const spawnAndConnectMpv = async (playerWin: BaseWindow): Promise<void> => {
-    cleanupMpv()
-    const settings = deps.settingsStore.get()
-    const hwnd = readWindowHwnd(playerWin.getNativeWindowHandle())
-    const pipePath = String.raw`\\.\pipe\lestreaming-mpv-${process.pid}-${++pipeCounter}`
-
-    const proc = new MpvProcess()
-    mpvProcess = proc
-
-    proc.on('crash', (ev: MpvCrashEvent) => {
-      if (closing) return
-      state = { ...state, status: 'error', error: ev.message }
-      emitStateNow()
-      emitEndedOnce('error', currentRequest)
-    })
-
-    proc.start(settings, hwnd, pipePath)
-
-    const ipc = new MpvIpcClient()
-    mpvIpc = ipc
-
-    await ipc.connect(pipePath, { timeoutMs: 5000, retryDelayMs: 80 })
-
+  const attachIpcListeners = (ipc: MpvIpcClient): void => {
     ipc.on('property-change', (ev: MpvPropertyChangeEvent) => {
       if (closing) return
       const prevPaused = state.paused
-      if (ev.name === 'video-params' && ev.data && typeof ev.data === 'object') {
-        const gamma = (ev.data as { gamma?: unknown }).gamma
+      if (ev.name === 'video-params') {
+        const gamma =
+          ev.data && typeof ev.data === 'object' ? (ev.data as { gamma?: unknown }).gamma : null
         lastVideoGamma = typeof gamma === 'string' ? gamma : null
+      } else if (ev.name === 'video-target-params') {
+        const gamma =
+          ev.data && typeof ev.data === 'object' ? (ev.data as { gamma?: unknown }).gamma : null
+        lastTargetGamma = typeof gamma === 'string' ? gamma : null
       }
       const hdrEnabled = state.hdrEnabled ?? deps.settingsStore.get().player.hdr
-      state = reduceMpvProperty(state, ev.name, ev.data, { hdrEnabled, lastVideoGamma })
+      state = reduceMpvProperty(state, ev.name, ev.data, {
+        hdrEnabled,
+        lastVideoGamma,
+        lastTargetGamma
+      })
       const isThrottled = THROTTLED_PROPS.has(ev.name)
       scheduleStateEmit(!isThrottled)
 
+      if (ev.name === 'eof-reached' && ev.data === true && state.status === 'ended') {
+        handleEndOfFile()
+        return
+      }
+
       if (ev.name === 'pause' && typeof ev.data === 'boolean' && ev.data !== prevPaused && state.fileLoaded) {
+        if (state.status === 'ended') return
         if (ev.data) {
           void saveProgress(currentRequest)
           void scrobble('pause', currentRequest)
@@ -270,7 +314,6 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
 
     ipc.on('file-loaded', () => {
       if (closing) return
-      replacingFile = false
       state = reduceFileLoaded(state)
       emitStateNow()
       if (traktStartedForSeq !== sessionSeq) {
@@ -291,125 +334,231 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
       emitStateNow()
     })
 
+    // With --keep-open=yes mpv does NOT emit end-file at EOF (see eof-reached above);
+    // end-file only matters here for load/playback errors.
     ipc.on('end-file', (ev: MpvEndFileEvent) => {
       if (closing) return
-      if (ev.reason === 'replace' || ev.reason === 'stop' || ev.reason === 'quit') {
-        if (replacingFile) {
-          replacingFile = false
-        }
-        return
-      }
-      if (ev.reason === 'eof') {
-        state = reduceEndFile(state, 'eof')
-        emitStateNow()
-        void saveProgress(currentRequest)
-        void scrobble('stop', currentRequest, 100)
-        emitEndedOnce('eof', currentRequest)
-      } else if (ev.reason === 'error') {
-        const detail = ev.fileError ? ` (${ev.fileError})` : ''
+      if (ev.reason === 'error') {
+        if (ev.fileError) log('end-file error:', ev.fileError)
         state = reduceEndFile(
           state,
           'error',
-          `Impossibile riprodurre questo flusso${detail}. Riprova o scegli un'altra fonte.`
+          "Impossibile riprodurre questo flusso. Riprova o scegli un'altra fonte."
         )
         emitStateNow()
         emitEndedOnce('error', currentRequest)
       }
     })
 
-    ipc.on('error', () => {
-      // Socket errors during teardown are handled via close/crash
+    ipc.on('error', (err: Error) => {
+      log('ipc error:', err.message)
     })
 
-    await Promise.all(
+    ipc.on('close', () => {
+      if (closing || mpvIpc !== ipc) return
+      if (!mpvProcess?.isRunning()) return // process death is reported via 'crash'
+      void reconnectIpc()
+    })
+  }
+
+  const observeAll = async (ipc: MpvIpcClient): Promise<void> => {
+    const results = await Promise.allSettled(
       OBSERVED_PROPERTIES.map((prop, index) => ipc.observeProperty(index + 1, prop))
     )
+    results.forEach((r, i) => {
+      if (r.status === 'rejected') log('observe_property failed:', OBSERVED_PROPERTIES[i])
+    })
+  }
+
+  const reconnectIpc = async (): Promise<void> => {
+    const pipe = currentPipePath
+    const proc = mpvProcess
+    if (!pipe || !proc) return
+    for (let attempt = 1; attempt <= IPC_RECONNECT_ATTEMPTS; attempt++) {
+      if (closing || mpvProcess !== proc || !proc.isRunning()) return
+      const ipc = new MpvIpcClient()
+      try {
+        attachIpcListeners(ipc)
+        await ipc.connect(pipe, { timeoutMs: 2000, retryDelayMs: 80 })
+        if (closing || mpvProcess !== proc) {
+          ipc.removeAllListeners()
+          ipc.close()
+          return
+        }
+        mpvIpc = ipc
+        await observeAll(ipc)
+        log('ipc reconnected (attempt', attempt, ')')
+        return
+      } catch (err) {
+        ipc.removeAllListeners()
+        ipc.close()
+        log('ipc reconnect failed:', err instanceof Error ? err.message : String(err))
+      }
+    }
+    if (closing || mpvProcess !== proc) return
+    state = { ...state, status: 'error', error: 'Connessione con il lettore persa. Riprova.' }
+    emitStateNow()
+    emitEndedOnce('error', currentRequest)
+  }
+
+  const handleEndOfFile = (): void => {
+    if (eofHandledForSeq === sessionSeq) return
+    eofHandledForSeq = sessionSeq
+    const req = currentRequest
+    const snap: PlayerState = {
+      ...state,
+      positionSec: Math.max(state.positionSec, state.durationSec)
+    }
+    void withTimeout(saveProgress(req, snap), FINALIZE_TIMEOUT_MS)
+    void scrobble('stop', req, 100, snap)
+    emitEndedOnce('eof', req, snap)
+  }
+
+  const spawnAndConnectMpv = async (playerWin: BaseWindow): Promise<void> => {
+    cleanupMpv()
+    const settings = deps.settingsStore.get()
+    const hwnd = readWindowHwnd(playerWin.getNativeWindowHandle())
+    const pipePath = String.raw`\\.\pipe\lestreaming-mpv-${process.pid}-${++pipeCounter}`
+    currentPipePath = pipePath
+
+    const proc = new MpvProcess()
+    mpvProcess = proc
+
+    proc.on('crash', (ev: MpvCrashEvent) => {
+      if (closing) return
+      if (ev.detail) log('mpv crashed:', ev.detail)
+      state = { ...state, status: 'error', error: ev.message }
+      emitStateNow()
+      emitEndedOnce('error', currentRequest)
+    })
+
+    proc.start(settings, hwnd, pipePath)
+
+    const ipc = new MpvIpcClient()
+    mpvIpc = ipc
+    attachIpcListeners(ipc)
+
+    await ipc.connect(pipePath, { timeoutMs: 5000, retryDelayMs: 80 })
+    await observeAll(ipc)
   }
 
   const loadRequestIntoMpv = async (req: PlayRequest): Promise<void> => {
-    if (!mpvIpc || !mpvIpc.isConnected()) {
+    const ipc = mpvIpc
+    if (!ipc || !ipc.isConnected()) {
       throw new Error('Lettore video non connesso')
     }
-    const headerFields = formatHeaderFields(req.stream.proxyHeaders?.request)
-    if (headerFields.length > 0) {
-      await mpvIpc.setProperty('http-header-fields', headerFields)
-    } else {
-      await mpvIpc.setProperty('http-header-fields', []).catch(() => {})
+    if (!isHttpUrl(req.stream.url)) {
+      throw new Error('Indirizzo del flusso non valido')
     }
+    // Headers go through set_property as a native array (no comma-splitting of values);
+    // an empty array resets headers left over from the previous file.
+    await ipc.setProperty('http-header-fields', formatHeaderFields(req.stream.proxyHeaders?.request))
 
-    const options: Record<string, string> = {}
+    // mpv keeps sub-delay across files: reset it so the UI (default delay) matches mpv.
+    const defaultDelay = deps.settingsStore.get().defaultSubDelay
+    await ipc
+      .setProperty('sub-delay', Number.isFinite(defaultDelay) ? defaultDelay : 0)
+      .catch(() => {})
+
     if (typeof req.startAtSec === 'number' && Number.isFinite(req.startAtSec) && req.startAtSec > 0) {
-      options.start = String(Math.floor(req.startAtSec))
-    }
-    if (headerFields.length > 0) {
-      options['http-header-fields'] = headerFields.join(',')
-    }
-
-    if (Object.keys(options).length > 0) {
-      await mpvIpc.command(['loadfile', req.stream.url, 'replace', -1, options])
+      await ipc.command([
+        'loadfile',
+        req.stream.url,
+        'replace',
+        -1,
+        { start: String(Math.floor(req.startAtSec)) }
+      ])
     } else {
-      await mpvIpc.command(['loadfile', req.stream.url, 'replace'])
+      await ipc.command(['loadfile', req.stream.url, 'replace'])
     }
-    await mpvIpc.setProperty('pause', false)
+    await ipc.setProperty('pause', false)
   }
 
-  const close = async (): Promise<void> => {
-    if (closing) return
+  /**
+   * Closing is split in a synchronous part (kill mpv, tear down windows, reset state: the
+   * audio stops immediately) and an async part that persists progress / scrobbles with a timeout.
+   */
+  const close = (): Promise<void> => {
+    if (closePromise) return closePromise
     closing = true
+    closeEpoch += 1
     stopProgressTimer()
     if (throttleTimer) {
       clearTimeout(throttleTimer)
       throttleTimer = null
     }
+    prefsDebouncer.flush()
 
     const reqToFinalize = currentRequest
-    try {
-      await saveProgress(reqToFinalize)
-      await scrobble('stop', reqToFinalize)
-    } finally {
-      emitEndedOnce('stop', reqToFinalize)
-      cleanupMpv()
+    const snapshot = state
+    cleanupMpv()
+    emitEndedOnce('stop', reqToFinalize, snapshot)
 
-      const winToDestroy = windows
-      windows = null
-      winToDestroy?.destroy()
+    const winToDestroy = windows
+    windows = null
+    winToDestroy?.destroy()
 
-      currentRequest = null
-      lastVideoGamma = null
-      const settings = deps.settingsStore.get()
-      state = createInitialPlayerState({
-        volume: settings.player.volume,
-        subDelay: settings.defaultSubDelay,
-        hdrEnabled: settings.player.hdr,
-        sessionSeq
-      })
-      state = { ...state, status: 'idle' }
+    currentRequest = null
+    lastVideoGamma = null
+    lastTargetGamma = null
+    const settings = deps.settingsStore.get()
+    state = createInitialPlayerState({
+      volume: settings.player.volume,
+      subDelay: settings.defaultSubDelay,
+      hdrEnabled: settings.player.hdr,
+      sessionSeq
+    })
+    state = { ...state, status: 'idle', muted: settings.player.muted === true }
 
+    if (winToDestroy) {
       const mainWindow = deps.getMainWindow()
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.show()
         mainWindow.focus()
       }
-      deps.emit('player:state', state)
-      closing = false
     }
+    deps.emit('player:state', state)
+
+    const finalize = async (): Promise<void> => {
+      try {
+        await withTimeout(
+          Promise.all([
+            saveProgress(reqToFinalize, snapshot),
+            scrobble('stop', reqToFinalize, undefined, snapshot)
+          ]),
+          FINALIZE_TIMEOUT_MS
+        )
+      } finally {
+        closing = false
+        closePromise = null
+      }
+    }
+    // `closing` stays true until the queue reaches finalize, so an open() racing with this
+    // close either bails out (stale epoch) or runs strictly afterwards.
+    closePromise = serial(finalize)
+    return closePromise
   }
 
-  const open = async (request: PlayRequest): Promise<void> => {
+  const openImpl = async (request: PlayRequest): Promise<void> => {
+    if (!isHttpUrl(request.stream.url)) {
+      throw new Error('Indirizzo del flusso non valido')
+    }
     const settings = deps.settingsStore.get()
     const wasOpen = windows !== null && !windows.playerWin.isDestroyed()
 
     if (wasOpen && currentRequest) {
-      await saveProgress(currentRequest)
-      await scrobble('stop', currentRequest)
-      replacingFile = true
+      const prevReq = currentRequest
+      const prevState = state
+      await withTimeout(saveProgress(prevReq, prevState), FINALIZE_TIMEOUT_MS)
+      void scrobble('stop', prevReq, undefined, prevState)
     }
 
     sessionSeq += 1
+    const mySeq = sessionSeq
     currentRequest = request
     lastVideoGamma = null
+    lastTargetGamma = null
     endedEmittedForSeq = -1
-    traktStartedForSeq = -1
 
     state = createInitialPlayerState({
       volume: wasOpen ? state.volume : settings.player.volume,
@@ -418,7 +567,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
       fullscreen: wasOpen ? windows?.isFullscreen() ?? false : false,
       sessionSeq
     })
-    state = { ...state, muted: wasOpen ? state.muted : false }
+    state = { ...state, muted: wasOpen ? state.muted : settings.player.muted === true }
 
     if (!wasOpen) {
       const mainWindow = deps.getMainWindow()
@@ -449,15 +598,26 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
       await loadRequestIntoMpv(request)
       startProgressTimer()
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
+      // A close() (or a newer open) raced with this one: its state wins, nothing to report.
+      if (closing || mySeq !== sessionSeq) return
+      log('open failed:', err instanceof Error ? err.message : String(err))
       state = {
         ...state,
         status: 'error',
-        error: `Errore durante l'avvio della riproduzione: ${msg}`
+        error: "Errore durante l'avvio della riproduzione. Riprova."
       }
       emitStateNow()
       emitEndedOnce('error', request)
     }
+  }
+
+  const open = (request: PlayRequest): Promise<void> => {
+    const epoch = closeEpoch
+    return serial(async () => {
+      // close() was called after this open() was requested: the user already left.
+      if (epoch !== closeEpoch) return
+      await openImpl(request)
+    })
   }
 
   const command = async (cmd: PlayerCommand): Promise<void> => {
@@ -476,40 +636,58 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
         emitStateNow()
         return
       }
+      case 'moveWindowBy':
+        windows?.moveBy(cmd.dx, cmd.dy)
+        return
+      case 'resizeWindowBy':
+        windows?.resizeBy(cmd.dw, cmd.dh)
+        return
       default:
         break
     }
 
-    if (!mpvIpc || !mpvIpc.isConnected()) return
+    const ipc = mpvIpc
+    if (!ipc || !ipc.isConnected()) {
+      log('command ignored (mpv not connected):', cmd.type)
+      return
+    }
 
     switch (cmd.type) {
       case 'togglePause':
-        await mpvIpc.command(['cycle', 'pause'])
+        await ipc.command(['cycle', 'pause'])
         break
       case 'setPause':
-        await mpvIpc.setProperty('pause', cmd.paused)
+        await ipc.setProperty('pause', cmd.paused)
         break
       case 'seek':
-        await mpvIpc.command(['seek', Math.max(0, cmd.positionSec), 'absolute'])
+        await ipc.command(['seek', Math.max(0, cmd.positionSec), 'absolute'])
         break
       case 'seekRelative':
-        await mpvIpc.command(['seek', cmd.deltaSec, 'relative'])
+        await ipc.command(['seek', cmd.deltaSec, 'relative'])
         break
       case 'setVolume': {
         const clamped = Math.max(0, Math.min(130, Math.round(cmd.volume)))
-        await mpvIpc.setProperty('volume', clamped)
+        await ipc.setProperty('volume', clamped)
+        pendingPrefs.volume = clamped
+        prefsDebouncer.schedule()
         break
       }
       case 'setMuted':
-        await mpvIpc.setProperty('mute', cmd.muted)
+        await ipc.setProperty('mute', cmd.muted)
+        pendingPrefs.muted = cmd.muted
+        prefsDebouncer.schedule()
         break
       case 'setAudioTrack':
-        await mpvIpc.setProperty('aid', cmd.aid === null ? 'no' : cmd.aid)
+        await ipc.setProperty('aid', cmd.aid === null ? 'no' : cmd.aid)
         break
       case 'setSubTrack':
-        await mpvIpc.setProperty('sid', cmd.sid === null ? 'no' : cmd.sid)
+        await ipc.setProperty('sid', cmd.sid === null ? 'no' : cmd.sid)
         break
       case 'addExternalSub': {
+        if (!isHttpUrl(cmd.url)) {
+          log('addExternalSub rejected: not an http(s) URL')
+          return
+        }
         const args: unknown[] = ['sub-add', cmd.url, 'select']
         if (cmd.title || cmd.lang) {
           args.push(cmd.title ?? '')
@@ -517,37 +695,35 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
         if (cmd.lang) {
           args.push(cmd.lang)
         }
-        await mpvIpc.command(args)
+        await ipc.command(args)
         break
       }
       case 'setSubDelay': {
         const rounded = Math.round(cmd.delaySec * 100) / 100
-        await mpvIpc.setProperty('sub-delay', rounded)
+        await ipc.setProperty('sub-delay', rounded)
         break
       }
       case 'adjustSubDelay': {
-        const next = Math.round((state.subDelay + cmd.deltaSec) * 10) / 10
-        await mpvIpc.setProperty('sub-delay', next)
+        // Relative on the mpv side: rapid clicks never lose increments.
+        await ipc.command(['add', 'sub-delay', cmd.deltaSec])
         break
       }
       case 'setSubStyle': {
         const merged = { ...deps.settingsStore.get().subStyle, ...cmd.style }
         const props = buildSubStyleProps(merged)
-        await Promise.all(
-          Object.entries(props).map(([k, v]) => mpvIpc!.setProperty(k, v))
-        )
+        await Promise.all(Object.entries(props).map(([k, v]) => ipc.setProperty(k, v)))
         break
       }
       case 'setHdr': {
-        const props = buildHdrProps(cmd.enabled)
-        await Promise.all(
-          Object.entries(props).map(([k, v]) => mpvIpc!.setProperty(k, v))
-        )
+        const entries = Object.entries(buildHdrProps(cmd.enabled))
+        const results = await Promise.allSettled(entries.map(([k, v]) => ipc.setProperty(k, v)))
+        const failed = entries.filter((_, i) => results[i].status === 'rejected').map(([k]) => k)
+        if (failed.length > 0) log('setHdr: properties not applied:', failed.join(', '))
         deps.settingsStore.update({ player: { hdr: cmd.enabled } })
         state = {
           ...state,
           hdrEnabled: cmd.enabled,
-          hdrActive: cmd.enabled && isHdrGamma(lastVideoGamma)
+          hdrActive: computeHdrActive(cmd.enabled, lastVideoGamma, lastTargetGamma)
         }
         emitStateNow()
         break
@@ -559,6 +735,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     open,
     command,
     close,
+    killNow: cleanupMpv,
     getSession: () => currentRequest,
     getState: () => state,
     getWindows: () => windows
