@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { formatTime } from '../playerLogic'
+import { playerStrings } from '../strings'
 
 interface SeekBarProps {
   positionSec: number
@@ -67,7 +68,9 @@ export function SeekBar({
     <div
       ref={trackRef}
       role="slider"
-      aria-label="Barra di avanzamento"
+      aria-label={playerStrings.progress}
+      aria-disabled={durationSec <= 0}
+      data-dragging={dragging}
       aria-valuemin={0}
       aria-valuemax={Math.round(durationSec)}
       aria-valuenow={Math.round(effectivePos)}
@@ -87,37 +90,38 @@ export function SeekBar({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onLostPointerCapture={() => {
+        setDragging(false)
+        setDragSec(null)
+        setHover(null)
+      }}
       onPointerCancel={() => {
         setDragging(false)
         setDragSec(null)
+        setHover(null)
       }}
       onPointerLeave={() => {
         if (!dragging) setHover(null)
       }}
-      className="group relative flex h-12 w-full cursor-pointer items-center select-none touch-none"
+      className="player-seek"
     >
       {hover && durationSec > 0 && (
         <div
-          className="pointer-events-none absolute -top-10 -translate-x-1/2 rounded-lg bg-black/90 px-3 py-1 text-base font-semibold text-white shadow-lg ring-1 ring-white/20"
-          style={{ left: `${Math.min(96, Math.max(4, hover.pct * 100))}%` }}
+          className="player-seek-tip"
+          aria-hidden="true"
+          style={{ left: `clamp(calc(3.5ch + 8px), ${hover.pct * 100}%, calc(100% - 3.5ch - 8px))` }}
         >
           {formatTime(hover.sec)}
         </div>
       )}
-
-      <div className="relative h-2 w-full rounded-full bg-white/25 transition-all group-hover:h-3">
-        <div
-          className="absolute inset-y-0 left-0 rounded-full bg-white/40"
-          style={{ width: `${bufferedPct}%` }}
-        />
-        <div
-          className="absolute inset-y-0 left-0 rounded-full bg-accent"
-          style={{ width: `${progressPct}%` }}
-        />
-        <div
-          className="absolute top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-md ring-2 ring-accent transition-transform group-hover:scale-110"
-          style={{ left: `${progressPct}%` }}
-        />
+      <div className="player-seek-line" aria-hidden="true">
+        {durationSec > 0 && (
+          <>
+            <div className="absolute inset-y-0 left-0 rounded-full bg-white/40" style={{ width: `${bufferedPct}%` }} />
+            <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${progressPct}%` }} />
+            <div className="player-seek-thumb" style={{ left: `${progressPct}%` }} />
+          </>
+        )}
       </div>
     </div>
   )

@@ -13,37 +13,18 @@ export function ErrorOverlay({
   onChooseAnother
 }: ErrorOverlayProps): JSX.Element {
   return (
-    <div
-      onClick={(e) => e.stopPropagation()}
-      className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-6 backdrop-blur-sm"
-    >
-      <div className="w-full max-w-lg rounded-3xl border border-white/15 bg-[#161620] p-8 text-center text-white shadow-2xl">
-        <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-red-500/20 text-red-400">
-          <AlertTriangle className="h-9 w-9" />
+    <div className="absolute inset-0 z-40 grid place-items-center bg-black/[.68] p-[16px]" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      <section id="player-error" role="alertdialog" aria-modal="true" aria-labelledby="player-error-title" aria-describedby="player-error-detail" className="w-full max-w-[440px] rounded-xl border border-[var(--border-strong)] bg-surface p-[24px]">
+        <div className="flex items-center gap-[8px]">
+          <AlertTriangle className="size-[24px] shrink-0 text-[var(--state-danger)]" aria-hidden="true" />
+          <h2 id="player-error-title" className="text-[max(22px,1em)] font-semibold">{playerStrings.errorTitle}</h2>
         </div>
-        <h2 className="text-2xl font-bold">{playerStrings.errorTitle}</h2>
-        <p className="mt-3 text-base leading-relaxed text-white/80">
-          {message || playerStrings.errorDefault}
-        </p>
-        <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:justify-center">
-          <button
-            type="button"
-            onClick={onRetry}
-            className="flex items-center justify-center gap-2 rounded-xl bg-accent px-6 py-3.5 text-base font-bold text-white transition hover:bg-accent-hover"
-          >
-            <RotateCw className="h-5 w-5" />
-            {playerStrings.retry}
-          </button>
-          <button
-            type="button"
-            onClick={onChooseAnother}
-            className="flex items-center justify-center gap-2 rounded-xl bg-white/15 px-6 py-3.5 text-base font-semibold text-white transition hover:bg-white/25"
-          >
-            <ArrowLeft className="h-5 w-5" />
-            {playerStrings.chooseAnotherSource}
-          </button>
+        <p id="player-error-detail" className="mt-[8px] break-words text-[var(--text-muted)]">{message || playerStrings.errorDefault}</p>
+        <div className="mt-[20px] flex flex-wrap gap-[8px]">
+          <button type="button" className="player-button player-primary" onClick={onRetry}><RotateCw aria-hidden="true" />{playerStrings.retry}</button>
+          <button type="button" className="player-button player-secondary" onClick={onChooseAnother}><ArrowLeft aria-hidden="true" />{playerStrings.chooseAnotherSource}</button>
         </div>
-      </div>
+      </section>
     </div>
   )
 }

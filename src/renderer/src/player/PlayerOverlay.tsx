@@ -10,7 +10,8 @@ import {
   Play,
   RotateCcw,
   RotateCw,
-  Sparkles,
+  Settings2,
+  SlidersHorizontal,
   Subtitles,
   Volume1,
   Volume2,
@@ -35,6 +36,8 @@ import { EpisodesDrawer } from './components/EpisodesDrawer'
 import { ErrorOverlay } from './components/ErrorOverlay'
 import { NextEpisodeCard } from './components/NextEpisodeCard'
 import { SeekBar } from './components/SeekBar'
+import { ControlTip } from './components/ControlTip'
+import './components/playerChrome.css'
 import {
   detectChapterSegments,
   findNextEpisode,
@@ -89,6 +92,38 @@ export function PlayerOverlay(): JSX.Element {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [openPanel, setOpenPanel] = useState<OpenPanel>(null)
+  const [trackPage, setTrackPage] = useState<'audio' | 'subs' | 'style'>('audio')
+  const [volumeOpen, setVolumeOpen] = useState(false)
+  const overlayRef = useRef<HTMLDivElement>(null)
+  const panelTriggerRef = useRef<HTMLButtonElement | null>(null)
+
+  const closePanel = useCallback((): void => {
+    setOpenPanel(null)
+    panelTriggerRef.current?.focus()
+  }, [])
+
+  const togglePanel = (
+    trigger: HTMLButtonElement,
+    panel: Exclude<OpenPanel, null>,
+    page: typeof trackPage = 'audio'
+  ): void => {
+    if (openPanel === panel && (panel === 'episodes' || trackPage === page)) {
+      closePanel()
+      return
+    }
+    panelTriggerRef.current = trigger
+    setTrackPage(page)
+    setOpenPanel(panel)
+  }
+
+  const playbackError = state.status === 'error'
+  useEffect(() => {
+    if (playbackError) {
+      overlayRef.current?.querySelector<HTMLElement>('#player-error button')?.focus()
+    } else if (openPanel) {
+      overlayRef.current?.querySelector<HTMLElement>('.player-drawer-header button')?.focus()
+    }
+  }, [openPanel, playbackError])
 
   // Series metadata, watched & progress for episodes drawer and next-episode
   const [meta, setMeta] = useState<MetaDetail | null>(null)
@@ -326,7 +361,12 @@ export function PlayerOverlay(): JSX.Element {
     setControlsVisible(true)
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
     hideTimerRef.current = setTimeout(() => {
-      setControlsVisible(false)
+      if (
+        !windowDragRef.current &&
+        !overlayRef.current?.querySelector(
+          '[data-chrome]:hover, [data-chrome] :focus-visible, [data-dragging="true"]'
+        )
+      ) setControlsVisible(false)
     }, AUTO_HIDE_DELAY_MS)
   }, [])
 
@@ -456,10 +496,27 @@ export function PlayerOverlay(): JSX.Element {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
-        if (e.key !== 'Escape') return
-      }
       bumpActivity()
+      if (e.key === 'Tab' && (playbackError || openPanel)) {
+        const panel = overlayRef.current?.querySelector(playbackError ? '#player-error' : '.player-drawer')
+        const items = panel?.querySelectorAll<HTMLElement>(
+          'button:not(:disabled):not([tabindex="-1"]), select, input:not(:disabled)'
+        )
+        if (items?.length) {
+          const first = items[0]
+          const last = items[items.length - 1]
+          if (!panel?.contains(target) || (e.shiftKey ? target === first : target === last)) {
+            e.preventDefault()
+            const next = e.shiftKey ? last : first
+            next.focus()
+          }
+        }
+        return
+      }
+      if (e.key !== 'Escape') {
+        if (target?.closest('input, textarea, select')) return
+        if (e.key === ' ' && target?.closest('button, [role="slider"]')) return
+      }
 
       switch (e.key) {
         case ' ':
@@ -504,7 +561,7 @@ export function PlayerOverlay(): JSX.Element {
         case 'Escape':
           e.preventDefault()
           if (openPanel !== null) {
-            setOpenPanel(null)
+            closePanel()
           } else if (state.fullscreen) {
             sendCommand({ type: 'setFullscreen', enabled: false })
           }
@@ -519,7 +576,9 @@ export function PlayerOverlay(): JSX.Element {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
     bumpActivity,
+    closePanel,
     openPanel,
+    playbackError,
     sendCommand,
     state.fullscreen,
     state.muted,
@@ -530,8 +589,9 @@ export function PlayerOverlay(): JSX.Element {
 
   const handleSurfaceClick = (): void => {
     bumpActivity()
+    setVolumeOpen(false)
     if (openPanel !== null) {
-      setOpenPanel(null)
+      closePanel()
       return
     }
     if (clickTimerRef.current) clearTimeout(clickTimerRef.current)
@@ -639,150 +699,94 @@ export function PlayerOverlay(): JSX.Element {
   const VolumeIcon =
     state.muted || state.volume === 0 ? VolumeX : state.volume < 55 ? Volume1 : Volume2
 
+  const playLabel = state.status === 'ended' ? playerStrings.replay : state.paused ? playerStrings.play : playerStrings.pause
+  const muteLabel = state.muted ? playerStrings.unmute : playerStrings.mute
+  const fullscreenLabel = state.fullscreen ? playerStrings.fullscreenExit : playerStrings.fullscreenEnter
+  const hdrLabel = `${state.hdrActive ? playerStrings.hdrActive : hdrEnabled ? playerStrings.hdrStandby : playerStrings.hdrOff}. ${hdrEnabled ? playerStrings.hdrDisable : playerStrings.hdrEnable}`
+
   return (
     <div
+      ref={overlayRef}
+      data-text-size={settings.ui.textSize}
       onMouseMove={bumpActivity}
+      onFocus={bumpActivity}
+      onBlur={bumpActivity}
+      onPointerUp={bumpActivity}
       onClick={handleSurfaceClick}
       onDoubleClick={handleSurfaceDoubleClick}
-      className={`relative h-screen w-screen overflow-hidden bg-transparent text-white select-none ${
-        showUi ? 'cursor-default' : 'cursor-none'
-      }`}
+      className={`player-overlay relative h-[100dvh] w-full overflow-hidden select-none ${showUi ? 'cursor-default' : 'cursor-none'}`}
     >
-      {/* Top gradient bar */}
-      <div
-        onClick={(e) => e.stopPropagation()}
-        onPointerDown={(e) => {
-          // Drag the window from the empty part of the top bar (buttons keep their click).
-          if ((e.target as HTMLElement).closest('button')) return
-          startWindowDrag('move', e)
-        }}
-        onPointerMove={moveWindowDrag}
-        onPointerUp={endWindowDrag}
-        onPointerCancel={endWindowDrag}
-        className={`absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/85 via-black/45 to-transparent px-8 pt-6 pb-16 transition-opacity duration-200 ${
-          showUi ? 'opacity-100' : 'invisible pointer-events-none opacity-0'
-        }`}
-      >
-        <div className="flex min-w-0 items-center gap-5">
-          <button
-            type="button"
-            onClick={() => void window.api.playerClose()}
-            className="flex items-center gap-2.5 rounded-2xl bg-black/45 px-5 py-3 text-lg font-bold text-white ring-1 ring-white/20 backdrop-blur-md transition hover:bg-white/20"
-          >
-            <ArrowLeft className="h-6 w-6" />
-            <span>{playerStrings.back}</span>
+      <div aria-hidden="true" data-hidden={!showUi} className="player-fade player-scrim player-scrim-top" />
+      <div aria-hidden="true" data-hidden={!showUi} className="player-fade player-scrim player-scrim-bottom" />
+      {!playbackError && (
+        <div
+          data-chrome
+          data-hidden={!showUi}
+          onMouseLeave={bumpActivity}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => {
+            // Drag the window from the empty part of the top bar (buttons keep their click).
+            if ((e.target as HTMLElement).closest('button')) return
+            startWindowDrag('move', e)
+          }}
+          onPointerMove={moveWindowDrag}
+          onPointerUp={endWindowDrag}
+          onPointerCancel={endWindowDrag}
+          className="player-top player-fade"
+        >
+          <button type="button" className="player-button shrink-0" onClick={() => void window.api.playerClose()}>
+            <ArrowLeft aria-hidden="true" />
+            {playerStrings.back}
           </button>
-
           <div className="min-w-0">
-            <h1 className="truncate text-2xl font-bold drop-shadow">
-              {session?.title ?? ''}
-            </h1>
-            {episodeSubtitle && (
-              <p className="truncate text-base font-medium text-white/80 drop-shadow">
-                {episodeSubtitle}
-              </p>
+            <h1 className="truncate" title={session?.title}>{session?.title}</h1>
+            {episodeSubtitle && <p className="truncate" title={episodeSubtitle}>{episodeSubtitle}</p>}
+          </div>
+        </div>
+      )}
+
+      {(state.status === 'loading' || state.status === 'buffering') && (
+        <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
+          <div className="flex items-center gap-[12px] rounded-lg border border-[var(--border-strong)] bg-surface px-[14px] py-[8px]">
+            <Loader2 className="size-[28px] motion-safe:animate-spin text-accent" aria-hidden="true" />
+            <span role="status">{state.status === 'loading' ? playerStrings.loadingStream : playerStrings.buffering}</span>
+            {state.status === 'buffering' && state.bufferingPct > 0 && (
+              <span className="tabular-nums">{state.bufferingPct}%</span>
             )}
           </div>
         </div>
+      )}
 
-        <div className="flex shrink-0 items-center gap-3">
-          {state.hdrActive && (
-            <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/25 px-3.5 py-2 text-base font-bold text-amber-200 ring-1 ring-amber-400/50 backdrop-blur-md">
-              <Sparkles className="h-4 w-4" />
-              {playerStrings.hdrActive}
-            </span>
-          )}
-          {session?.type === 'series' && (
-            <button
-              type="button"
-              onClick={() => setOpenPanel((p) => (p === 'episodes' ? null : 'episodes'))}
-              className={`flex items-center gap-2 rounded-2xl px-5 py-3 text-base font-bold ring-1 backdrop-blur-md transition ${
-                openPanel === 'episodes'
-                  ? 'bg-accent text-white ring-accent'
-                  : 'bg-black/45 text-white ring-white/20 hover:bg-white/20'
-              }`}
-            >
-              <ListVideo className="h-5 w-5" />
-              <span>{playerStrings.episodes}</span>
+      {openPanel === null && !playbackError && (activeSkip || showNextEpisodeCard) && (
+        <div className="player-context" data-chrome onMouseLeave={bumpActivity} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+          {activeSkip && (
+            <button type="button" className="player-button bg-[var(--hero-cta)] !text-[var(--hero-cta-ink)] hover:!bg-white/90" onClick={() => sendCommand({ type: 'seek', positionSec: activeSkip.segment.endSec })}>
+              <FastForward aria-hidden="true" />
+              {activeSkip.kind === 'recap' ? playerStrings.skipRecap : playerStrings.skipIntro}
             </button>
           )}
+          {showNextEpisodeCard && nextEpisode && (
+            <NextEpisodeCard
+              episode={nextEpisode}
+              countdownSec={countdownSec}
+              loading={resolvingEpisodeId === nextEpisode.id}
+              error={episodeResolveError}
+              onPlayNow={() => void playEpisode(nextEpisode)}
+              onCancel={() => {
+                setDismissedNextForSeq(state.sessionSeq ?? 0)
+                setCountdownSec(null)
+                countdownRunningRef.current = false
+              }}
+            />
+          )}
         </div>
-      </div>
-
-      {/* Center loading/buffering or big play/pause */}
-      {state.status === 'loading' || state.status === 'buffering' ? (
-        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-4">
-          <div className="flex h-24 w-24 items-center justify-center rounded-full bg-black/65 ring-1 ring-white/20 backdrop-blur-md">
-            <Loader2 className="h-12 w-12 animate-spin text-accent" />
-          </div>
-          <div className="rounded-full bg-black/65 px-5 py-2 text-lg font-semibold text-white backdrop-blur-md">
-            {state.status === 'buffering' && state.bufferingPct > 0
-              ? playerStrings.bufferingWithPct(state.bufferingPct)
-              : state.status === 'loading'
-                ? playerStrings.loadingStream
-                : playerStrings.buffering}
-          </div>
-        </div>
-      ) : state.status !== 'error' ? (
-        <div
-          className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center transition-opacity duration-200 ${
-            showUi && openPanel === null ? 'opacity-100' : 'invisible opacity-0'
-          }`}
-        >
-          <button
-            type="button"
-            aria-label={state.paused ? playerStrings.play : playerStrings.pause}
-            onClick={(e) => {
-              e.stopPropagation()
-              sendCommand({ type: 'togglePause' })
-            }}
-            className="pointer-events-auto flex h-24 w-24 items-center justify-center rounded-full bg-black/60 text-white shadow-2xl ring-2 ring-white/30 backdrop-blur-md transition hover:scale-105 hover:bg-accent/90"
-          >
-            {state.paused || state.status === 'ended' ? (
-              <Play className="ml-1.5 h-12 w-12 fill-white" />
-            ) : (
-              <Pause className="h-12 w-12 fill-white" />
-            )}
-          </button>
-        </div>
-      ) : null}
-
-      {/* Skip Intro / Recap pill button */}
-      {activeSkip && openPanel === null && state.status !== 'error' && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            sendCommand({ type: 'seek', positionSec: activeSkip.segment.endSec })
-          }}
-          className="absolute bottom-36 right-8 z-20 flex items-center gap-2.5 rounded-2xl border border-white/30 bg-white/95 px-6 py-3.5 text-lg font-bold text-black shadow-2xl transition hover:scale-105 hover:bg-white"
-        >
-          <FastForward className="h-5 w-5" />
-          <span>
-            {activeSkip.kind === 'recap' ? playerStrings.skipRecap : playerStrings.skipIntro}
-          </span>
-        </button>
       )}
 
-      {/* Next Episode card */}
-      {showNextEpisodeCard && nextEpisode && openPanel === null && (
-        <NextEpisodeCard
-          episode={nextEpisode}
-          countdownSec={countdownSec}
-          loading={resolvingEpisodeId === nextEpisode.id}
-          error={episodeResolveError}
-          onPlayNow={() => void playEpisode(nextEpisode)}
-          onCancel={() => {
-            setDismissedNextForSeq(state.sessionSeq ?? 0)
-            setCountdownSec(null)
-            countdownRunningRef.current = false
-          }}
-        />
-      )}
-
-      {/* Audio & Subtitles panel */}
-      {openPanel === 'tracks' && (
+      {openPanel === 'tracks' && !playbackError && (
         <AudioSubPanel
+          page={trackPage}
+          onPageChange={setTrackPage}
           audioTracks={state.audioTracks}
           subTracks={state.subTracks}
           selectedAid={state.selectedAid}
@@ -806,12 +810,12 @@ export function PlayerOverlay(): JSX.Element {
           onAdjustDelay={(deltaSec) => sendCommand({ type: 'adjustSubDelay', deltaSec })}
           onResetDelay={() => sendCommand({ type: 'setSubDelay', delaySec: 0 })}
           onChangeStyle={handleSubStyleChange}
-          onClose={() => setOpenPanel(null)}
+          onClose={closePanel}
         />
       )}
 
       {/* Episodes side drawer */}
-      {openPanel === 'episodes' && (
+      {openPanel === 'episodes' && !playbackError && (
         <EpisodesDrawer
           episodes={meta?.videos ?? []}
           currentEpisode={session?.episode}
@@ -821,168 +825,119 @@ export function PlayerOverlay(): JSX.Element {
           resolvingEpisodeId={resolvingEpisodeId}
           resolveError={episodeResolveError}
           onSelectEpisode={(ep) => void playEpisode(ep)}
-          onClose={() => setOpenPanel(null)}
+          onClose={closePanel}
         />
       )}
 
-      {/* Bottom control bar */}
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-8 pt-16 pb-6 transition-opacity duration-200 ${
-          showUi ? 'opacity-100' : 'invisible pointer-events-none opacity-0'
-        }`}
-      >
-        <SeekBar
-          positionSec={state.positionSec}
-          durationSec={state.durationSec}
-          bufferedSec={state.bufferedSec ?? 0}
-          onSeek={(sec) => sendCommand({ type: 'seek', positionSec: sec })}
-        />
-
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-4">
-          {/* Left cluster: play/pause, ±10s, volume, time */}
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => sendCommand({ type: 'togglePause' })}
-              aria-label={state.paused ? playerStrings.play : playerStrings.pause}
-              className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15 text-white transition hover:bg-white/25"
-            >
-              {state.paused || state.status === 'ended' ? (
-                <Play className="ml-0.5 h-6 w-6 fill-white" />
-              ) : (
-                <Pause className="h-6 w-6 fill-white" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => sendCommand({ type: 'seekRelative', deltaSec: -10 })}
-              aria-label={playerStrings.seekBack10}
-              title={playerStrings.seekBack10}
-              className="flex h-12 items-center gap-1 rounded-xl bg-white/10 px-3.5 text-base font-bold transition hover:bg-white/25"
-            >
-              <RotateCcw className="h-5 w-5" />
-              <span>10</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => sendCommand({ type: 'seekRelative', deltaSec: 10 })}
-              aria-label={playerStrings.seekForward10}
-              title={playerStrings.seekForward10}
-              className="flex h-12 items-center gap-1 rounded-xl bg-white/10 px-3.5 text-base font-bold transition hover:bg-white/25"
-            >
-              <span>10</span>
-              <RotateCw className="h-5 w-5" />
-            </button>
-
-            {/* Volume */}
-            <div
-              onWheel={handleVolumeWheel}
-              className="flex items-center gap-2 rounded-xl bg-white/10 px-3 py-2"
-            >
-              <button
-                type="button"
-                onClick={() => sendCommand({ type: 'setMuted', muted: !state.muted })}
-                aria-label={state.muted ? playerStrings.unmute : playerStrings.mute}
-                className="p-1 text-white hover:text-accent"
-              >
-                <VolumeIcon className="h-6 w-6" />
-              </button>
-              <input
-                type="range"
-                aria-label={playerStrings.volume}
-                min={0}
-                max={130}
-                step={1}
-                value={state.muted ? 0 : state.volume}
-                onChange={(e) => {
-                  const val = Number(e.target.value)
-                  if (state.muted && val > 0) {
-                    sendCommand({ type: 'setMuted', muted: false })
-                  }
-                  sendCommand({ type: 'setVolume', volume: val })
-                }}
-                className="h-11 w-28 cursor-pointer accent-accent"
-              />
-              <span className="w-14 text-right text-base font-semibold tabular-nums text-white/85">
-                {state.muted ? '0%' : `${state.volume}%`}
-              </span>
+      {!playbackError && (
+        <div
+          data-chrome
+          data-hidden={!showUi}
+          className="player-bottom player-fade"
+          onMouseLeave={bumpActivity}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <SeekBar
+            positionSec={state.positionSec}
+            durationSec={state.durationSec}
+            bufferedSec={state.bufferedSec ?? 0}
+            onSeek={(sec) => sendCommand({ type: 'seek', positionSec: sec })}
+          />
+          <div className="player-control-row">
+            <div className="player-control-group">
+              <ControlTip label={playLabel} align="start">
+                <button type="button" className="player-button player-play" aria-label={playLabel} onClick={() => sendCommand({ type: 'togglePause' })}>
+                  {state.paused || state.status === 'ended' ? <Play fill="currentColor" /> : <Pause fill="currentColor" />}
+                </button>
+              </ControlTip>
+              <ControlTip label={playerStrings.seekBack10}>
+                <button type="button" className="player-button player-skip" aria-label={playerStrings.seekBack10} onClick={() => sendCommand({ type: 'seekRelative', deltaSec: -10 })}>
+                  <RotateCcw /> <span>−10</span>
+                </button>
+              </ControlTip>
+              <ControlTip label={playerStrings.seekForward10}>
+                <button type="button" className="player-button player-skip" aria-label={playerStrings.seekForward10} onClick={() => sendCommand({ type: 'seekRelative', deltaSec: 10 })}>
+                  <RotateCw /> <span>+10</span>
+                </button>
+              </ControlTip>
+              <div className="player-volume" data-open={volumeOpen} onWheel={handleVolumeWheel}>
+                <ControlTip label={muteLabel}>
+                  <button type="button" className="player-button" aria-label={muteLabel} aria-pressed={state.muted} onClick={() => sendCommand({ type: 'setMuted', muted: !state.muted })}>
+                    <VolumeIcon />
+                  </button>
+                </ControlTip>
+                <button type="button" className="player-button player-volume-disclosure" aria-label={playerStrings.volume} aria-controls="player-volume-level" aria-expanded={volumeOpen} onClick={() => setVolumeOpen(!volumeOpen)}>
+                  <SlidersHorizontal />
+                </button>
+                <div id="player-volume-level" className="player-volume-popup">
+                  <div className="player-volume-content">
+                    <input
+                      type="range"
+                      aria-label={playerStrings.volume}
+                      min={0}
+                      max={130}
+                      step={1}
+                      value={state.muted ? 0 : state.volume}
+                      onChange={(e) => {
+                        const val = Number(e.target.value)
+                        if (state.muted && val > 0) {
+                          sendCommand({ type: 'setMuted', muted: false })
+                        }
+                        sendCommand({ type: 'setVolume', volume: val })
+                      }}
+                    />
+                    <output aria-hidden="true">{state.muted ? '0%' : `${state.volume}%`}</output>
+                  </div>
+                </div>
+              </div>
+              <ControlTip label={state.durationSec > 0 ? playerStrings.remaining(formatRemainingTime(state.positionSec, state.durationSec)) : playerStrings.durationUnknown}>
+                <div className="player-time" tabIndex={0} aria-label={`${playerStrings.elapsed}: ${formatTime(state.positionSec)}. ${state.durationSec > 0 ? `${playerStrings.duration}: ${formatTime(state.durationSec)}. ${playerStrings.remaining(formatRemainingTime(state.positionSec, state.durationSec))}` : playerStrings.durationUnknown}`}>
+                  <span>{formatTime(state.positionSec)}</span>
+                  <span aria-hidden="true"> / </span>
+                  <span>{state.durationSec > 0 ? formatTime(state.durationSec) : '–:––'}</span>
+                </div>
+              </ControlTip>
             </div>
-
-            {/* Elapsed / Remaining */}
-            <div className="ml-2 flex items-center gap-2 text-base font-semibold tabular-nums text-white/90">
-              <span>{formatTime(state.positionSec)}</span>
-              <span className="text-white/45">/</span>
-              <span className="text-white/75">
-                {formatRemainingTime(state.positionSec, state.durationSec)}
-              </span>
-            </div>
-          </div>
-
-          {/* Right cluster: Audio/Subs, HDR, Fullscreen */}
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setOpenPanel((p) => (p === 'tracks' ? null : 'tracks'))}
-              className={`flex h-12 items-center gap-2 rounded-xl px-4 text-base font-bold transition ${
-                openPanel === 'tracks'
-                  ? 'bg-accent text-white'
-                  : 'bg-white/15 text-white hover:bg-white/25'
-              }`}
-            >
-              <Subtitles className="h-5 w-5" />
-              <span>{playerStrings.audioAndSubs}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => sendCommand({ type: 'setHdr', enabled: !hdrEnabled })}
-              aria-pressed={hdrEnabled}
-              title={hdrEnabled ? playerStrings.hdrDisable : playerStrings.hdrEnable}
-              className={`flex h-12 items-center gap-2 rounded-xl px-4 text-base font-bold transition ${
-                state.hdrActive
-                  ? 'bg-amber-500/30 text-amber-200 ring-1 ring-amber-400/60 hover:bg-amber-500/40'
-                  : hdrEnabled
-                    ? 'bg-white/20 text-white hover:bg-white/30'
-                    : 'bg-white/10 text-white/55 hover:bg-white/20 hover:text-white'
-              }`}
-            >
-              <Sparkles className="h-5 w-5" />
-              <span>
-                {state.hdrActive
-                  ? playerStrings.hdrActive
-                  : hdrEnabled
-                    ? playerStrings.hdrOn
-                    : playerStrings.hdrOff}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => sendCommand({ type: 'toggleFullscreen' })}
-              aria-label={
-                state.fullscreen ? playerStrings.fullscreenExit : playerStrings.fullscreenEnter
-              }
-              title={
-                state.fullscreen ? playerStrings.fullscreenExit : playerStrings.fullscreenEnter
-              }
-              className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15 text-white transition hover:bg-white/25"
-            >
-              {state.fullscreen ? (
-                <Minimize className="h-6 w-6" />
-              ) : (
-                <Maximize className="h-6 w-6" />
+            <div className="player-control-group">
+              <ControlTip label={playerStrings.audioAndSubs}>
+                <button type="button" className="player-button" aria-label={playerStrings.audioAndSubs} aria-controls="player-tracks" aria-expanded={openPanel === 'tracks' && trackPage !== 'style'} onClick={(e) => togglePanel(e.currentTarget, 'tracks')}>
+                  <Subtitles />
+                </button>
+              </ControlTip>
+              {session?.type === 'series' && (
+                <ControlTip label={playerStrings.episodes}>
+                  <button type="button" className="player-button" aria-controls="player-episodes" aria-expanded={openPanel === 'episodes'} onClick={(e) => togglePanel(e.currentTarget, 'episodes')}>
+                    <ListVideo aria-hidden="true" /> {playerStrings.episodes}
+                  </button>
+                </ControlTip>
               )}
-            </button>
+              <ControlTip label={hdrLabel} align="end">
+                <button type="button" className="player-button player-hdr" aria-label={hdrLabel} aria-pressed={hdrEnabled} data-active={state.hdrActive} onClick={() => sendCommand({ type: 'setHdr', enabled: !hdrEnabled })}>
+                  {playerStrings.hdr}
+                </button>
+              </ControlTip>
+              <ControlTip label={playerStrings.settings} align="end">
+                <button type="button" className="player-button" aria-label={playerStrings.settings} aria-controls="player-tracks" aria-expanded={openPanel === 'tracks' && trackPage === 'style'} onClick={(e) => togglePanel(e.currentTarget, 'tracks', 'style')}>
+                  <Settings2 />
+                </button>
+              </ControlTip>
+              <ControlTip label={fullscreenLabel} align="end">
+                <button type="button" className="player-button" aria-label={fullscreenLabel} onClick={() => sendCommand({ type: 'toggleFullscreen' })}>
+                  {state.fullscreen ? <Minimize /> : <Maximize />}
+                </button>
+              </ControlTip>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Resize grip (bottom-right corner, hidden in fullscreen) */}
-      {!state.fullscreen && (
+      {!state.fullscreen && !playbackError && (
         <div
+          data-chrome
+          data-hidden={!showUi}
+          onMouseLeave={bumpActivity}
           role="separator"
           aria-label={playerStrings.resizeWindow}
           onPointerDown={(e) => startWindowDrag('resize', e)}
@@ -990,9 +945,8 @@ export function PlayerOverlay(): JSX.Element {
           onPointerUp={endWindowDrag}
           onPointerCancel={endWindowDrag}
           onClick={(e) => e.stopPropagation()}
-          className={`absolute bottom-0 right-0 z-30 h-8 w-8 cursor-nwse-resize touch-none transition-opacity duration-200 ${
-            showUi ? 'opacity-100' : 'invisible opacity-0'
-          }`}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className="player-fade absolute bottom-0 right-0 z-30 size-[24px] cursor-nwse-resize touch-none"
         >
           <svg viewBox="0 0 32 32" className="h-full w-full text-white/60" aria-hidden="true">
             <path d="M28 12 12 28M28 20 20 28M28 4 4 28" stroke="currentColor" strokeWidth="2" fill="none" />

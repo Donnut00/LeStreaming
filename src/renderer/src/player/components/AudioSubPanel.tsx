@@ -1,10 +1,15 @@
-import { useState } from 'react'
-import { Check, Loader2, RotateCcw, Search, Sliders, Subtitles, Volume2, X } from 'lucide-react'
+import { useRef } from 'react'
+import { ArrowLeft, Check, Loader2, RotateCcw, Search, Settings2, X } from 'lucide-react'
 import type { MediaTrack, SubStyle, SubtitleCandidate } from '@shared/types'
 import { formatChannels, formatSubDelayLabel } from '../playerLogic'
 import { getLanguageNameIt, playerStrings } from '../strings'
 
+type TracksTab = 'audio' | 'subs'
+type Page = TracksTab | 'style'
+
 interface AudioSubPanelProps {
+  page: Page
+  onPageChange: (page: Page) => void
   audioTracks: MediaTrack[]
   subTracks: MediaTrack[]
   selectedAid: number | null
@@ -26,10 +31,77 @@ interface AudioSubPanelProps {
 
 const TEXT_COLORS = ['#FFFFFF', '#FFE600', '#00E5FF', '#7CFF6B', '#FF9E44']
 const BACK_COLORS = ['#000000', '#161626', '#2B2B2B', '#FFFFFF']
+const TRACK_TABS = { audio: playerStrings.audioSection, subs: playerStrings.subsSection }
 
-type TabKey = 'tracks' | 'style'
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '')
+  const r = parseInt(clean.slice(0, 2), 16) || 0
+  const g = parseInt(clean.slice(2, 4), 16) || 0
+  const b = parseInt(clean.slice(4, 6), 16) || 0
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+function TrackRow({ label, detail, selected, onClick }: {
+  label: string
+  detail?: string
+  selected?: boolean
+  onClick: () => void
+}): JSX.Element {
+  return (
+    <button type="button" className="player-track" aria-pressed={selected} onClick={onClick}>
+      <span className="min-w-0 leading-snug">
+        <span className="block font-semibold">{label}</span>
+        {detail && <span className="player-meta block">{detail}</span>}
+      </span>
+      {selected && <Check className="size-[22px] shrink-0 text-accent" aria-hidden="true" />}
+    </button>
+  )
+}
+
+function StyleRange({ label, value, display, min, max, step, onChange }: {
+  label: string
+  value: number
+  display: number
+  min: number
+  max: number
+  step: number
+  onChange: (value: number) => void
+}): JSX.Element {
+  return (
+    <label className="block">
+      <span className="flex items-baseline justify-between gap-[8px] font-medium">
+        {label}<span className="player-meta tabular-nums" aria-hidden="true">{Math.round(display)}%</span>
+      </span>
+      <input type="range" min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={`${Math.round(display)}%`} className="block h-[44px] w-full cursor-pointer accent-accent" onChange={(e) => onChange(Number(e.target.value))} />
+    </label>
+  )
+}
+
+function StyleColors({ label, colors, active, onChange }: {
+  label: string
+  colors: string[]
+  active: string
+  onChange: (hex: string) => void
+}): JSX.Element {
+  return (
+    <fieldset>
+      <legend className="font-medium">{label}</legend>
+      <div className="flex flex-wrap gap-[4px]">
+        {colors.map((hex) => (
+          <button key={hex} type="button" className="player-button" aria-label={`${label}: ${hex}`} aria-pressed={active.toUpperCase() === hex} onClick={() => onChange(hex)}>
+            <span className="grid size-[22px] place-items-center rounded-full border border-white/40" style={{ backgroundColor: hex }}>
+              {active.toUpperCase() === hex && <Check aria-hidden="true" className={`size-[16px] ${colors === TEXT_COLORS || hex === '#FFFFFF' ? 'text-black' : 'text-white'}`} />}
+            </span>
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
 
 export function AudioSubPanel({
+  page,
+  onPageChange,
   audioTracks,
   subTracks,
   selectedAid,
@@ -48,393 +120,122 @@ export function AudioSubPanel({
   onChangeStyle,
   onClose
 }: AudioSubPanelProps): JSX.Element {
-  const [tab, setTab] = useState<TabKey>('tracks')
-
-  const hexToRgba = (hex: string, alpha: number): string => {
-    const clean = hex.replace('#', '')
-    const r = parseInt(clean.slice(0, 2), 16) || 0
-    const g = parseInt(clean.slice(2, 4), 16) || 0
-    const b = parseInt(clean.slice(4, 6), 16) || 0
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`
+  const drawerRef = useRef<HTMLElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const navigate = (next: Page): void => {
+    onPageChange(next)
+    if (next === 'style') closeRef.current?.focus()
+    else if (page === 'style') {
+      requestAnimationFrame(() => drawerRef.current?.querySelector<HTMLElement>('#player-tab-subs')?.focus())
+    }
   }
 
   return (
-    <div
-      onClick={(e) => e.stopPropagation()}
-      className="absolute bottom-28 right-8 z-30 flex max-h-[75vh] w-[680px] max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#12121a]/95 text-white shadow-2xl backdrop-blur-xl"
-    >
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setTab('tracks')}
-            className={`flex items-center gap-2 rounded-xl px-4 py-3 text-base font-semibold transition ${
-              tab === 'tracks'
-                ? 'bg-accent text-white'
-                : 'bg-white/10 text-white/80 hover:bg-white/20'
-            }`}
-          >
-            <Subtitles className="h-5 w-5" />
-            {playerStrings.audioAndSubs}
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('style')}
-            className={`flex items-center gap-2 rounded-xl px-4 py-3 text-base font-semibold transition ${
-              tab === 'style'
-                ? 'bg-accent text-white'
-                : 'bg-white/10 text-white/80 hover:bg-white/20'
-            }`}
-          >
-            <Sliders className="h-5 w-5" />
-            {playerStrings.styleSection}
-          </button>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={playerStrings.close}
-          className="flex h-12 w-12 items-center justify-center rounded-full text-white/75 hover:bg-white/15 hover:text-white"
-        >
-          <X className="h-6 w-6" />
-        </button>
-      </div>
-
-      {tab === 'tracks' ? (
-        <div className="flex flex-1 flex-col overflow-y-auto p-6">
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-            {/* Audio tracks */}
-            <div>
-              <div className="mb-3 flex items-center gap-2 text-base font-bold uppercase tracking-wider text-white/60">
-                <Volume2 className="h-4 w-4" />
-                {playerStrings.audioSection}
-              </div>
-              {audioTracks.length === 0 ? (
-                <p className="rounded-xl bg-white/5 px-4 py-3 text-base text-white/60">
-                  {playerStrings.noAudioTracks}
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {audioTracks.map((track) => {
-                    const active = track.id === selectedAid
-                    const langName = getLanguageNameIt(track.lang)
-                    const ch = formatChannels(track.channels)
-                    const meta = [track.codec?.toUpperCase(), ch].filter(Boolean).join(' · ')
-                    return (
-                      <button
-                        key={track.id}
-                        type="button"
-                        onClick={() => onSelectAudio(track.id)}
-                        className={`flex w-full items-center justify-between rounded-xl px-4 py-3 text-left transition ${
-                          active
-                            ? 'bg-accent/25 ring-2 ring-accent'
-                            : 'bg-white/5 hover:bg-white/15'
-                        }`}
-                      >
-                        <div className="min-w-0 pr-2">
-                          <div className="truncate text-base font-semibold">
-                            {langName}
-                            {track.title && track.title.toLowerCase() !== langName.toLowerCase()
-                              ? ` — ${track.title}`
-                              : ''}
-                          </div>
-                          {meta && <div className="text-base text-white/65">{meta}</div>}
-                        </div>
-                        {active && <Check className="h-5 w-5 shrink-0 text-accent" />}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Subtitle tracks */}
-            <div>
-              <div className="mb-3 flex items-center gap-2 text-base font-bold uppercase tracking-wider text-white/60">
-                <Subtitles className="h-4 w-4" />
-                {playerStrings.subsSection}
-              </div>
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() => onSelectSub(null)}
-                  className={`flex w-full items-center justify-between rounded-xl px-4 py-3 text-left transition ${
-                    selectedSid === null
-                      ? 'bg-accent/25 ring-2 ring-accent'
-                      : 'bg-white/5 hover:bg-white/15'
-                  }`}
-                >
-                  <span className="text-base font-semibold">{playerStrings.noSubtitles}</span>
-                  {selectedSid === null && <Check className="h-5 w-5 shrink-0 text-accent" />}
-                </button>
-
-                {subTracks.map((track) => {
-                  const active = track.id === selectedSid
-                  const langName = getLanguageNameIt(track.lang)
-                  const sourceBadge = track.external
-                    ? track.title || playerStrings.externalBadge
-                    : playerStrings.embeddedBadge
-                  return (
-                    <button
-                      key={track.id}
-                      type="button"
-                      onClick={() => onSelectSub(track.id)}
-                      className={`flex w-full items-center justify-between rounded-xl px-4 py-3 text-left transition ${
-                        active
-                          ? 'bg-accent/25 ring-2 ring-accent'
-                          : 'bg-white/5 hover:bg-white/15'
-                      }`}
-                    >
-                      <div className="min-w-0 pr-2">
-                        <div className="truncate text-base font-semibold">
-                          {langName}
-                          {!track.external && track.title ? ` — ${track.title}` : ''}
-                        </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-base text-white/65">
-                          <span className="rounded bg-white/10 px-2 py-0.5">
-                            {sourceBadge}
-                          </span>
-                          {track.forced && (
-                            <span className="rounded bg-amber-500/20 px-2 py-0.5 text-amber-200">
-                              {playerStrings.forcedBadge}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      {active && <Check className="h-5 w-5 shrink-0 text-accent" />}
-                    </button>
-                  )
-                })}
-
-                <button
-                  type="button"
-                  disabled={searchingSubs}
-                  onClick={onSearchMoreSubs}
-                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-base font-semibold transition hover:bg-white/20 disabled:opacity-60"
-                >
-                  {searchingSubs ? (
-                    <>
-                      <Loader2 className="h-5 w-5 animate-spin" />
-                      {playerStrings.searchingSubs}
-                    </>
-                  ) : (
-                    <>
-                      <Search className="h-5 w-5" />
-                      {playerStrings.searchMoreSubs}
-                    </>
-                  )}
-                </button>
-
-                {searchDone && externalSubs.length === 0 && !searchingSubs && (
-                  <p className="text-center text-base text-white/60">
-                    {playerStrings.noExternalSubsFound}
-                  </p>
-                )}
-
-                {externalSubs.length > 0 && (
-                  <div className="mt-3 space-y-1.5 border-t border-white/10 pt-3">
-                    <div className="text-base font-bold uppercase tracking-wider text-white/55">
-                      {playerStrings.externalSubsResults}
-                    </div>
-                    {externalSubs.map((sub) => (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => onAddExternalSub(sub)}
-                        className="flex w-full items-center justify-between rounded-xl bg-white/5 px-4 py-3.5 text-left transition hover:bg-white/15"
-                      >
-                        <div className="min-w-0 pr-2">
-                          <div className="truncate text-base font-semibold">
-                            {getLanguageNameIt(sub.lang)}
-                            {sub.label ? ` — ${sub.label}` : ''}
-                          </div>
-                          <div className="truncate text-base text-white/60">
-                            {sub.addonName ?? playerStrings.externalBadge}
-                            {sub.isHashMatch ? ' · corrispondenza esatta' : ''}
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Subtitle sync section */}
-          <div className="mt-6 rounded-xl border border-white/10 bg-white/5 p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-base font-bold uppercase tracking-wider text-white/70">
-                {playerStrings.syncSection}
-              </span>
-              <span className="text-base font-semibold text-white">
-                {formatSubDelayLabel(subDelay)}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => onAdjustDelay(-0.5)}
-                className="flex-1 rounded-xl bg-white/10 px-4 py-3 text-base font-bold transition hover:bg-white/20"
-              >
-                {playerStrings.delayMinus}
-              </button>
-              <button
-                type="button"
-                onClick={onResetDelay}
-                className="flex items-center justify-center gap-2 rounded-xl bg-white/10 px-5 py-3 text-base font-semibold transition hover:bg-white/20"
-              >
-                <RotateCcw className="h-4 w-4" />
-                {playerStrings.delayReset}
-              </button>
-              <button
-                type="button"
-                onClick={() => onAdjustDelay(0.5)}
-                className="flex-1 rounded-xl bg-white/10 px-4 py-3 text-base font-bold transition hover:bg-white/20"
-              >
-                {playerStrings.delayPlus}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : (
-        /* Subtitle style tab */
-        <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-6">
-          {/* Live preview */}
-          <div className="relative flex h-32 items-end justify-center overflow-hidden rounded-xl bg-gradient-to-b from-slate-700/60 via-slate-800/80 to-black p-4 ring-1 ring-white/15">
-            <div
-              className="rounded px-3 py-1 text-center font-semibold leading-snug transition-all"
-              style={{
-                fontSize: `${Math.round(18 * subStyle.scale)}px`,
-                color: hexToRgba(subStyle.color, subStyle.opacity),
-                backgroundColor:
-                  subStyle.backOpacity > 0
-                    ? hexToRgba(subStyle.backColor, subStyle.backOpacity)
-                    : 'transparent',
-                textShadow:
-                  subStyle.backOpacity <= 0 ? '0 2px 4px rgba(0,0,0,0.95)' : 'none',
-                marginBottom: `${Math.max(0, Math.min(48, (100 - subStyle.posPercent) * 1.1))}px`
+    <aside ref={drawerRef} id="player-tracks" aria-labelledby="player-tracks-title" className="player-drawer w-[392px]" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      <header className="player-drawer-header">
+        {page === 'style' && (
+          <button type="button" className="player-button" aria-label={playerStrings.backToSubtitles} title={playerStrings.backToSubtitles} onClick={() => navigate('subs')}><ArrowLeft /></button>
+        )}
+        <h2 id="player-tracks-title" className="flex-1">{page === 'style' ? playerStrings.styleSection : playerStrings.audioAndSubs}</h2>
+        <button ref={closeRef} type="button" className="player-button" onClick={onClose} aria-label={playerStrings.close} title={playerStrings.close}><X /></button>
+      </header>
+      {page !== 'style' && (
+        <div role="tablist" aria-label={playerStrings.audioAndSubs} className="flex shrink-0 gap-[8px] border-b border-[var(--border-subtle)]">
+          {(Object.keys(TRACK_TABS) as TracksTab[]).map((tab) => (
+            <button
+              key={tab}
+              id={`player-tab-${tab}`}
+              type="button"
+              role="tab"
+              aria-selected={page === tab}
+              aria-controls="player-track-list"
+              tabIndex={page === tab ? 0 : -1}
+              className="player-button player-tab"
+              onClick={() => navigate(tab)}
+              onKeyDown={(e) => {
+                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+                e.preventDefault()
+                e.stopPropagation()
+                const next = e.key === 'Home' ? 'audio' : e.key === 'End' ? 'subs' : tab === 'audio' ? 'subs' : 'audio'
+                navigate(next)
+                drawerRef.current?.querySelector<HTMLElement>(`#player-tab-${next}`)?.focus()
               }}
             >
+              {TRACK_TABS[tab]}
+            </button>
+          ))}
+        </div>
+      )}
+      {page === 'audio' && (
+        <div key="audio" id="player-track-list" role="tabpanel" aria-labelledby="player-tab-audio" className="player-drawer-scroll">
+          {audioTracks.length === 0 && <p className="player-meta py-[12px]">{playerStrings.noAudioTracks}</p>}
+          {audioTracks.map((track) => {
+            const lang = getLanguageNameIt(track.lang)
+            const title = track.title && track.title.toLowerCase() !== lang.toLowerCase() ? `${lang}: ${track.title}` : lang
+            const detail = [track.codec?.toUpperCase(), formatChannels(track.channels)].filter(Boolean).join(' · ')
+            return <TrackRow key={track.id} label={title} detail={detail} selected={track.id === selectedAid} onClick={() => onSelectAudio(track.id)} />
+          })}
+        </div>
+      )}
+      {page === 'subs' && (
+        <div key="subs" id="player-track-list" role="tabpanel" aria-labelledby="player-tab-subs" className="player-drawer-scroll">
+          <TrackRow label={playerStrings.noSubtitles} selected={selectedSid === null} onClick={() => onSelectSub(null)} />
+          {subTracks.map((track) => {
+            const lang = getLanguageNameIt(track.lang)
+            const title = !track.external && track.title ? `${lang}: ${track.title}` : lang
+            const source = track.external ? track.title || playerStrings.externalBadge : playerStrings.embeddedBadge
+            const detail = [source, track.forced && playerStrings.forcedBadge].filter(Boolean).join(' · ')
+            return <TrackRow key={track.id} label={title} detail={detail} selected={track.id === selectedSid} onClick={() => onSelectSub(track.id)} />
+          })}
+          <div className="my-[12px] space-y-[10px] border-y border-[var(--border-subtle)] py-[12px]">
+            <div className="flex flex-wrap items-baseline justify-between gap-[4px]">
+              <h3 className="font-semibold">{playerStrings.syncSection}</h3>
+              <span className="player-meta tabular-nums">{formatSubDelayLabel(subDelay)}</span>
+            </div>
+            <div className="flex gap-[6px]">
+              <button type="button" className="player-button player-secondary flex-1" onClick={() => onAdjustDelay(-0.5)}>{playerStrings.delayMinus}</button>
+              <button type="button" className="player-button player-secondary" onClick={onResetDelay}><RotateCcw aria-hidden="true" />{playerStrings.delayReset}</button>
+              <button type="button" className="player-button player-secondary flex-1" onClick={() => onAdjustDelay(0.5)}>{playerStrings.delayPlus}</button>
+            </div>
+            <button type="button" className="player-button w-full !justify-start" onClick={() => navigate('style')}><Settings2 aria-hidden="true" />{playerStrings.styleSection}</button>
+          </div>
+          <button type="button" disabled={searchingSubs} className="player-button player-secondary w-full !whitespace-normal" onClick={onSearchMoreSubs}>
+            {searchingSubs ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Search aria-hidden="true" />}
+            {searchingSubs ? playerStrings.searchingSubs : playerStrings.searchMoreSubs}
+          </button>
+          {searchDone && externalSubs.length === 0 && !searchingSubs && <p className="player-meta py-[12px]">{playerStrings.noExternalSubsFound}</p>}
+          {externalSubs.length > 0 && (
+            <div className="mt-[12px]">
+              <h3 className="px-[8px] py-[4px] font-semibold">{playerStrings.externalSubsResults}</h3>
+              {externalSubs.map((sub) => (
+                <TrackRow key={sub.id} label={[getLanguageNameIt(sub.lang), sub.label].filter(Boolean).join(': ')} detail={[sub.addonName ?? playerStrings.externalBadge, sub.isHashMatch && playerStrings.exactSubtitleMatch].filter(Boolean).join(' · ')} onClick={() => onAddExternalSub(sub)} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {page === 'style' && (
+        <div className="player-drawer-scroll space-y-[12px]" key="style">
+          <div className="flex min-h-[96px] items-end justify-center rounded-lg border border-[var(--border-subtle)] bg-gradient-to-b from-[var(--bg-surface-hover)] to-black p-[8px]">
+            <div className="rounded px-[8px] py-[4px] text-center font-semibold leading-snug" style={{
+              fontSize: `${Math.round(18 * subStyle.scale)}px`,
+              color: hexToRgba(subStyle.color, subStyle.opacity),
+              backgroundColor: subStyle.backOpacity > 0 ? hexToRgba(subStyle.backColor, subStyle.backOpacity) : 'transparent',
+              textShadow: subStyle.backOpacity <= 0 ? '0 2px 4px rgba(0,0,0,0.95)' : 'none',
+              marginBottom: `${Math.max(0, Math.min(48, (100 - subStyle.posPercent) * 1.1))}px`
+            }}>
               <div>{playerStrings.subPreviewLine1}</div>
               <div>{playerStrings.subPreviewLine2}</div>
             </div>
           </div>
-
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-            {/* Size */}
-            <label className="flex flex-col gap-2">
-              <div className="flex justify-between text-base font-semibold">
-                <span>{playerStrings.subSize}</span>
-                <span className="text-white/70">{Math.round(subStyle.scale * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0.6}
-                max={2.0}
-                step={0.05}
-                value={subStyle.scale}
-                onChange={(e) => onChangeStyle({ scale: Number(e.target.value) })}
-                className="h-11 w-full cursor-pointer accent-accent"
-              />
-            </label>
-
-            {/* Vertical position */}
-            <label className="flex flex-col gap-2">
-              <div className="flex justify-between text-base font-semibold">
-                <span>{playerStrings.subPosition}</span>
-                <span className="text-white/70">{Math.round(subStyle.posPercent)}%</span>
-              </div>
-              <input
-                type="range"
-                min={50}
-                max={100}
-                step={1}
-                value={subStyle.posPercent}
-                onChange={(e) => onChangeStyle({ posPercent: Number(e.target.value) })}
-                className="h-11 w-full cursor-pointer accent-accent"
-              />
-            </label>
-
-            {/* Text color */}
-            <div className="flex flex-col gap-2">
-              <span className="text-base font-semibold">{playerStrings.subTextColor}</span>
-              <div className="flex items-center gap-3">
-                {TEXT_COLORS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => onChangeStyle({ color: hex })}
-                    aria-label={hex}
-                    className={`h-12 w-12 rounded-full border-2 transition ${
-                      subStyle.color.toUpperCase() === hex
-                        ? 'scale-110 border-accent ring-2 ring-white'
-                        : 'border-white/30 hover:scale-105'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {/* Text opacity */}
-            <label className="flex flex-col gap-2">
-              <div className="flex justify-between text-base font-semibold">
-                <span>{playerStrings.subTextOpacity}</span>
-                <span className="text-white/70">{Math.round(subStyle.opacity * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0.3}
-                max={1}
-                step={0.05}
-                value={subStyle.opacity}
-                onChange={(e) => onChangeStyle({ opacity: Number(e.target.value) })}
-                className="h-11 w-full cursor-pointer accent-accent"
-              />
-            </label>
-
-            {/* Background color */}
-            <div className="flex flex-col gap-2">
-              <span className="text-base font-semibold">{playerStrings.subBackColor}</span>
-              <div className="flex items-center gap-3">
-                {BACK_COLORS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => onChangeStyle({ backColor: hex })}
-                    aria-label={hex}
-                    className={`h-12 w-12 rounded-full border-2 transition ${
-                      subStyle.backColor.toUpperCase() === hex
-                        ? 'scale-110 border-accent ring-2 ring-white'
-                        : 'border-white/30 hover:scale-105'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {/* Background opacity */}
-            <label className="flex flex-col gap-2">
-              <div className="flex justify-between text-base font-semibold">
-                <span>{playerStrings.subBackOpacity}</span>
-                <span className="text-white/70">{Math.round(subStyle.backOpacity * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={subStyle.backOpacity}
-                onChange={(e) => onChangeStyle({ backOpacity: Number(e.target.value) })}
-                className="h-11 w-full cursor-pointer accent-accent"
-              />
-            </label>
-          </div>
+          <StyleRange label={playerStrings.subSize} value={subStyle.scale} display={subStyle.scale * 100} min={0.6} max={2} step={0.05} onChange={(scale) => onChangeStyle({ scale })} />
+          <StyleRange label={playerStrings.subPosition} value={subStyle.posPercent} display={subStyle.posPercent} min={50} max={100} step={1} onChange={(posPercent) => onChangeStyle({ posPercent })} />
+          <StyleColors label={playerStrings.subTextColor} colors={TEXT_COLORS} active={subStyle.color} onChange={(color) => onChangeStyle({ color })} />
+          <StyleRange label={playerStrings.subTextOpacity} value={subStyle.opacity} display={subStyle.opacity * 100} min={0.3} max={1} step={0.05} onChange={(opacity) => onChangeStyle({ opacity })} />
+          <StyleColors label={playerStrings.subBackColor} colors={BACK_COLORS} active={subStyle.backColor} onChange={(backColor) => onChangeStyle({ backColor })} />
+          <StyleRange label={playerStrings.subBackOpacity} value={subStyle.backOpacity} display={subStyle.backOpacity * 100} min={0} max={1} step={0.05} onChange={(backOpacity) => onChangeStyle({ backOpacity })} />
         </div>
       )}
-    </div>
+    </aside>
   )
 }
