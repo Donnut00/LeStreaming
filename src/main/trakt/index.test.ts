@@ -7,7 +7,7 @@ test.each([false, true])('enforces device polling, refreshes and logs out (legac
   let now = 1_000
   let polls = 0
   const posted: unknown[] = []
-  const trakt = createTrakt({ now: () => now, settings: { get: () => ({ ...DEFAULT_SETTINGS, keys: { traktClientId: 'test-client' } }) }, secrets: { get: (key) => values.get(key) ?? null, set: async (key, value) => { values.set(key, value); return { exists: true, masked: null } }, has: () => ({ exists: false, masked: null }), clear: async (key) => { values.delete(key) } }, meta: { resolveImdbId: async () => 'tt123' }, fetcher: async (input, init) => {
+  const trakt = createTrakt({ now: () => now, settings: { get: () => ({ ...DEFAULT_SETTINGS, keys: { traktClientId: 'test-client' } }) }, secrets: { get: (key) => values.get(key) ?? null, set: async (key, value) => { values.set(key, value); return { exists: true, masked: null } }, has: () => ({ exists: false, masked: null }), clear: async (key) => { values.delete(key) }, flush: async () => {} }, meta: { resolveImdbId: async () => 'tt123' }, fetcher: async (input, init) => {
     const request = new Request(input, init)
     const url = new URL(request.url)
     const path = url.pathname

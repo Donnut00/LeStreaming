@@ -214,11 +214,15 @@ export interface TorrentioConfig {
   debridoptions: string[]
 }
 
-export interface AioStreamsState {
+export type AioStreamsState = {
   instance: string
-  uuid?: string
+  /** True once a remote AIOStreams configuration exists (its uuid lives in the main-process SecretStore only). */
+  configured: boolean
   hasPassword: boolean
   lastSyncedAt?: number
+  /** Internal (not secret): instance the stored uuid was created on, and the installed addon id. */
+  provisionedInstance?: string
+  addonId?: string
 }
 
 export interface Settings {
@@ -251,6 +255,8 @@ export interface Settings {
   }
   torrentio: TorrentioConfig
   aiostreams: AioStreamsState
+  /** Torrentio is auto-installed only once; never again after a manual uninstall. */
+  torrentioSeeded: boolean
   onboardingCompleted: boolean
 }
 
@@ -304,8 +310,10 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   aiostreams: {
     instance: 'https://aiostreams.elfhosted.com',
+    configured: false,
     hasPassword: false
   },
+  torrentioSeeded: false,
   onboardingCompleted: false
 }
 
@@ -325,6 +333,7 @@ export type SecretKey =
   | 'trakt:refreshToken'
   | 'aiostreams:encryptedPassword'
   | 'aiostreams:password'
+  | 'aiostreams:uuid'
   | 'trakt:tokenExpiresAt'
 
 export interface SecretStatus {

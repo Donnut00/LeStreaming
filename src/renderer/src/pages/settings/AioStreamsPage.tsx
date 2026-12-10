@@ -10,7 +10,7 @@ export function AioStreamsPage(): JSX.Element {
   const aio = useSettings((s) => s.settings.aiostreams)
   const reload = useSettings((s) => s.load)
   const [, force] = useState(0)
-  const configured = !!aio.uuid && aio.hasPassword
+  const configured = aio.configured && aio.hasPassword
   return (
     <div className="flex flex-col gap-5">
       <SectionTitle back title={it.aio.title} intro={it.aio.intro} />

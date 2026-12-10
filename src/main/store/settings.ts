@@ -29,10 +29,20 @@ export interface SettingsStoreOptions {
   debounceMs?: number
 }
 
+/** Legacy settings.json stored the AIOStreams uuid; it is a secret and must never reach the renderer. */
+function withoutUuid<T>(settings: T): T {
+  const aio = (settings as { aiostreams?: Record<string, unknown> }).aiostreams
+  if (!aio || !('uuid' in aio)) return settings
+  const { uuid: _uuid, ...rest } = aio
+  return { ...settings, aiostreams: rest } as T
+}
+
 export interface SettingsStore {
   get(): Settings
   update(patch: DeepPartial<Settings>): Settings
   flush(): Promise<void>
+  /** One-shot: returns (and removes from disk data) a legacy plaintext aiostreams.uuid, if any. */
+  takeLegacyAioUuid(): string | null
 }
 
 export function createSettingsStore(options: SettingsStoreOptions): SettingsStore {
@@ -45,15 +55,22 @@ export function createSettingsStore(options: SettingsStoreOptions): SettingsStor
 
   return {
     get(): Settings {
-      return deepMerge(DEFAULT_SETTINGS, store.get())
+      return withoutUuid(deepMerge(DEFAULT_SETTINGS, store.get()))
     },
     update(patch: DeepPartial<Settings>): Settings {
-      const merged = deepMerge(this.get(), patch)
+      const merged = withoutUuid(deepMerge(this.get(), patch))
       store.set(merged)
       return merged
     },
     flush(): Promise<void> {
       return store.flush()
+    },
+    takeLegacyAioUuid(): string | null {
+      const raw = store.get()
+      const uuid = (raw.aiostreams as { uuid?: unknown } | undefined)?.uuid
+      if (uuid === undefined) return null
+      store.set(withoutUuid(raw))
+      return typeof uuid === 'string' && uuid ? uuid : null
     }
   }
 }

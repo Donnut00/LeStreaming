@@ -22,6 +22,7 @@ export interface SecretStore {
   get(key: SecretKey): string | null
   has(key: SecretKey): SecretStatus
   clear(key: SecretKey): Promise<void>
+  flush(): Promise<void>
 }
 
 export interface SecretStoreOptions {
@@ -88,6 +89,8 @@ export function createSecretStore(options: SecretStoreOptions): SecretStore {
         return next
       })
       await store.flush()
-    }
+    },
+
+    flush: () => store.flush()
   }
 }
