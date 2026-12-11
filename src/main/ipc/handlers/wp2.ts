@@ -96,6 +96,11 @@ export function createWp2Module(deps: {
     traktDeviceLoginPoll: trakt.poll,
     traktDeviceLoginLogout: trakt.logout
   } satisfies Partial<LeApi>
-  const seedTorrentio = (): Promise<void> => seedTorrentioOnce({ settings, registry, install: () => installTorrentio(settings.get().torrentio) })
+  const seedTorrentio = async (): Promise<void> => {
+    await seedTorrentioOnce({ settings, registry, install: () => installTorrentio(settings.get().torrentio) })
+    if (settings.consumeTorrentioMigrated?.()) {
+      await refreshTorrentioIfInstalled({ registry, install: () => installTorrentio(settings.get().torrentio) })
+    }
+  }
   return { handlers, services: { trakt, refreshDebridDependentAddons, seedTorrentio } }
 }

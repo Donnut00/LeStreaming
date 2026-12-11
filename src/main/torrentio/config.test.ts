@@ -47,3 +47,8 @@ test('omits nodownloadlinks at URL build time when includeUncached is true witho
   const onlyNoDownload: TorrentioConfig = { ...config, debridoptions: ['nodownloadlinks'] }
   expect(buildTorrentioManifestUrl(onlyNoDownload, 'synthetic', { includeUncached: true })).not.toContain('debridoptions=')
 })
+
+test('omits providers= from URL when providers is empty (all providers)', () => {
+  const url = buildTorrentioManifestUrl({ ...DEFAULT_SETTINGS.torrentio, providers: [] }, 'synthetic')
+  expect(url).not.toContain('providers=')
+})

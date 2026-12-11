@@ -335,16 +335,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   keys: {},
   torrentio: {
-    providers: [
-      'yts',
-      'eztv',
-      'rarbg',
-      '1337x',
-      'thepiratebay',
-      'kickasstorrents',
-      'torrentgalaxy',
-      'ilcorsaronero'
-    ],
+    providers: [],
     sort: 'qualitysize',
     languages: ['italian'],
     qualityfilter: ['scr', 'cam'],

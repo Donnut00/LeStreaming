@@ -113,6 +113,9 @@ export function TorrentioPage(): JSX.Element {
 
       <FieldGroup>
         <Field grouped label={it.torrentio.providers} description={it.torrentio.providersHelp}>
+          {cfg.providers.length === 0 && (
+            <p className="mb-2 text-sm font-medium text-ink-primary">Tutti i siti (consigliato)</p>
+          )}
           <CheckGroup options={TORRENTIO_PROVIDERS} value={cfg.providers} onChange={(v) => set({ providers: v })} />
         </Field>
 

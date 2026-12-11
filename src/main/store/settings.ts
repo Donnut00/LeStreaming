@@ -38,6 +38,12 @@ function withoutUuid<T>(settings: T): T {
   return { ...settings, aiostreams: rest } as T
 }
 
+const OLD_DEFAULT_PROVIDERS = new Set(['yts', 'eztv', 'rarbg', '1337x', 'thepiratebay', 'kickasstorrents', 'torrentgalaxy', 'ilcorsaronero'])
+
+function isOldDefaultProviders(providers: unknown): boolean {
+  return Array.isArray(providers) && providers.length === OLD_DEFAULT_PROVIDERS.size && providers.every((p) => typeof p === 'string' && OLD_DEFAULT_PROVIDERS.has(p))
+}
+
 export interface SettingsStore {
   get(): Settings
   update(patch: DeepPartial<Settings>): Settings
@@ -46,6 +52,8 @@ export interface SettingsStore {
   peekLegacyAioUuid(): string | null
   /** Removes the legacy uuid from disk data; call only after it was stored safely elsewhere. */
   clearLegacyAioUuid(): void
+  /** Returns true once if old 8-provider default was migrated to [] on load. */
+  consumeTorrentioMigrated?(): boolean
 }
 
 export function createSettingsStore(options: SettingsStoreOptions): SettingsStore {
@@ -55,6 +63,13 @@ export function createSettingsStore(options: SettingsStoreOptions): SettingsStor
     defaults: DEFAULT_SETTINGS,
     debounceMs: options.debounceMs ?? 150
   })
+
+  let torrentioMigrated = false
+  const initial = store.get()
+  if (isOldDefaultProviders(initial.torrentio?.providers)) {
+    store.set({ ...initial, torrentio: { ...initial.torrentio, providers: [] } as Settings['torrentio'] })
+    torrentioMigrated = true
+  }
 
   return {
     get(): Settings {
@@ -77,6 +92,11 @@ export function createSettingsStore(options: SettingsStoreOptions): SettingsStor
     clearLegacyAioUuid(): void {
       const raw = store.get()
       if ((raw.aiostreams as { uuid?: unknown } | undefined)?.uuid !== undefined) store.set(withoutUuid(raw))
+    },
+    consumeTorrentioMigrated(): boolean {
+      const was = torrentioMigrated
+      torrentioMigrated = false
+      return was
     }
   }
 }

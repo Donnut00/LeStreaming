@@ -81,3 +81,27 @@ describe('legacy aiostreams uuid (N02)', () => {
     } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 })
+
+describe('torrentio providers migration', () => {
+  it('migrates old 8-provider default (order-insensitive) to [] and keeps custom lists', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lestreaming-settings-'))
+    try {
+      const filePath = join(dir, 'settings.json')
+    const oldShuffled = ['ilcorsaronero', 'yts', 'eztv', 'rarbg', '1337x', 'thepiratebay', 'kickasstorrents', 'torrentgalaxy']
+    writeFileSync(filePath, JSON.stringify({ schemaVersion: 1, data: { torrentio: { providers: oldShuffled } } }), 'utf8')
+
+    const store = createSettingsStore({ filePath, debounceMs: 10 })
+    expect(store.get().torrentio.providers).toEqual([])
+    expect(store.consumeTorrentioMigrated?.()).toBe(true)
+    expect(store.consumeTorrentioMigrated?.()).toBe(false)
+    await store.flush()
+    expect(createSettingsStore({ filePath }).consumeTorrentioMigrated?.()).toBe(false)
+
+    const customPath = join(dir, 'custom.json')
+    writeFileSync(customPath, JSON.stringify({ schemaVersion: 1, data: { torrentio: { providers: ['yts', 'ilcorsaronero'] } } }), 'utf8')
+    const customStore = createSettingsStore({ filePath: customPath, debounceMs: 10 })
+      expect(customStore.get().torrentio.providers).toEqual(['yts', 'ilcorsaronero'])
+      expect(customStore.consumeTorrentioMigrated?.()).toBe(false)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+})
