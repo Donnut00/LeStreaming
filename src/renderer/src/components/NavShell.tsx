@@ -8,6 +8,7 @@ import { useSettings } from '../store/settingsStore'
 import { useTour } from '../store/tourStore'
 import { SEARCH_HISTORY_MIN_LENGTH, normalizeSearchQuery } from '../lib/searchHistory'
 import { useSearchHistory } from '../store/searchHistory'
+import { AccountMenu } from './AccountMenu'
 import { CoachMarks } from './CoachMarks'
 import { SearchInputWithHistory } from './SearchInputWithHistory'
 import { Toaster } from './ui/Toaster'
@@ -15,8 +16,7 @@ import { OnboardingPage } from '../pages/OnboardingPage'
 
 const NAV_ITEMS = [
   { to: '/', label: it.nav.home, end: true },
-  { to: '/library', label: it.nav.library, end: false },
-  { to: '/settings', label: it.nav.settings, end: false }
+  { to: '/library', label: it.nav.library, end: false }
 ] as const
 
 function TopSearch(): JSX.Element {
@@ -68,6 +68,9 @@ export function NavShell(): JSX.Element {
   useEffect(() => {
     void load()
   }, [load])
+
+  // Settings pulled from the account changed on another device.
+  useEffect(() => window.api.on('settings:changed', () => void load()), [load])
 
   useEffect(() => {
     return window.api.on('player:ended', (ev) => {
@@ -183,6 +186,7 @@ export function NavShell(): JSX.Element {
                   <span>{it.nav.helpShort}</span>
                 </button>
               )}
+              <AccountMenu />
             </div>
           </div>
         </header>
