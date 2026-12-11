@@ -58,8 +58,9 @@ export function GeneralSection(): JSX.Element {
             onClick={async () => {
               // Deep-merge cannot delete keys, so flip every seen flag to false.
               const reset = Object.fromEntries(Object.keys(settings.tutorials.seen).map((k) => [k, false]))
-              await save({ tutorials: { enabled: true, seen: reset } }, true)
-              toast.success(it.settings.tutorialsResetDone)
+              if (await save({ tutorials: { enabled: true, seen: reset } }, true)) {
+                toast.success(it.settings.tutorialsResetDone)
+              }
             }}
           >
             {it.settings.tutorialsReset}

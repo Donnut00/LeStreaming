@@ -77,7 +77,10 @@ export function TraktPage(): JSX.Element {
     const attempt = ++attemptRef.current
     setFlow({ kind: 'starting' })
     try {
-      if (trimmed !== savedId) await save({ keys: { traktClientId: trimmed } }, true)
+      if (trimmed !== savedId && !(await save({ keys: { traktClientId: trimmed } }, true))) {
+        if (attemptRef.current === attempt) setFlow({ kind: 'idle' })
+        return
+      }
       if (attemptRef.current !== attempt) return
       const code = await api().traktDeviceLoginStart()
       if (attemptRef.current !== attempt) return

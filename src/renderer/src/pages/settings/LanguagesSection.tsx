@@ -108,7 +108,9 @@ export function LanguagesSection(): JSX.Element {
   const commit = (patch: Partial<SubStyle>): void => {
     const next = { ...style, ...patch }
     setDraft(next)
-    void save({ subStyle: next }, true)
+    void save({ subStyle: next }, true).then((ok) => {
+      if (!ok) setDraft(null)
+    })
   }
   const modes: Array<{ id: SubsMode; label: string }> = [
     { id: 'auto', label: it.settings.subsModeAuto },
