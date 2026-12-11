@@ -453,7 +453,7 @@ export const it = {
     yourRatings: 'Le tue valutazioni',
     episode: 'Valuta questo episodio',
     episodeActions: 'Opzioni episodio',
-    remove: 'Rimuovi valutazione',
+    remove: 'Rimuovi voto',
     saveFailed: 'Impossibile salvare la valutazione. Riprova.',
     empty: 'Non hai ancora valutato film o serie.',
     unrated: 'Non valutato',

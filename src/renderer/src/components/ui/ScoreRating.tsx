@@ -65,8 +65,8 @@ export function ScoreRating({ value, label, onSave, onRemove, compact = false, b
           {busy ? it.ratings.saving : it.ratings.save}
         </button>
         {onRemove && value !== null && (
-          <button type="button" className="min-h-[44px] touch-manipulation rounded-lg px-3 text-sm font-semibold text-ink-muted hover:bg-panel-hover hover:text-ink-primary disabled:opacity-50" aria-label={it.ratings.remove} disabled={busy} onClick={onRemove}>
-            {it.common.remove}
+          <button type="button" className="min-h-[44px] touch-manipulation rounded-lg px-3 text-sm font-semibold text-ink-muted hover:bg-panel-hover hover:text-ink-primary disabled:opacity-50" disabled={busy} onClick={onRemove}>
+            {it.ratings.remove}
           </button>
         )}
       </div>
