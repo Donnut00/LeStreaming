@@ -4,7 +4,7 @@ import { it } from '@shared/i18n/it'
 import type { Episode, PlayRequest, RatingScore } from '@shared/types'
 import { ScoreRating } from '../../components/ui/ScoreRating'
 import { useAsync } from '../../hooks/useAsync'
-import { formatScore, playerRatingInput, saveRating } from '../../lib/ratings'
+import { formatScore, isRatingActive, playerRatingInput, saveRating } from '../../lib/ratings'
 import { toast } from '../../store/toastStore'
 import { formatEpisodeSubtitle } from '../playerLogic'
 import { playerStrings } from '../strings'
@@ -71,8 +71,7 @@ export function PlaybackRating({ session, onActiveChange }: {
   const interact = (kind: keyof typeof active.current, flag: boolean): void => {
     if (active.current[kind] === flag) return
     active.current[kind] = flag
-    const { pointer, focus, saving } = active.current
-    onActiveChange(pointer || focus || saving)
+    onActiveChange(isRatingActive(active.current))
   }
   useEffect(() => () => {
     // A discarded card must not hold or resume autoplay for a newer session.
@@ -108,9 +107,10 @@ export function PlaybackRating({ session, onActiveChange }: {
       <h2 className="px-1 text-balance font-semibold leading-tight">{label}</h2>
       <div className="min-w-0"
         onPointerDown={() => interact('pointer', true)}
+        onPointerUp={() => interact('pointer', false)}
         onPointerLeave={() => interact('pointer', false)}
         onPointerCancel={() => interact('pointer', false)}
-        onFocus={() => interact('focus', true)}
+        onFocus={(e) => { if (e.target.matches(':focus-visible')) interact('focus', true) }}
         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) interact('focus', false) }}>
         <ScoreRating value={value} label={label} compact busy={busy} onSave={(score) => void rate(score)} />
       </div>

@@ -54,6 +54,16 @@ export function ratingPromptVisible(status: string, showNext: boolean, dismissed
   return !dismissed && (showNext || status === 'ended')
 }
 
+export interface RatingInteractionState {
+  pointer: boolean
+  focus: boolean
+  saving: boolean
+}
+
+export function isRatingActive(state: RatingInteractionState): boolean {
+  return state.pointer || state.focus || state.saving
+}
+
 export function stepRatingAutoplay(input: Parameters<typeof getAutoplayStep>[0], ratingActive: boolean): ReturnType<typeof getAutoplayStep> {
   const step = getAutoplayStep(input)
   return ratingActive && (step === 'tick' || step === 'play') ? 'wait' : step

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { LeApi } from '@shared/ipc'
 import type { Rating } from '@shared/types'
-import { clampScore, formatScore, playerRatingInput, ratingPromptVisible, ratedTitles, saveRating, scoreForKey, stepRatingAutoplay, stepScore } from './ratings'
+import { clampScore, formatScore, isRatingActive, playerRatingInput, ratingPromptVisible, ratedTitles, saveRating, scoreForKey, stepRatingAutoplay, stepScore } from './ratings'
 
 const movie = { metaId: 'tt001', type: 'movie', title: 'Film', videoId: 'tt001' } as const
 const series = { ...movie, type: 'series', videoId: 'tt001:2:3', episode: { season: 2, episode: 3 } } as const
@@ -63,5 +63,17 @@ describe('end-of-playback ratings', () => {
     expect(stepRatingAutoplay(input, false)).toBe('tick')
     expect(stepRatingAutoplay({ ...input, countdownSec: 0 }, true)).toBe('wait')
     expect(stepRatingAutoplay({ ...input, countdownSec: 0 }, false)).toBe('play')
+  })
+
+  it('resumes autoplay after saving score or ending pointer interaction without keyboard focus', () => {
+    const input = { countdownSec: 3, hasNext: true, resolving: false, hasError: false, paused: false, status: 'playing' }
+    // Pointer interaction pauses while pressed, resumes on release if not keyboard-focused.
+    expect(stepRatingAutoplay(input, isRatingActive({ pointer: true, focus: false, saving: false }))).toBe('wait')
+    expect(stepRatingAutoplay(input, isRatingActive({ pointer: false, focus: false, saving: false }))).toBe('tick')
+    // Saving pauses while in flight, resumes once save completes and clears pointer/focus.
+    expect(stepRatingAutoplay(input, isRatingActive({ pointer: false, focus: true, saving: true }))).toBe('wait')
+    expect(stepRatingAutoplay(input, isRatingActive({ pointer: false, focus: false, saving: false }))).toBe('tick')
+    // Keyboard focus (:focus-visible) keeps autoplay paused until blur or save.
+    expect(stepRatingAutoplay(input, isRatingActive({ pointer: false, focus: true, saving: false }))).toBe('wait')
   })
 })
