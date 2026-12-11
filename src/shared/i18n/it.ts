@@ -420,7 +420,8 @@ export const it = {
     home: [
       { target: 'home-hero', text: 'Qui c’è il titolo in evidenza. Premi “Guarda” per cominciare subito.' },
       { target: 'home-rows', text: 'Sotto trovi tanti film e serie. Usa le frecce ai lati, oppure trascina con il mouse, per scorrere.' },
-      { target: 'nav-search', text: 'Con “Cerca” trovi un film o una serie scrivendo il nome.' }
+      { target: 'nav-search', text: 'Con “Cerca” trovi un film o una serie scrivendo il nome.' },
+      { target: 'nav-account', text: 'Il tuo account: da qui apri Impostazioni, Statistiche ed esci.' }
     ],
     detail: [
       { target: 'detail-play', text: 'Questo è il pulsante principale: fa partire il film (o il prossimo episodio da vedere).' },
@@ -428,7 +429,7 @@ export const it = {
       { target: 'detail-episodes', text: 'Per le serie, qui scegli stagione ed episodio. La spunta segna gli episodi già visti.' }
     ],
     library: [
-      { target: 'library-tabs', text: 'Qui trovi i titoli da guardare dopo, quelli già visti e le statistiche.' },
+      { target: 'library-tabs', text: 'Qui trovi i titoli che stai guardando, quelli da guardare dopo e quelli già visti.' },
       { target: 'library-content', text: 'In “Guarda dopo” puoi cambiare l’ordine con le frecce ↑ ↓ o trascinando.' }
     ],
     settings: [
@@ -478,6 +479,46 @@ export const it = {
     scoreOutOfTen: (score: string) => `${score} su 10`,
     savedScore: (score: string) => `La tua valutazione: ${score} su 10`,
     invalidScore: 'Valutazione non valida: scegli un voto da 1 a 10'
+  },
+  account: {
+    loading: 'Un momento…',
+    loginTitle: 'Accedi',
+    username: 'Nome utente',
+    password: 'Password',
+    showPassword: 'Mostra la password',
+    hidePassword: 'Nascondi la password',
+    login: 'Accedi',
+    loggingIn: 'Accesso in corso…',
+    adminNote: 'Gli account li crea l’amministratore.',
+    missingFields: 'Scrivi il nome utente e la password.',
+    errors: {
+      'invalid-credentials': 'Nome utente o password non corretti.',
+      locked: 'Troppi tentativi: riprova tra qualche minuto.',
+      'server-unreachable': 'Server non raggiungibile: controlla la connessione.',
+      disabled: 'Questo account è disattivato. Contatta l’amministratore.'
+    },
+    sessionEnded: 'La sessione è terminata. Accedi di nuovo.',
+    firstLoginTitle: 'Dati già presenti su questo PC',
+    firstLoginBody: 'Caricare sul tuo account i dati già presenti su questo PC?',
+    firstLoginUpload: 'Sì, carica',
+    firstLoginUseAccount: 'No, usa solo quelli dell’account',
+    menuLabel: (name: string) => `Account di ${name}`,
+    settings: 'Impostazioni',
+    stats: 'Statistiche',
+    logout: 'Esci',
+    logoutTitle: 'Uscire dall’account?',
+    logoutPending: (n: number) =>
+      `Ci sono ${n} ${n === 1 ? 'modifica non ancora salvata' : 'modifiche non ancora salvate'} sul server. Se esci ora andranno perse.`,
+    stay: 'Resta',
+    logoutAnyway: 'Esci comunque',
+    statsTitle: 'Statistiche',
+    syncSyncing: 'Sincronizzazione…',
+    syncOffline: 'Offline',
+    syncOfflinePending: (n: number) => `Offline · ${n} ${n === 1 ? 'modifica in attesa' : 'modifiche in attesa'}`,
+    syncPending: (n: number) => `${n} ${n === 1 ? 'modifica in attesa' : 'modifiche in attesa'}`,
+    syncError: 'Sincronizzazione non riuscita',
+    syncHelp:
+      'Le tue modifiche sono salvate su questo dispositivo e verranno inviate al server appena possibile. Puoi continuare a usare l’app.'
   }
 } as const
 

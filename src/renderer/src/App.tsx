@@ -6,11 +6,14 @@ import { HomePage } from './pages/HomePage'
 import { LibraryPage } from './pages/LibraryPage'
 import { SearchPage } from './pages/SearchPage'
 import { SettingsPage } from './pages/settings/SettingsPage'
+import { StatsPage } from './pages/StatsPage'
+import { AuthGate } from './components/AuthGate'
 import { PlayerOverlay } from './player/PlayerOverlay'
 
 export function App(): JSX.Element {
   return (
     <ErrorBoundary>
+      <AuthGate>
       <HashRouter>
         <Routes>
           <Route path="/player" element={<PlayerOverlay />} />
@@ -19,11 +22,13 @@ export function App(): JSX.Element {
             <Route path="/search" element={<SearchPage />} />
             <Route path="/detail/:type/:id" element={<DetailPage />} />
             <Route path="/library" element={<LibraryPage />} />
+            <Route path="/stats" element={<StatsPage />} />
             <Route path="/settings/*" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
       </HashRouter>
+      </AuthGate>
     </ErrorBoundary>
   )
 }

@@ -1,25 +1,24 @@
 import { useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { ratedTitles } from '../lib/ratings'
 import { useAsync } from '../hooks/useAsync'
 import { it } from '@shared/i18n/it'
 import { Tabs } from '../components/ui/Tabs'
 import { ContinueWatchingTab } from './library/ContinueWatchingTab'
-import { StatsTab } from './library/StatsTab'
 import { WatchedTab } from './library/WatchedTab'
 import { WatchLaterTab } from './library/WatchLaterTab'
-import { TitleRatings } from './library/TitleRatings'
 
-type TabId = 'watching' | 'later' | 'watched' | 'stats'
+type TabId = 'watching' | 'later' | 'watched'
 
 export function LibraryPage(): JSX.Element {
   const [params, setParams] = useSearchParams()
   const requested = params.get('tab')
-  const tab: TabId = requested === 'later' || requested === 'watched' || requested === 'stats' ? requested : 'watching'
+  const tab: TabId = requested === 'later' || requested === 'watched' ? requested : 'watching'
   const q = useAsync(() => api().libraryGetTitleRatings(), [], ['library:changed'])
   const ratings = useMemo(() => ratedTitles(q.data ?? []), [q.data])
   const scoresById = useMemo(() => new Map(ratings.map((r) => [r.metaId, r.score])), [ratings])
+  if (requested === 'stats') return <Navigate to="/stats" replace />
   return (
     <div className="w-full">
       <h1 className="mb-6 font-display text-3xl font-bold tracking-tight text-ink-primary">
@@ -40,8 +39,7 @@ export function LibraryPage(): JSX.Element {
           tabs={[
             { id: 'watching', label: it.library.tabWatching },
             { id: 'later', label: it.library.tabLater },
-            { id: 'watched', label: it.library.tabWatched },
-            { id: 'stats', label: it.library.tabStats }
+            { id: 'watched', label: it.library.tabWatched }
           ]}
         />
       </div>
@@ -54,12 +52,6 @@ export function LibraryPage(): JSX.Element {
         {tab === 'watching' && <ContinueWatchingTab scoresById={scoresById} />}
         {tab === 'later' && <WatchLaterTab scoresById={scoresById} />}
         {tab === 'watched' && <WatchedTab scoresById={scoresById} />}
-        {tab === 'stats' && (
-          <div className="space-y-10">
-            <StatsTab />
-            <TitleRatings ratings={ratings} loading={q.loading && !q.data} failed={Boolean(q.error)} onRetry={q.reload} />
-          </div>
-        )}
       </div>
     </div>
   )
