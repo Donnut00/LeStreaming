@@ -8,16 +8,22 @@ import './scoreRating.css'
 
 const stepButton = 'min-h-[44px] min-w-[44px] touch-manipulation rounded-lg border border-line-strong px-1.5 text-sm font-semibold tabular-nums text-ink-primary hover:bg-panel-hover disabled:opacity-50'
 
-export function ScoreRating({ value, label, onSave, onRemove, compact = false, busy = false }: {
+export function ScoreRating({ value, label, onSave, onRemove, onDirtyChange, compact = false, busy = false }: {
   value: RatingScore | null
   label: string
   onSave: (value: RatingScore) => void
   onRemove?: () => void
+  onDirtyChange?: (dirty: boolean) => void
   compact?: boolean
   busy?: boolean
 }): JSX.Element {
-  const [draft, setDraft] = useState<RatingScore>(value ?? DEFAULT_SCORE)
+  const initial = value ?? DEFAULT_SCORE
+  const [draft, setDraft] = useState<RatingScore>(initial)
   useEffect(() => setDraft(value ?? DEFAULT_SCORE), [value])
+  const dirty = draft !== initial
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
   const formatted = formatScore(draft)
   const fill = `${(draft - MIN_SCORE) / (MAX_SCORE - MIN_SCORE) * 100}%`
   const canSave = !busy && draft !== value

@@ -58,10 +58,11 @@ export interface RatingInteractionState {
   pointer: boolean
   focus: boolean
   saving: boolean
+  dirty?: boolean
 }
 
 export function isRatingActive(state: RatingInteractionState): boolean {
-  return state.pointer || state.focus || state.saving
+  return state.pointer || state.focus || state.saving || Boolean(state.dirty)
 }
 
 export function stepRatingAutoplay(input: Parameters<typeof getAutoplayStep>[0], ratingActive: boolean): ReturnType<typeof getAutoplayStep> {

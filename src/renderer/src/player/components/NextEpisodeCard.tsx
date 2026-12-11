@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Film, Loader2, Play, X } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { Episode, PlayRequest, RatingScore } from '@shared/types'
@@ -63,19 +63,20 @@ export function PlaybackRating({ session, onActiveChange }: {
   const q = useAsync(() => window.api.libraryGetRatings(session.metaId), [session.metaId], ['library:changed'])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const active = useRef({ pointer: false, focus: false, saving: false })
+  const active = useRef({ pointer: false, focus: false, saving: false, dirty: false })
   const isMovie = session.type === 'movie'
   const label = isMovie ? playerStrings.rateMovie : playerStrings.rateEpisode
   const value = q.data?.find((r) => isMovie ? r.kind === 'title' : r.kind === 'episode' && r.id === session.videoId)?.score ?? null
 
-  const interact = (kind: keyof typeof active.current, flag: boolean): void => {
+  const interact = useCallback((kind: keyof typeof active.current, flag: boolean): void => {
     if (active.current[kind] === flag) return
     active.current[kind] = flag
     onActiveChange(isRatingActive(active.current))
-  }
+  }, [onActiveChange])
+  const handleDirtyChange = useCallback((dirty: boolean): void => interact('dirty', dirty), [interact])
   useEffect(() => () => {
     // A discarded card must not hold or resume autoplay for a newer session.
-    active.current = { pointer: false, focus: false, saving: false }
+    active.current = { pointer: false, focus: false, saving: false, dirty: false }
     onActiveChange(false)
   }, [onActiveChange])
 
@@ -95,6 +96,7 @@ export function PlaybackRating({ session, onActiveChange }: {
       // Saving ends this interaction without moving keyboard focus.
       interact('pointer', false)
       interact('focus', false)
+      interact('dirty', false)
     } else {
       toast.error(it.ratings.saveFailed)
     }
@@ -112,7 +114,7 @@ export function PlaybackRating({ session, onActiveChange }: {
         onPointerCancel={() => interact('pointer', false)}
         onFocus={(e) => { if (e.target.matches(':focus-visible')) interact('focus', true) }}
         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) interact('focus', false) }}>
-        <ScoreRating value={value} label={label} compact busy={busy} onSave={(score) => void rate(score)} />
+        <ScoreRating value={value} label={label} compact busy={busy} onDirtyChange={handleDirtyChange} onSave={(score) => void rate(score)} />
       </div>
       <p className="sr-only" role="status" aria-live="polite">{message}</p>
     </div>

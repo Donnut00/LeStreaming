@@ -75,5 +75,8 @@ describe('end-of-playback ratings', () => {
     expect(stepRatingAutoplay(input, isRatingActive({ pointer: false, focus: false, saving: false }))).toBe('tick')
     // Keyboard focus (:focus-visible) keeps autoplay paused until blur or save.
     expect(stepRatingAutoplay(input, isRatingActive({ pointer: false, focus: true, saving: false }))).toBe('wait')
+    // Unsaved (dirty) rating draft keeps autoplay paused even after pointer release without focus-visible.
+    expect(stepRatingAutoplay(input, isRatingActive({ pointer: false, focus: false, saving: false, dirty: true }))).toBe('wait')
+    expect(stepRatingAutoplay(input, isRatingActive({ pointer: false, focus: false, saving: false, dirty: false }))).toBe('tick')
   })
 })
