@@ -62,3 +62,30 @@ it('close() during the previous file save does not resurrect a loading state (N0
   expect(session.getState().status).toBe('idle')
   expect(session.getSession()).toBeNull()
 })
+
+it('does not save position 0 on close when duration arrived without a confirmed time-pos (audit#1)', async () => {
+  const saveProgress = vi.fn(async () => {})
+  const settingsStore = { get: () => DEFAULT_SETTINGS, update: () => DEFAULT_SETTINGS, flush: async () => {} } as never
+  const session = createPlayerSessionManager({
+    settingsStore,
+    library: { saveProgress } as never,
+    trakt: { scrobble: async () => {} } as never,
+    getMainWindow: () => null,
+    emit: () => {}
+  })
+  const request: PlayRequest = {
+    metaId: 'tt1',
+    videoId: 'tt1',
+    type: 'movie',
+    title: 'Fixture',
+    startAtSec: 1800,
+    stream: { addonName: 'x', title: 'x', url: 'https://fixture.invalid/media', resolution: '720p', hdr: null, remux: false, cached: true, languages: [] }
+  }
+  await session.open(request)
+  const pipe = h.pipe as EventEmitter
+  pipe.emit('file-loaded')
+  pipe.emit('property-change', { name: 'duration', data: 5400 })
+  pipe.emit('property-change', { name: 'time-pos', data: 0 })
+  await session.close()
+  expect(saveProgress).not.toHaveBeenCalled()
+})

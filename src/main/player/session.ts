@@ -131,6 +131,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
   let eofHandledForSeq = -1
   let stoppedForSeq = -1
   let traktStartedForSeq = -1
+  let positionConfirmed = false
   let pendingPrefs: { volume?: number; muted?: boolean } = {}
 
   const serial = createSerialQueue()
@@ -198,11 +199,20 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     })
   }
 
+  const confirmPositionIfValid = (pos: unknown): void => {
+    if (positionConfirmed || !state.fileLoaded) return
+    if (typeof pos !== 'number' || !Number.isFinite(pos) || pos < 0) return
+    const startAt = currentRequest?.startAtSec
+    if (typeof startAt === 'number' && Number.isFinite(startAt) && startAt > 0 && pos === 0) return
+    positionConfirmed = true
+  }
+
   const saveProgress = async (
     req: PlayRequest | null,
-    snap: PlayerState = state
+    snap: PlayerState = state,
+    confirmed: boolean = positionConfirmed
   ): Promise<void> => {
-    if (!req) return
+    if (!req || !confirmed) return
     if (snap.durationSec <= 0 && snap.positionSec <= 0) return
     const progress: Progress = {
       videoId: req.videoId,
@@ -291,6 +301,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
         lastVideoGamma,
         lastTargetGamma
       })
+      if (ev.name === 'time-pos') confirmPositionIfValid(ev.data)
       const isThrottled = THROTTLED_PROPS.has(ev.name)
       scheduleStateEmit(!isThrottled)
 
@@ -407,7 +418,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
       ...state,
       positionSec: Math.max(state.positionSec, state.durationSec)
     }
-    void withTimeout(saveProgress(req, snap), FINALIZE_TIMEOUT_MS)
+    void withTimeout(saveProgress(req, snap, true), FINALIZE_TIMEOUT_MS)
     void scrobble('stop', req, 100, snap)
     emitEndedOnce('eof', req, snap)
   }
@@ -489,6 +500,8 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
 
     const reqToFinalize = currentRequest
     const snapshot = state
+    const wasPositionConfirmed = positionConfirmed
+    positionConfirmed = false
     cleanupMpv()
     emitEndedOnce('stop', reqToFinalize, snapshot)
 
@@ -521,7 +534,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
       try {
         await withTimeout(
           Promise.all([
-            saveProgress(reqToFinalize, snapshot),
+            saveProgress(reqToFinalize, snapshot, wasPositionConfirmed),
             scrobble('stop', reqToFinalize, undefined, snapshot)
           ]),
           FINALIZE_TIMEOUT_MS
@@ -549,7 +562,8 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     if (wasOpen && currentRequest) {
       const prevReq = currentRequest
       const prevState = state
-      await withTimeout(saveProgress(prevReq, prevState), FINALIZE_TIMEOUT_MS)
+      const prevConfirmed = positionConfirmed
+      await withTimeout(saveProgress(prevReq, prevState, prevConfirmed), FINALIZE_TIMEOUT_MS)
       void scrobble('stop', prevReq, undefined, prevState)
       if (epoch !== closeEpoch) return
     }
@@ -560,6 +574,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     lastVideoGamma = null
     lastTargetGamma = null
     endedEmittedForSeq = -1
+    positionConfirmed = false
 
     state = createInitialPlayerState({
       volume: wasOpen ? state.volume : settings.player.volume,
