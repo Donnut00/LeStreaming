@@ -379,9 +379,59 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     })
   }
 
+  const reconcileAfterReconnect = async (
+    ipc: MpvIpcClient,
+    seq: number,
+    req: PlayRequest | null
+  ): Promise<void> => {
+    const propNames = [
+      'path',
+      'filename',
+      'time-pos',
+      'duration',
+      'pause',
+      'paused-for-cache',
+      'eof-reached',
+      'idle-active'
+    ] as const
+    const settled = await Promise.allSettled(propNames.map((p) => ipc.getProperty(p)))
+    if (closing || mpvIpc !== ipc || seq !== sessionSeq || !req) return
+
+    const values = Object.fromEntries(
+      propNames.map((name, i) => [name, settled[i].status === 'fulfilled' ? settled[i].value : undefined])
+    ) as Record<(typeof propNames)[number], unknown>
+
+    const hasPath = typeof values.path === 'string' && values.path.length > 0
+    const hasFilename = typeof values.filename === 'string' && values.filename.length > 0
+    const sameFile =
+      values['idle-active'] !== true && (hasPath ? values.path === req.stream.url : hasFilename)
+
+    if (sameFile && !state.fileLoaded) {
+      state = reduceFileLoaded(state)
+      if (traktStartedForSeq !== sessionSeq) {
+        traktStartedForSeq = sessionSeq
+        void scrobble('start', currentRequest)
+      }
+    }
+
+    const ctx = { hdrEnabled: true, lastVideoGamma, lastTargetGamma }
+    for (const name of ['duration', 'time-pos', 'pause', 'paused-for-cache', 'eof-reached'] as const) {
+      if (values[name] !== undefined) {
+        state = reduceMpvProperty(state, name, values[name], ctx)
+      }
+    }
+    confirmPositionIfValid(values['time-pos'])
+    emitStateNow()
+    if (values['eof-reached'] === true && state.status === 'ended') {
+      handleEndOfFile()
+    }
+  }
+
   const reconnectIpc = async (): Promise<void> => {
     const pipe = currentPipePath
     const proc = mpvProcess
+    const seq = sessionSeq
+    const req = currentRequest
     if (!pipe || !proc) return
     for (let attempt = 1; attempt <= IPC_RECONNECT_ATTEMPTS; attempt++) {
       if (closing || mpvProcess !== proc || !proc.isRunning()) return
@@ -396,6 +446,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
         }
         mpvIpc = ipc
         await observeAll(ipc)
+        await reconcileAfterReconnect(ipc, seq, req)
         log('ipc reconnected (attempt', attempt, ')')
         return
       } catch (err) {

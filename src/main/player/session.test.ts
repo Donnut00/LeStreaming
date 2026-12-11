@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type PlayRequest } from '@shared/types'
 
-const h = vi.hoisted(() => ({ windows: [] as Array<{ dead?: boolean }>, pipe: null as unknown }))
+const h = vi.hoisted(() => ({ windows: [] as Array<{ dead?: boolean }>, pipe: null as unknown, props: {} as Record<string, unknown> }))
 
 vi.mock('./windows', () => ({
   createPlayerWindows: () => {
@@ -25,6 +25,7 @@ vi.mock('./mpvIpc', async () => {
       isConnected(): boolean { return true }
       async observeProperty(): Promise<void> {}
       async setProperty(): Promise<void> {}
+      async getProperty<T = unknown>(name: string): Promise<T> { return h.props[name] as T }
       async command(): Promise<void> {}
       close(): void {}
     }
@@ -88,4 +89,44 @@ it('does not save position 0 on close when duration arrived without a confirmed 
   pipe.emit('property-change', { name: 'time-pos', data: 0 })
   await session.close()
   expect(saveProgress).not.toHaveBeenCalled()
+})
+
+it('reconciles state out of loading after IPC reconnect when file is already playing (audit#16)', async () => {
+  h.props = {}
+  const settingsStore = { get: () => DEFAULT_SETTINGS, update: () => DEFAULT_SETTINGS, flush: async () => {} } as never
+  const session = createPlayerSessionManager({
+    settingsStore,
+    library: { saveProgress: async () => {} } as never,
+    trakt: { scrobble: async () => {} } as never,
+    getMainWindow: () => null,
+    emit: () => {}
+  })
+  const request: PlayRequest = {
+    metaId: 'tt1',
+    videoId: 'tt1',
+    type: 'movie',
+    title: 'Fixture',
+    stream: { addonName: 'x', title: 'x', url: 'https://fixture.invalid/media', resolution: '720p', hdr: null, remux: false, cached: true, languages: [] }
+  }
+  await session.open(request)
+  expect(session.getState().status).toBe('loading')
+  const firstPipe = h.pipe as EventEmitter
+  h.props = {
+    path: request.stream.url,
+    filename: 'media',
+    'time-pos': 12,
+    duration: 100,
+    pause: false,
+    'paused-for-cache': false,
+    'eof-reached': false,
+    'idle-active': false
+  }
+  firstPipe.emit('close')
+  await vi.waitFor(() => {
+    expect(session.getState().fileLoaded).toBe(true)
+    expect(session.getState().status).toBe('playing')
+  })
+  expect(session.getState().positionSec).toBe(12)
+  expect(session.getState().durationSec).toBe(100)
+  await session.close()
 })
