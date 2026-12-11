@@ -6,6 +6,7 @@ import type { Episode, MediaType, PlayRequest, StreamCandidate } from '@shared/t
 import { api, errorMessage } from '../../lib/api'
 import { mergeUniqueStreams } from '../../lib/streamBadges'
 import { createStreamRequestId, matchesStreamPartial } from '../../lib/streamSearch'
+import { useSettings } from '../../store/settingsStore'
 import { Modal } from '../../components/ui/Modal'
 import { Button } from '../../components/ui/Button'
 import { Skeleton } from '../../components/ui/Skeleton'
@@ -24,6 +25,7 @@ type Phase = 'searching' | 'choose' | 'none' | 'error' | 'opening'
 
 export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose: () => void }): JSX.Element {
   const navigate = useNavigate()
+  const includeUncached = useSettings((s) => s.settings.sources.includeUncached)
   const [phase, setPhase] = useState<Phase>('searching')
   const [streams, setStreams] = useState<StreamCandidate[]>([])
   const [searchingMore, setSearchingMore] = useState(false)
@@ -166,6 +168,8 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
             onSelectAddon={setSelectedAddon}
             searchingMore={searchingMore}
             onPlay={(stream) => void open(stream)}
+            showUncachedHint={!includeUncached}
+            onOpenSettings={() => { onClose(); navigate('/settings/playback') }}
           />
         </div>
       )}

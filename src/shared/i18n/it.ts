@@ -139,7 +139,10 @@ export const it = {
     recommended: 'Consigliata',
     unknownName: 'Fonte senza nome',
     allSources: 'Tutte',
-    filterSources: 'Filtra per addon'
+    filterSources: 'Filtra per addon',
+    uncached: 'Da scaricare: parte dopo qualche minuto',
+    onlyReadyHint: 'Vedi solo le fonti pronte subito. Per vederne di più attiva “Mostra anche le fonti non pronte” nelle Impostazioni.',
+    openSettings: 'Apri Impostazioni'
   },
   library: {
     title: 'Libreria',
@@ -201,6 +204,8 @@ export const it = {
     volumeHelp: 'Il volume con cui parte ogni film.',
     autoplayNext: 'Episodio successivo automatico',
     autoplayNextHelp: 'Quando finisce un episodio, parte da solo il prossimo.',
+    includeUncached: 'Mostra anche le fonti non pronte',
+    includeUncachedHelp: 'Aggiunge le fonti che AllDebrid deve ancora scaricare: sono molte di più, ma partono dopo qualche minuto.',
     audioLangs: 'Lingue audio preferite',
     audioLangsHelp:
       'Scegli le lingue in cui preferisci ascoltare. La prima in elenco ha la precedenza.',

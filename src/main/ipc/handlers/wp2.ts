@@ -49,7 +49,9 @@ export function createWp2Module(deps: {
   const aio = createAioStreams(deps)
   const trakt = createTrakt(deps)
   const installTorrentio: LeApi['addonsSaveTorrentioConfig'] = async (config) => {
-    const url = buildTorrentioManifestUrl(config, secrets.get('debrid:alldebrid'))
+    const url = buildTorrentioManifestUrl(config, secrets.get('debrid:alldebrid'), {
+      includeUncached: settings.get().sources.includeUncached
+    })
     try {
       const addon = await registry.installFromUrl(url, { replaceId: TORRENTIO_ID })
       settings.update({ torrentio: { ...config, limit: config.limit ?? 0, minseeders: config.minseeders ?? 0, sizefilter: config.sizefilter ?? '' } })

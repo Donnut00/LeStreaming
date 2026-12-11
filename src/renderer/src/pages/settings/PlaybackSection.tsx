@@ -1,6 +1,9 @@
+import { useState } from 'react'
 import { it } from '@shared/i18n/it'
 import type { MaxQuality } from '@shared/types'
+import { errorMessage } from '../../lib/api'
 import { useSettings } from '../../store/settingsStore'
+import { toast } from '../../store/toastStore'
 import { useSettingSaver } from '../../hooks/useSettingSaver'
 import { Field, FieldGroup } from '../../components/ui/Field'
 import { Slider } from '../../components/ui/Slider'
@@ -15,7 +18,23 @@ const QUALITIES: Array<{ id: MaxQuality; label: string }> = [
 
 export function PlaybackSection(): JSX.Element {
   const player = useSettings((s) => s.settings.player)
+  const includeUncached = useSettings((s) => s.settings.sources.includeUncached)
+  const update = useSettings((s) => s.update)
   const save = useSettingSaver()
+  const [syncingSources, setSyncingSources] = useState(false)
+
+  const toggleIncludeUncached = async (v: boolean): Promise<void> => {
+    setSyncingSources(true)
+    try {
+      await update({ sources: { includeUncached: v } })
+      await window.api?.addonsRefreshDebrid?.()
+      toast.success(it.settings.saved)
+    } catch (e) {
+      toast.error(`${it.settings.saveError} ${errorMessage(e, '')}`.trim())
+    } finally {
+      setSyncingSources(false)
+    }
+  }
   return (
     <div className="flex flex-col gap-6">
       <SectionTitle title={it.settings.playback} />
@@ -61,6 +80,14 @@ export function PlaybackSection(): JSX.Element {
             label={it.settings.autoplayNext}
             checked={player.autoplayNext}
             onChange={(v) => void save({ player: { autoplayNext: v } })}
+          />
+        </Field>
+        <Field inline grouped label={it.settings.includeUncached} description={it.settings.includeUncachedHelp}>
+          <Toggle
+            label={it.settings.includeUncached}
+            checked={includeUncached}
+            disabled={syncingSources}
+            onChange={(v) => void toggleIncludeUncached(v)}
           />
         </Field>
       </FieldGroup>

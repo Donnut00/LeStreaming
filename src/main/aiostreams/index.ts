@@ -23,6 +23,10 @@ export function injectKey(config: Config, key: string | null): Config {
   return { ...config, services }
 }
 
+function applySourceSettings(config: Config, includeUncached: boolean): Config {
+  return includeUncached ? { ...config, excludeUncached: false } : config
+}
+
 class HttpFailure extends Error {
   constructor(readonly status: number | undefined, readonly code?: string, readonly detail?: string) {
     super(detail
@@ -153,7 +157,7 @@ export function createAioStreams(deps: { settings: SettingsStore; secrets: Secre
       if (!key) throw new Error(missingKey)
       const existing = deps.settings.get().aiostreams
       let instance = origin(existing.instance)
-      const payload = injectKey(config, key)
+      const payload = applySourceSettings(injectKey(config, key), deps.settings.get().sources.includeUncached)
       const uuid = secret('aiostreams:uuid')
       const storedEncrypted = secret('aiostreams:encryptedPassword')
       // The stored uuid only exists on the instance it was created on. An incomplete credential
@@ -202,7 +206,8 @@ export function createAioStreams(deps: { settings: SettingsStore; secrets: Secre
       const auth = basic(uuid)
       const current = record((await request(instance, 'GET', undefined, auth))?.userData)
       if (!current) throw fail()
-      const { skipped } = await sendPruning(injectKey(current, secret('debrid:alldebrid')), (config) => request(instance, 'PUT', { config }, auth))
+      const payload = applySourceSettings(injectKey(current, secret('debrid:alldebrid')), deps.settings.get().sources.includeUncached)
+      const { skipped } = await sendPruning(payload, (config) => request(instance, 'PUT', { config }, auth))
       await synced(skipped.length ? { skippedPresets: skipped } : {})
     })
   }

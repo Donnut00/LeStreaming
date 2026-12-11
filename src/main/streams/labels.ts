@@ -97,7 +97,7 @@ export function rankStreams(candidates: StreamCandidate[], settings: Settings): 
       Number(b.remux) - Number(a.remux) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
     .filter((stream) => {
       if (!stream.filename || !stream.sizeBytes) return true
-      const key = `${stream.sizeBytes}:${stream.filename.toLowerCase()}`
+      const key = `${stream.addonName}:${stream.sizeBytes}:${stream.filename.toLowerCase()}`
       if (seen.has(key)) return false
       seen.add(key)
       return true

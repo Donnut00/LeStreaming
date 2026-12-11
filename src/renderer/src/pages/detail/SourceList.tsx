@@ -11,9 +11,19 @@ interface Props {
   onSelectAddon: (name: string | null) => void
   searchingMore: boolean
   onPlay: (source: StreamCandidate) => void
+  showUncachedHint?: boolean
+  onOpenSettings?: () => void
 }
 
-export function SourceList({ streams, selectedAddon, onSelectAddon, searchingMore, onPlay }: Props): JSX.Element {
+export function SourceList({
+  streams,
+  selectedAddon,
+  onSelectAddon,
+  searchingMore,
+  onPlay,
+  showUncachedHint,
+  onOpenSettings
+}: Props): JSX.Element {
   const { active, addons, visible } = sourceFilters(streams, selectedAddon)
   const options = [{ name: null, count: streams.length }, ...addons]
 
@@ -67,7 +77,7 @@ export function SourceList({ streams, selectedAddon, onSelectAddon, searchingMor
                 </div>
                 <div className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-1.5 sm:col-start-2 sm:row-start-1 sm:flex-col sm:items-end sm:text-right">
                   <span className="max-w-full break-words text-sm font-semibold">{stream.addonName || it.play.unknownName}</span>
-                  {ready && <Badge label={ready.label} tone="ready" />}
+                  {ready ? <Badge label={ready.label} tone="ready" /> : <Badge label={it.play.uncached} tone="uncached" />}
                   {recommended && <Badge label={it.play.recommended} tone="lang" />}
                 </div>
                 <ChevronRight className="col-start-2 row-span-2 row-start-1 h-5 w-5 shrink-0 text-ink-muted group-hover:text-ink-primary sm:col-start-3 sm:row-span-1" aria-hidden="true" />
@@ -76,6 +86,20 @@ export function SourceList({ streams, selectedAddon, onSelectAddon, searchingMor
           )
         })}
       </ul>
+      {showUncachedHint && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-panel px-3 py-2.5 text-sm text-ink-muted">
+          <p className="max-w-[65ch]">{it.play.onlyReadyHint}</p>
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="min-h-[36px] shrink-0 rounded-md px-2.5 py-1 text-sm font-medium text-brand transition-colors duration-150 hover:bg-white/5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              {it.play.openSettings}
+            </button>
+          )}
+        </div>
+      )}
     </>
   )
 }

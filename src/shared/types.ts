@@ -279,6 +279,9 @@ export interface Settings {
   debrid: {
     service: 'alldebrid'
   }
+  sources: {
+    includeUncached: boolean
+  }
   keys: {
     traktClientId?: string
   }
@@ -319,6 +322,9 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   debrid: {
     service: 'alldebrid'
+  },
+  sources: {
+    includeUncached: false
   },
   keys: {},
   torrentio: {

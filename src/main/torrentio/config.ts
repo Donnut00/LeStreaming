@@ -7,11 +7,14 @@ const sizePattern = /^\d+(?:\.\d+)?(?:TB|GB|MB)?(?:,\d+(?:\.\d+)?(?:TB|GB|MB)?)?
 const listKeys = { providers: 'providers', languages: 'language', qualityfilter: 'qualityfilter', debridoptions: 'debridoptions' } as const
 const validItem = (value: string): boolean => /^[\w-]+$/.test(value)
 
-export function buildTorrentioManifestUrl(config: TorrentioConfig, key: string | null): string {
+export function buildTorrentioManifestUrl(config: TorrentioConfig, key: string | null, options?: { includeUncached?: boolean }): string {
   const pairs: string[] = []
   const add = (name: string, value: string): void => { pairs.push(`${name}=${value}`) }
   const list = (name: keyof typeof listKeys): void => {
-    const values = config[name].filter(validItem)
+    const raw = name === 'debridoptions' && options?.includeUncached
+      ? config[name].filter((value) => value !== 'nodownloadlinks')
+      : config[name]
+    const values = raw.filter(validItem)
     if (values.length) add(listKeys[name], values.join(','))
   }
   list('providers')

@@ -30,3 +30,20 @@ test('extracts the AllDebrid key typed into the official configurator (core#16)'
   expect(parseTorrentioKey('https://evil.test/alldebrid=ABC123/manifest.json')).toBeNull()
   expect(parseTorrentioKey('https://torrentio.strem.fun/alldebrid=bad key!/manifest.json')).toBeNull()
 })
+
+test('omits nodownloadlinks at URL build time when includeUncached is true without mutating config', () => {
+  const config: TorrentioConfig = {
+    ...DEFAULT_SETTINGS.torrentio,
+    debridoptions: ['nodownloadlinks', 'nocatalog']
+  }
+  const withFlag = buildTorrentioManifestUrl(config, 'synthetic', { includeUncached: true })
+  expect(withFlag).toContain('debridoptions=nocatalog|')
+  expect(withFlag).not.toContain('nodownloadlinks')
+  expect(config.debridoptions).toEqual(['nodownloadlinks', 'nocatalog'])
+
+  const withoutFlag = buildTorrentioManifestUrl(config, 'synthetic', { includeUncached: false })
+  expect(withoutFlag).toContain('debridoptions=nodownloadlinks,nocatalog|')
+
+  const onlyNoDownload: TorrentioConfig = { ...config, debridoptions: ['nodownloadlinks'] }
+  expect(buildTorrentioManifestUrl(onlyNoDownload, 'synthetic', { includeUncached: true })).not.toContain('debridoptions=')
+})

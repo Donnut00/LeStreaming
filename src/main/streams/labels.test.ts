@@ -68,3 +68,22 @@ test('a "Download" file name or an ordinary /videos/ file keeps its cached flag 
   expect(parseStream({ name: '1080p', url: 'https://cdn.example.test/videos/Valid.mp4' }, 'Addon')).not.toBeNull()
   expect(parseStream({ name: '1080p', url: 'https://cdn.example.test/videos/failed_access_v2.mp4' }, 'Addon')).toBeNull()
 })
+
+test('dedupes releases only within the same addon and keeps cached first', () => {
+  const mk = (addonName: string, title: string, cached = true): StreamCandidate => ({
+    ...base,
+    addonName,
+    title,
+    filename: 'Movie.2024.1080p.mkv',
+    sizeBytes: 2_000_000_000,
+    cached
+  })
+  const streams = [
+    mk('Torrentio', 't-uncached', false),
+    mk('AIOStreams', 'aio-cached', true),
+    mk('Torrentio', 't-cached', true),
+    mk('AIOStreams', 'aio-dup', true)
+  ]
+  const ranked = rankStreams(streams, rankSettings('2160p'))
+  expect(ranked.map((s) => `${s.addonName}:${s.title}`)).toEqual(['AIOStreams:aio-cached', 'Torrentio:t-cached'])
+})

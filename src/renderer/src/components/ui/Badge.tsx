@@ -6,6 +6,7 @@ const TONES: Record<BadgeTone, string> = {
   remux: 'border-white/[0.10] bg-white/[0.05] text-ink-muted font-medium',
   info: 'border-white/[0.08] bg-white/[0.04] text-ink-muted font-mono tabular-nums',
   ready: 'border-brand/35 bg-brand/15 text-semantic-good font-semibold',
+  uncached: 'border-semantic-warn/35 bg-semantic-warn/10 text-semantic-warn font-medium',
   lang: 'border-white/[0.08] bg-white/[0.04] text-ink-muted'
 }
 

@@ -2,7 +2,7 @@ import type { StreamCandidate } from '@shared/types'
 import { formatSize } from './format'
 import { languageNames } from './languages'
 
-export type BadgeTone = 'quality' | 'hdr' | 'remux' | 'info' | 'ready' | 'lang'
+export type BadgeTone = 'quality' | 'hdr' | 'remux' | 'info' | 'ready' | 'uncached' | 'lang'
 
 export interface StreamBadge {
   key: string

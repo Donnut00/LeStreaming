@@ -21,7 +21,7 @@ function setup(options: { putStatus?: number; body?: Record<string, unknown> } =
       return Response.json({ success: true })
     }
   })
-  return { aio, values, installFromUrl, requests, body, settings: () => settings, setInstance: (instance: string) => { settings = { ...settings, aiostreams: { ...settings.aiostreams, instance } } } }
+  return { aio, values, installFromUrl, requests, body, settings: () => settings, setInstance: (instance: string) => { settings = { ...settings, aiostreams: { ...settings.aiostreams, instance } } }, setIncludeUncached: (includeUncached: boolean) => { settings = { ...settings, sources: { includeUncached } } } }
 }
 
 test('creates a remote config, installs it, updates it and refreshes the AllDebrid key; uuid stays in the secret store (core#5)', async () => {
@@ -148,4 +148,23 @@ test('surfaces the server validation message when nothing can be pruned', async 
     fetcher: async () => Response.json({ success: false, error: { code: 'USER_INVALID_CONFIG', message: 'formatter: Invalid input see https://secret.example/x' } }, { status: 400 })
   })
   await expect(aio.provision({ presets: [] })).rejects.toThrow(/Il server risponde: formatter: Invalid input see \*\*\*/)
+})
+
+test('overrides excludeUncached=false on provision and refresh when sources.includeUncached is true, and preserves original value when false', async () => {
+  const body = { presets: [], services: [], excludeUncached: true }
+  const { aio, requests, setIncludeUncached } = setup({ body })
+
+  await aio.provision(body)
+  expect(((await requests[0].json()) as { config: { excludeUncached?: boolean } }).config.excludeUncached).toBe(true)
+
+  setIncludeUncached(true)
+  await aio.provision(body)
+  expect(((await requests[1].json()) as { config: { excludeUncached?: boolean } }).config.excludeUncached).toBe(false)
+
+  await aio.refresh()
+  expect(((await requests[3].json()) as { config: { excludeUncached?: boolean } }).config.excludeUncached).toBe(false)
+
+  setIncludeUncached(false)
+  await aio.refresh()
+  expect(((await requests[5].json()) as { config: { excludeUncached?: boolean } }).config.excludeUncached).toBe(true)
 })
