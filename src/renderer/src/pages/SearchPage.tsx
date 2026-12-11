@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ChevronDown, Search as SearchIcon, SearchX } from 'lucide-react'
+import { ChevronDown, SearchX } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import { isActorQuery } from '@shared/personMode'
 import type { MetaPreview, SearchResults } from '@shared/types'
 import { api, errorMessage } from '../lib/api'
+import { SEARCH_HISTORY_MIN_LENGTH, normalizeSearchQuery } from '../lib/searchHistory'
+import { useSearchHistory } from '../store/searchHistory'
 import { PosterCard, PosterSkeleton } from '../components/PosterCard'
+import { SearchInputWithHistory } from '../components/SearchInputWithHistory'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
@@ -17,7 +20,15 @@ function looksLikePersonName(query: string): boolean {
   return /^\p{L}{2,}(?:\s+\p{L}{2,})+$/u.test(query.trim())
 }
 
-function Grid({ title, items }: { title: string; items: MetaPreview[] }): JSX.Element | null {
+function Grid({
+  title,
+  items,
+  onOpenResult
+}: {
+  title: string
+  items: MetaPreview[]
+  onOpenResult?: () => void
+}): JSX.Element | null {
   if (items.length === 0) return null
   return (
     <section className="mb-10">
@@ -27,7 +38,7 @@ function Grid({ title, items }: { title: string; items: MetaPreview[] }): JSX.El
       </h2>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-5 gap-y-7">
         {items.map((m) => (
-          <PosterCard key={m.id} meta={m} className="w-full" contextMenu />
+          <PosterCard key={m.id} meta={m} className="w-full" contextMenu onOpen={onOpenResult} />
         ))}
       </div>
     </section>
@@ -123,7 +134,28 @@ export function SearchPage(): JSX.Element {
     : null
   const otherPeople = activePerson ? peopleWithCredits.filter((p) => p.id !== activePerson.id) : []
 
+  const hasAnyResult = Boolean(!loading && !error && results && !empty)
+  const leaveQueryRef = useRef<string | null>(null)
+  leaveQueryRef.current = confirmedQuery.length >= SEARCH_HISTORY_MIN_LENGTH && hasAnyResult ? confirmedQuery : null
+
+  useEffect(() => {
+    return () => {
+      if (leaveQueryRef.current) useSearchHistory.getState().add(leaveQueryRef.current)
+    }
+  }, [])
+
+  const recordCurrentQuery = (): void => {
+    if (confirmedQuery.length >= SEARCH_HISTORY_MIN_LENGTH) useSearchHistory.getState().add(confirmedQuery)
+  }
+
+  const submitQuery = (raw: string): void => {
+    const q = normalizeSearchQuery(raw)
+    if (q.length >= SEARCH_HISTORY_MIN_LENGTH) useSearchHistory.getState().add(q)
+    setParams(q ? { q } : {}, { replace: true })
+  }
+
   const handleSelectPerson = (id: string): void => {
+    recordCurrentQuery()
     setSelectedPersonId(id)
     setShowOtherResults(false)
   }
@@ -135,21 +167,14 @@ export function SearchPage(): JSX.Element {
       </h1>
       <div className="mb-8">
         <div className="relative max-w-3xl">
-          <SearchIcon
-            className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-muted"
-            aria-hidden="true"
-          />
-          <input
-            ref={inputRef}
-            type="search"
-            name="q"
-            autoComplete="off"
-            spellCheck={false}
+          <SearchInputWithHistory
+            inputRef={inputRef}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={setText}
+            onSubmitQuery={submitQuery}
             placeholder={it.search.placeholder}
-            aria-label={it.search.title}
-            className="h-14 w-full rounded-lg border border-line-strong bg-panel pl-12 pr-4 text-lg text-ink-primary placeholder:text-ink-subtle transition duration-150 ease-out hover:border-white/25 focus:border-ink-primary focus:outline-none"
+            ariaLabel={it.search.title}
+            size="lg"
           />
         </div>
         {!results && !loading && !error && (
@@ -220,6 +245,7 @@ export function SearchPage(): JSX.Element {
                 person={activePerson}
                 otherPeople={otherPeople}
                 onSelectPerson={handleSelectPerson}
+                onOpenResult={recordCurrentQuery}
               />
               {hasTitles && (
                 <div className="mt-8 border-t border-line pt-6">
@@ -240,8 +266,8 @@ export function SearchPage(): JSX.Element {
                   </button>
                   {showOtherResults && (
                     <div className="mt-6">
-                      <Grid title={it.search.movies} items={results.movies} />
-                      <Grid title={it.search.series} items={results.series} />
+                      <Grid title={it.search.movies} items={results.movies} onOpenResult={recordCurrentQuery} />
+                      <Grid title={it.search.series} items={results.series} onOpenResult={recordCurrentQuery} />
                     </div>
                   )}
                 </div>
@@ -249,8 +275,8 @@ export function SearchPage(): JSX.Element {
             </>
           ) : (
             <>
-              <Grid title={it.search.movies} items={results.movies} />
-              <Grid title={it.search.series} items={results.series} />
+              <Grid title={it.search.movies} items={results.movies} onOpenResult={recordCurrentQuery} />
+              <Grid title={it.search.series} items={results.series} onOpenResult={recordCurrentQuery} />
               <PeopleStrip people={peopleWithCredits} onSelectPerson={handleSelectPerson} />
             </>
           )}

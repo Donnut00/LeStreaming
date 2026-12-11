@@ -88,7 +88,10 @@ export const it = {
     noneBody: 'Prova a scrivere il nome in modo diverso, magari più corto.',
     searching: 'Sto cercando…',
     error: 'Servizio non raggiungibile',
-    partialError: 'Servizio non raggiungibile: alcuni risultati potrebbero mancare.'
+    partialError: 'Servizio non raggiungibile: alcuni risultati potrebbero mancare.',
+    recentTitle: 'Ricerche recenti',
+    removeRecent: (q: string) => `Rimuovi “${q}” dalla cronologia`,
+    clearHistory: 'Cancella cronologia'
   },
   detail: {
     notFoundTitle: 'Non riesco a trovare questo titolo',
@@ -190,6 +193,10 @@ export const it = {
     tutorialsReset: 'Rivedi i suggerimenti',
     tutorialsResetHelp: 'Ripristina i fumetti guida per vederli di nuovo su ogni pagina.',
     tutorialsResetDone: 'Ok! I suggerimenti ricompariranno nelle pagine.',
+    searchHistory: 'Cronologia di ricerca',
+    searchHistoryHelp: 'Cancella le ultime ricerche salvate nella barra di ricerca.',
+    searchHistoryClear: 'Cancella',
+    searchHistoryCleared: 'Cronologia di ricerca cancellata',
     textSize: 'Dimensione del testo',
     textSizeHelp: 'Ingrandisce tutte le scritte dell’app, se fai fatica a leggere.',
     textNormal: 'Normale',

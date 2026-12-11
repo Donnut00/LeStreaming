@@ -33,12 +33,14 @@ function PersonGrid({
   id,
   title,
   items,
-  emptyText
+  emptyText,
+  onOpenResult
 }: {
   id: string
   title: string
   items: MetaPreview[]
   emptyText: string
+  onOpenResult?: () => void
 }): JSX.Element {
   return (
     <section className="mb-10" aria-labelledby={id}>
@@ -49,7 +51,7 @@ function PersonGrid({
       {items.length > 0 ? (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-5 gap-y-7">
           {items.map((m) => (
-            <PosterCard key={m.id} meta={m} className="w-full" contextMenu />
+            <PosterCard key={m.id} meta={m} className="w-full" contextMenu onOpen={onOpenResult} />
           ))}
         </div>
       ) : (
@@ -62,11 +64,13 @@ function PersonGrid({
 export function PersonModeView({
   person,
   otherPeople,
-  onSelectPerson
+  onSelectPerson,
+  onOpenResult
 }: {
   person: PersonMatch
   otherPeople: PersonMatch[]
   onSelectPerson: (id: string) => void
+  onOpenResult?: () => void
 }): JSX.Element {
   return (
     <div>
@@ -90,12 +94,14 @@ export function PersonModeView({
         title={it.search.movies}
         items={person.movies}
         emptyText={it.homeFx.peopleNoMovies}
+        onOpenResult={onOpenResult}
       />
       <PersonGrid
         id="person-series-title"
         title={it.search.series}
         items={person.series}
         emptyText={it.homeFx.peopleNoSeries}
+        onOpenResult={onOpenResult}
       />
 
       {otherPeople.length > 0 && (

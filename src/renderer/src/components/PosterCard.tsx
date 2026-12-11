@@ -21,6 +21,7 @@ interface Props {
   className?: string
   /** Right-click / ContextMenu key menu (Apri scheda, Guarda dopo, Segna come visto). */
   contextMenu?: boolean
+  onOpen?: () => void
 }
 
 export function PosterCard({
@@ -31,16 +32,18 @@ export function PosterCard({
   autoplayVideoId,
   autoplayResumeSec,
   className = 'w-40 md:w-44',
-  contextMenu = false
+  contextMenu = false,
+  onOpen
 }: Props): JSX.Element {
   const [broken, setBroken] = useState(false)
-  const menu = useCardMenu(meta, contextMenu)
+  const menu = useCardMenu(meta, contextMenu, onOpen)
   const showImage = !!meta.poster && !broken
   return (
     <>
     <Link
       to={`/detail/${meta.type}/${encodeURIComponent(meta.id)}`}
       state={autoplayVideoId ? { autoplayVideoId, autoplayResumeSec } : undefined}
+      onClick={onOpen}
       draggable={false}
       className={`group relative block shrink-0 rounded-lg ${className}`}
       title={meta.name}

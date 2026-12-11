@@ -21,7 +21,7 @@ interface CardMenu {
 }
 
 /** Right-click / ContextMenu key / Shift+F10 menu shared by poster and landscape cards. */
-export function useCardMenu(meta: CardMeta, enabled: boolean): CardMenu {
+export function useCardMenu(meta: CardMeta, enabled: boolean, onOpen?: () => void): CardMenu {
   const navigate = useNavigate()
   const menu = useContextMenu()
 
@@ -64,7 +64,10 @@ export function useCardMenu(meta: CardMeta, enabled: boolean): CardMenu {
         id: 'open',
         label: it.homeFx.cardOpen,
         icon: <Info aria-hidden="true" />,
-        onSelect: () => navigate(`/detail/${meta.type}/${encodeURIComponent(meta.id)}`)
+        onSelect: () => {
+          onOpen?.()
+          navigate(`/detail/${meta.type}/${encodeURIComponent(meta.id)}`)
+        }
       },
       {
         id: 'later',

@@ -5,6 +5,7 @@ import { useSettingSaver } from '../../hooks/useSettingSaver'
 import { Field, FieldGroup } from '../../components/ui/Field'
 import { Toggle } from '../../components/ui/Toggle'
 import { Button } from '../../components/ui/Button'
+import { useSearchHistory } from '../../store/searchHistory'
 import { toast } from '../../store/toastStore'
 import { SectionTitle } from './SectionTitle'
 
@@ -17,6 +18,8 @@ const SIZES: Array<{ id: TextSize; label: string; sample: string }> = [
 export function GeneralSection(): JSX.Element {
   const settings = useSettings((s) => s.settings)
   const save = useSettingSaver()
+  const historyCount = useSearchHistory((s) => s.items.length)
+  const clearHistory = useSearchHistory((s) => s.clear)
   return (
     <div className="flex flex-col gap-6">
       <SectionTitle title={it.settings.general} />
@@ -60,6 +63,17 @@ export function GeneralSection(): JSX.Element {
             }}
           >
             {it.settings.tutorialsReset}
+          </Button>
+        </Field>
+        <Field inline grouped label={it.settings.searchHistory} description={it.settings.searchHistoryHelp}>
+          <Button
+            disabled={historyCount === 0}
+            onClick={() => {
+              clearHistory()
+              toast.success(it.settings.searchHistoryCleared)
+            }}
+          >
+            {it.settings.searchHistoryClear}
           </Button>
         </Field>
       </FieldGroup>

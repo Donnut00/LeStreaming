@@ -6,7 +6,10 @@ import { pickDetailPath } from '../lib/playerPick'
 import { tourForPath } from '../lib/tours'
 import { useSettings } from '../store/settingsStore'
 import { useTour } from '../store/tourStore'
+import { SEARCH_HISTORY_MIN_LENGTH, normalizeSearchQuery } from '../lib/searchHistory'
+import { useSearchHistory } from '../store/searchHistory'
 import { CoachMarks } from './CoachMarks'
+import { SearchInputWithHistory } from './SearchInputWithHistory'
 import { Toaster } from './ui/Toaster'
 import { OnboardingPage } from '../pages/OnboardingPage'
 
@@ -19,6 +22,11 @@ const NAV_ITEMS = [
 function TopSearch(): JSX.Element {
   const navigate = useNavigate()
   const [text, setText] = useState('')
+  const submitQuery = (raw: string): void => {
+    const q = normalizeSearchQuery(raw)
+    if (q.length >= SEARCH_HISTORY_MIN_LENGTH) useSearchHistory.getState().add(q)
+    navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search')
+  }
   return (
     <form
       role="search"
@@ -26,21 +34,17 @@ function TopSearch(): JSX.Element {
       className="relative w-56 md:w-72"
       onSubmit={(e) => {
         e.preventDefault()
-        const q = text.trim()
-        navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search')
+        submitQuery(text)
       }}
     >
-      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
-      <input
-        type="search"
-        name="q"
-        autoComplete="off"
-        spellCheck={false}
+      <SearchInputWithHistory
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={setText}
+        onSubmitQuery={submitQuery}
         placeholder={it.nav.searchPlaceholder}
-        aria-label={it.nav.search}
-        className="h-10 w-full rounded-lg border border-line-strong bg-panel/90 pl-9 pr-3 text-sm text-ink-primary placeholder:text-ink-muted/80 transition duration-150 ease-out hover:border-white/25 focus:border-ink-primary focus:bg-panel focus:outline-none"
+        ariaLabel={it.nav.search}
+        size="sm"
+        dropdownAlign="right"
       />
     </form>
   )
