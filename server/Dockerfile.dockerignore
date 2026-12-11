@@ -1,0 +1,14 @@
+**
+!server/
+!server/Dockerfile
+!server/package*.json
+!server/tsconfig.json
+!server/src/
+!server/src/**
+!server/migrations/
+!server/migrations/**
+!src/
+!src/shared/
+!src/shared/**
+!src/core/
+!src/core/**
