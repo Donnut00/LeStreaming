@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleSlash } from 'lucide-react'
+import { CheckCircle2, CircleSlash, Info } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import { useSettings } from '../../store/settingsStore'
 import { formatDate } from '../../lib/format'
@@ -11,6 +11,10 @@ export function AioStreamsPage(): JSX.Element {
   const reload = useSettings((s) => s.load)
   const configured = isAioStreamsConfigured(aio)
   const instanceHost = safeHost(aio.instance) ?? aio.instance
+  const needsTorrentioReimport =
+    configured &&
+    (aio.provisionedInstance ?? aio.instance) === 'https://aiostreams.elfhosted.com' &&
+    (aio.skippedPresets ?? []).some((name) => /torrentio/i.test(name))
   return (
     <div className="flex flex-col gap-6">
       <SectionTitle back title={it.aio.title} intro={it.aio.intro} />
@@ -37,6 +41,12 @@ export function AioStreamsPage(): JSX.Element {
           </div>
         </div>
       </div>
+      {needsTorrentioReimport && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-semantic-warn/30 bg-panel px-4 py-3 text-sm text-ink-muted">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-semantic-warn" />
+          <p>{it.aio.reimportForTorrentio}</p>
+        </div>
+      )}
       <AioImportForm onDone={() => void reload()} />
     </div>
   )

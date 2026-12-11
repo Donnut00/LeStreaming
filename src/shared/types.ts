@@ -342,7 +342,7 @@ export const DEFAULT_SETTINGS: Settings = {
     debridoptions: ['nodownloadlinks', 'nocatalog']
   },
   aiostreams: {
-    instance: 'https://aiostreams.elfhosted.com',
+    instance: 'https://aiostreamsfortheweebsstable.midnightignite.me',
     configured: false,
     hasPassword: false
   },

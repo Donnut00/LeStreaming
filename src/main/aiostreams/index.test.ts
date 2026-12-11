@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type SecretKey, type Settings } from '@shared/types'
-import { createAioStreams, migrateLegacyAioUuid } from './index'
+import { createAioStreams, migrateLegacyAioUuid, shouldMigrateAioStreams } from './index'
 
 function setup(options: { putStatus?: number; body?: Record<string, unknown> } = {}) {
   let settings: Settings = structuredClone(DEFAULT_SETTINGS)
@@ -47,7 +47,7 @@ test('changing instance creates a new user with POST and replaces the previous a
   await aio.provision(body)
   setInstance('https://aiostreams.viren070.me')
   await aio.provision(body)
-  expect(requests.map((request) => `${request.method} ${new URL(request.url).host}`)).toEqual(['POST aiostreams.elfhosted.com', 'POST aiostreams.viren070.me'])
+  expect(requests.map((request) => `${request.method} ${new URL(request.url).host}`)).toEqual(['POST aiostreamsfortheweebsstable.midnightignite.me', 'POST aiostreams.viren070.me'])
   expect(values.get('aiostreams:uuid')).toBe('id-2')
   expect(installFromUrl).toHaveBeenLastCalledWith(expect.stringContaining('aiostreams.viren070.me'), { replaceId: 'aio-addon' })
 })
@@ -167,4 +167,106 @@ test('overrides excludeUncached=false on provision and refresh when sources.incl
   setIncludeUncached(false)
   await aio.refresh()
   expect(((await requests[5].json()) as { config: { excludeUncached?: boolean } }).config.excludeUncached).toBe(true)
+})
+
+test('defaults to midnightignite and falls back to ElfHosted when unreachable or refusing creation', async () => {
+  for (const mode of ['network', 'refused'] as const) {
+    let settings = structuredClone(DEFAULT_SETTINGS)
+    const values = new Map<SecretKey, string>([['debrid:alldebrid', 'synthetic-key']])
+    const hosts: string[] = []
+    const aio = createAioStreams({
+      settings: { get: () => settings, update: (patch) => { settings = { ...settings, aiostreams: { ...settings.aiostreams, ...patch.aiostreams } }; return settings }, flush: async () => {}, peekLegacyAioUuid: () => null, clearLegacyAioUuid: () => {} },
+      secrets: { get: (key) => values.get(key) ?? null, set: async (key, value) => { values.set(key, value); return { exists: true, masked: null } }, has: () => ({ exists: false, masked: null }), clear: async (key) => { values.delete(key) }, flush: async () => {} },
+      registry: { installFromUrl: async () => ({ id: 'aio-addon' }) as never },
+      fetcher: async (input) => {
+        const host = new URL(String(input)).host
+        hosts.push(host)
+        if (host === 'aiostreamsfortheweebsstable.midnightignite.me') {
+          if (mode === 'network') throw new Error('ECONNREFUSED')
+          return Response.json({ success: false, error: { code: 'FORBIDDEN', message: 'Registration disabled' } }, { status: 403 })
+        }
+        return Response.json({ success: true, data: { uuid: 'fallback-id', encryptedPassword: 'enc' } }, { status: 201 })
+      }
+    })
+    const state = await aio.provision({ presets: [] })
+    expect(hosts).toEqual(['aiostreamsfortheweebsstable.midnightignite.me', 'aiostreams.elfhosted.com'])
+    expect(state.instance).toBe('https://aiostreams.elfhosted.com')
+  }
+})
+
+test('shouldMigrateAioStreams checks ElfHosted + Torrentio in skippedPresets', () => {
+  expect(shouldMigrateAioStreams({ configured: true, instance: 'https://aiostreams.elfhosted.com', skippedPresets: ['Torrentio'] })).toBe(true)
+  expect(shouldMigrateAioStreams({ configured: true, instance: 'https://aiostreams.elfhosted.com', provisionedInstance: 'https://aiostreams.elfhosted.com', skippedPresets: ['Torrentio AD'] })).toBe(true)
+  expect(shouldMigrateAioStreams({ configured: true, instance: 'https://aiostreams.elfhosted.com', skippedPresets: ['AI Search'] })).toBe(false)
+  expect(shouldMigrateAioStreams({ configured: true, instance: 'https://aiostreamsfortheweebsstable.midnightignite.me', skippedPresets: ['Torrentio'] })).toBe(false)
+  expect(shouldMigrateAioStreams({ configured: false, instance: 'https://aiostreams.elfhosted.com', skippedPresets: ['Torrentio'] })).toBe(false)
+})
+
+test('migrates ElfHosted install with skipped Torrentio, deletes old user best-effort, keeps old install on failure, and never logs secrets', async () => {
+  const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    let settings: Settings = {
+      ...structuredClone(DEFAULT_SETTINGS),
+      aiostreams: { instance: 'https://aiostreams.elfhosted.com', provisionedInstance: 'https://aiostreams.elfhosted.com', configured: true, hasPassword: true, addonId: 'old-addon', skippedPresets: ['Torrentio'] }
+    }
+    const values = new Map<SecretKey, string>([
+      ['debrid:alldebrid', 'secret-debrid-key'],
+      ['aiostreams:uuid', 'old-uuid'],
+      ['aiostreams:password', 'old-pass'],
+      ['aiostreams:encryptedPassword', 'old-enc']
+    ])
+    const installFromUrl = vi.fn(async () => ({ id: 'new-addon' }) as never)
+    const calls: Array<{ method: string; host: string; auth: string | null }> = []
+    let failDelete = false
+    let failNew = false
+    const aio = createAioStreams({
+      settings: { get: () => settings, update: (patch) => { settings = { ...settings, aiostreams: { ...settings.aiostreams, ...patch.aiostreams } }; return settings }, flush: async () => {}, peekLegacyAioUuid: () => null, clearLegacyAioUuid: () => {} },
+      secrets: { get: (key) => values.get(key) ?? null, set: async (key, value) => { values.set(key, value); return { exists: true, masked: null } }, has: () => ({ exists: false, masked: null }), clear: async (key) => { values.delete(key) }, flush: async () => {} },
+      registry: { installFromUrl },
+      fetcher: async (input, init) => {
+        const req = new Request(input, init)
+        const host = new URL(req.url).host
+        calls.push({ method: req.method, host, auth: req.headers.get('authorization') })
+        if (failNew) throw new Error('network down')
+        if (req.method === 'DELETE') {
+          if (failDelete) return Response.json({ success: false }, { status: 500 })
+          return new Response(null, { status: 204 })
+        }
+        return Response.json({ success: true, data: { uuid: 'new-uuid', encryptedPassword: 'new-enc' } }, { status: 201 })
+      }
+    })
+
+    // Without stored config, migrate() is a no-op and keeps the old install.
+    expect(await aio.migrate()).toBeNull()
+    expect(calls).toEqual([])
+
+    // If new provisioning fails during background migration, old install stays intact.
+    failNew = true
+    expect(await aio.migrate({ presets: [{ type: 'torrentio', enabled: true }] })).toBeNull()
+    expect(values.get('aiostreams:uuid')).toBe('old-uuid')
+    expect(settings.aiostreams.instance).toBe('https://aiostreams.elfhosted.com')
+
+    // Successful migration provisions on midnightignite, replaces addon, and best-effort deletes old ElfHosted user even if DELETE fails.
+    failNew = false
+    failDelete = true
+    calls.length = 0
+    const migrated = await aio.migrate({ presets: [{ type: 'torrentio', enabled: true }] })
+    expect(migrated).toMatchObject({ instance: 'https://aiostreamsfortheweebsstable.midnightignite.me', configured: true, skippedPresets: [] })
+    expect(installFromUrl).toHaveBeenCalledWith(expect.stringContaining('aiostreamsfortheweebsstable.midnightignite.me'), { replaceId: 'old-addon' })
+    expect(calls).toEqual([
+      { method: 'POST', host: 'aiostreamsfortheweebsstable.midnightignite.me', auth: null },
+      { method: 'DELETE', host: 'aiostreams.elfhosted.com', auth: `Basic ${Buffer.from('old-uuid:old-pass').toString('base64')}` }
+    ])
+    expect(values.get('aiostreams:uuid')).toBe('new-uuid')
+    const allLogs = [...logSpy.mock.calls, ...warnSpy.mock.calls, ...errSpy.mock.calls].flat().join(' ')
+    for (const secretVal of ['secret-debrid-key', 'old-uuid', 'old-pass', 'new-uuid', 'new-enc']) {
+      expect(allLogs).not.toContain(secretVal)
+    }
+  } finally {
+    logSpy.mockRestore()
+    warnSpy.mockRestore()
+    errSpy.mockRestore()
+  }
 })

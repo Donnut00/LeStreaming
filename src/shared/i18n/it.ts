@@ -343,6 +343,7 @@ export const it = {
     done: 'Configurazione importata',
     skipped:
       'Questo server non permette alcune fonti della tua configurazione, quindi le ho escluse (le altre funzionano normalmente):',
+    reimportForTorrentio: 'Reimporta il file di configurazione per avere anche Torrentio dentro AIOStreams',
     error: 'Importazione non riuscita. Controlla il file e riprova.'
   },
   tmdb: {

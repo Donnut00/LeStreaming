@@ -6,9 +6,16 @@ import type { SecretStore } from '../store/secrets'
 import { missingKey } from '../debrid/verify'
 import { record, text } from '../streams/labels'
 
-const DEFAULT = 'https://aiostreams.elfhosted.com'
-const FALLBACK = 'https://aiostreams.viren070.me'
+const DEFAULT = 'https://aiostreamsfortheweebsstable.midnightignite.me'
+const ELFHOSTED = 'https://aiostreams.elfhosted.com'
+const FALLBACK = ELFHOSTED
 type Config = Record<string, unknown>
+
+/** True when an existing ElfHosted install dropped Torrentio and should move to the default instance. */
+export function shouldMigrateAioStreams(state: Pick<AioStreamsState, 'configured' | 'instance' | 'provisionedInstance' | 'skippedPresets'>): boolean {
+  const current = state.provisionedInstance ?? state.instance
+  return state.configured && current === ELFHOSTED && (state.skippedPresets ?? []).some((name) => /torrentio/i.test(name))
+}
 
 /** Updates the AllDebrid service in place (keeping any other property), appending it only when missing. */
 export function injectKey(config: Config, key: string | null): Config {
@@ -93,7 +100,7 @@ export function createAioStreams(deps: { settings: SettingsStore; secrets: Secre
     } catch { /* malformed configured instance */ }
     throw new Error('Inserisci l’indirizzo HTTPS dell’istanza AIOStreams')
   }
-  async function request(instance: string, method: 'POST' | 'PUT' | 'GET', body?: Config, auth?: string): Promise<Config | undefined> {
+  async function request(instance: string, method: 'POST' | 'PUT' | 'GET' | 'DELETE', body?: Config, auth?: string): Promise<Config | undefined> {
     let status: number | undefined
     try {
       const response = await fetcher(`${instance}/api/v1/user`, {
@@ -142,27 +149,30 @@ export function createAioStreams(deps: { settings: SettingsStore; secrets: Secre
     }
     catch { throw new Error('Configurazione AIOStreams salvata, ma non è stato possibile installare l’addon. Riprova.') }
   }
+  const basicHeader = (uuid: string, password: string): string => `Basic ${Buffer.from(`${uuid}:${password}`).toString('base64')}`
   function basic(uuid: string): string {
     const password = deps.secrets.get('aiostreams:password')
     if (!password) throw new Error('Password di AIOStreams non disponibile nell’archivio sicuro')
-    return `Basic ${Buffer.from(`${uuid}:${password}`).toString('base64')}`
+    return basicHeader(uuid, password)
   }
   const secret = (key: SecretKey): string | null => deps.secrets.get(key)
-  return {
-    provision: (raw: unknown): Promise<AioStreamsState> => serialized(async () => {
+  async function runProvision(raw: unknown): Promise<AioStreamsState> {
       const exported = record(raw)
       const config = exported && 'metadata' in exported && 'config' in exported ? record(exported.config) : exported
       if (!config || !Object.keys(config).length) throw new Error('Il file non contiene una configurazione AIOStreams valida')
       const key = secret('debrid:alldebrid')
       if (!key) throw new Error(missingKey)
       const existing = deps.settings.get().aiostreams
-      let instance = origin(existing.instance)
+      const migrating = shouldMigrateAioStreams(existing)
+      let instance = migrating ? DEFAULT : origin(existing.instance)
       const payload = applySourceSettings(injectKey(config, key), deps.settings.get().sources.includeUncached)
       const uuid = secret('aiostreams:uuid')
+      const oldPassword = secret('aiostreams:password')
       const storedEncrypted = secret('aiostreams:encryptedPassword')
+      const oldInstance = existing.provisionedInstance ?? existing.instance
       // The stored uuid only exists on the instance it was created on. An incomplete credential
       // tuple (password or encrypted password missing) cannot update the user: create a new one below.
-      if (uuid && secret('aiostreams:password') && storedEncrypted && existing.configured && existing.provisionedInstance === instance) {
+      if (uuid && oldPassword && storedEncrypted && existing.configured && existing.provisionedInstance === instance) {
         try {
           const auth = basic(uuid)
           const { skipped } = await sendPruning(payload, (config) => request(instance, 'PUT', { config }, auth))
@@ -185,8 +195,8 @@ export function createAioStreams(deps: { settings: SettingsStore; secrets: Secre
       let result: Awaited<ReturnType<typeof create>>
       try { result = await create(instance) }
       catch (error) {
-        // Fall back only when the default instance is unreachable/down, not on config validation errors.
-        if (instance !== DEFAULT || (error instanceof HttpFailure && error.status !== undefined && error.status < 500)) throw error
+        // Fall back to ElfHosted only when the default instance is unreachable or refuses creation, not on config validation errors.
+        if (instance !== DEFAULT || (error instanceof HttpFailure && error.code === 'USER_INVALID_CONFIG')) throw error
         instance = FALLBACK
         result = await create(instance)
       }
@@ -196,7 +206,17 @@ export function createAioStreams(deps: { settings: SettingsStore; secrets: Secre
       const state = await synced({ instance, provisionedInstance: instance, skippedPresets: result.skipped })
       await install(instance, result.uuid, result.encrypted)
       await deps.settings.flush()
+      if (migrating && uuid && oldPassword && oldInstance !== instance) {
+        await request(oldInstance, 'DELETE', undefined, basicHeader(uuid, oldPassword)).catch(() => undefined)
+      }
       return state
+  }
+  return {
+    provision: (raw: unknown): Promise<AioStreamsState> => serialized(() => runProvision(raw)),
+    migrate: (storedConfig?: unknown): Promise<AioStreamsState | null> => serialized(async () => {
+      if (!storedConfig || !shouldMigrateAioStreams(deps.settings.get().aiostreams)) return null
+      try { return await runProvision(storedConfig) }
+      catch { return null }
     }),
     refresh: (): Promise<void> => serialized(async () => {
       const state = deps.settings.get().aiostreams

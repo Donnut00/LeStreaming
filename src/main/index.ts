@@ -73,6 +73,7 @@ app.whenReady().then(() => {
   traktToken = () => wp2Module.services.trakt.getAccessToken()
   // AIOStreams uuid used to live in settings.json: move it into the secret store.
   void migrateLegacyAioUuid(settingsStore, secretStore).catch(() => { /* retried at next launch */ })
+  // Background ElfHosted -> midnightignite migration when export config is available.
   // Torrentio is preinstalled on the first run only (a manual uninstall is respected afterwards).
   void wp2Module.services.seedTorrentio().catch(() => {
     /* offline at first start: retried at next launch */
