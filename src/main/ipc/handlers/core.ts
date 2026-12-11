@@ -1,6 +1,6 @@
 import { dialog } from 'electron'
-import type { SecretStore } from '../../store/secrets'
-import type { SettingsStore } from '../../store/settings'
+import type { SecretStore } from '@core/store/secrets'
+import type { SettingsStore } from '@core/store/settings'
 import type { PartialLeApiHandlers } from '../registry'
 
 export interface CoreHandlerDeps {

@@ -8,8 +8,8 @@ import type {
   Progress
 } from '@shared/types'
 import { sendIpcEvent } from '../ipc/registry'
-import type { LibraryService, TraktScrobbleService } from '../services'
-import type { SettingsStore } from '../store/settings'
+import type { LibraryService, TraktScrobbleService } from '@core/services'
+import type { SettingsStore } from '@core/store/settings'
 import { createDebouncer, createSerialQueue, withTimeout } from './async'
 import { MpvIpcClient, type MpvEndFileEvent, type MpvPropertyChangeEvent } from './mpvIpc'
 import {

@@ -1,7 +1,7 @@
 import type { LeApi } from '@shared/ipc'
 import type { SkipSegment, SkipSegments } from '@shared/types'
 import { record } from '../streams/labels'
-import { createJsonStore } from '../store/jsonStore'
+import { createJsonStore, type JsonStore } from '../store/jsonStore'
 
 const kinds = ['intro', 'recap', 'credits'] as const
 const ttl = 7 * 24 * 60 * 60 * 1000
@@ -24,8 +24,12 @@ function parseSegment(raw: unknown, duration?: number): SkipSegment | undefined 
   return undefined
 }
 
-export function createSkipIntroGetter(filePath: string, fetcher: typeof fetch = fetch): LeApi['skipIntroGet'] {
-  const store = createJsonStore<Record<string, { expires: number; segments: SkipSegments }>>({ filePath, schemaVersion: 1, defaults: {} })
+export type SkipIntroCache = Record<string, { expires: number; segments: SkipSegments }>
+
+export function createSkipIntroGetter(storeOrPath: string | JsonStore<SkipIntroCache>, fetcher: typeof fetch = fetch): LeApi['skipIntroGet'] {
+  const store = typeof storeOrPath === 'string'
+    ? createJsonStore<SkipIntroCache>({ filePath: storeOrPath, schemaVersion: 1, defaults: {} })
+    : storeOrPath
   /** `null` = the request failed (so the combined answer is incomplete); `{}` = answered with nothing usable. */
   const get = async (url: URL): Promise<Record<string, unknown> | null> => {
     try {
