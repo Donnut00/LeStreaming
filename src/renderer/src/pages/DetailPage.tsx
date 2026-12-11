@@ -42,7 +42,7 @@ type WatchLaterCheckApi = { libraryIsInWatchLater?: (metaId: string) => Promise<
 export function DetailPage(): JSX.Element {
   const params = useParams()
   const type = (params.type === 'series' ? 'series' : 'movie') as MediaType
-  const id = decodeURIComponent(params.id ?? '')
+  const id = params.id ?? ''
   return <DetailContent key={`${type}:${id}`} type={type} id={id} />
 }
 
