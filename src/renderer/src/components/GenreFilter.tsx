@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import { genreLabelIt, isYearGenreList } from '../lib/genres'
@@ -24,6 +24,7 @@ interface Option {
  */
 export function GenreFilter({ genres, selected, allowAll, rowTitle, onSelect }: GenreFilterProps): JSX.Element {
   const [open, setOpen] = useState(false)
+  const [openUp, setOpenUp] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -46,12 +47,29 @@ export function GenreFilter({ genres, selected, allowAll, rowTitle, onSelect }: 
 
   const optionEls = (): HTMLElement[] => Array.from(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])
 
-  // On open: focus the selected option; close on outside click.
+  // Flip upward when opening near the bottom of the viewport.
+  useLayoutEffect(() => {
+    if (!open) {
+      setOpenUp(false)
+      return
+    }
+    const btn = buttonRef.current
+    const list = listRef.current
+    if (!btn || !list) return
+    const btnRect = btn.getBoundingClientRect()
+    const listRect = list.getBoundingClientRect()
+    const spaceBelow = window.innerHeight - btnRect.bottom - 12
+    const spaceAbove = btnRect.top - 12
+    setOpenUp(listRect.height > spaceBelow && spaceAbove > spaceBelow)
+  }, [open])
+
+  // On open: focus the selected option and keep the panel in view; close on outside click.
   useEffect(() => {
     if (!open) return
     const els = optionEls()
     const idx = Math.max(0, options.findIndex((o) => o.value === selected))
     els[idx]?.focus({ preventScroll: false })
+    listRef.current?.scrollIntoView({ block: 'nearest' })
     const onDown = (e: MouseEvent): void => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false)
     }
@@ -142,7 +160,7 @@ export function GenreFilter({ genres, selected, allowAll, rowTitle, onSelect }: 
           role="listbox"
           aria-label={it.homeFx.genrePickerTitle(rowTitle)}
           onKeyDown={onListKeyDown}
-          className="absolute left-0 top-full z-30 mt-2 grid max-h-[min(22rem,60vh)] w-[min(38rem,calc(100vw-2*var(--gutter)))] animate-fade-in grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-1 overflow-y-auto overscroll-contain rounded-lg border border-line-strong bg-elevated p-2 shadow-[0_16px_40px_rgba(0,0,0,0.6)]"
+          className={`absolute left-0 z-30 grid max-h-[min(22rem,60vh)] w-[min(27rem,calc(100vw-2*var(--gutter)))] animate-fade-in grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-1 overflow-y-auto overscroll-contain rounded-lg border border-line-strong bg-elevated p-2 shadow-[0_16px_40px_rgba(0,0,0,0.6)] ${openUp ? 'bottom-full mb-2' : 'top-full mt-2'}`}
         >
           {options.map((o) => {
             const isSel = o.value === selected
