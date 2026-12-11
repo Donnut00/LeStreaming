@@ -130,4 +130,22 @@ describe('libraryStatus store', () => {
     await Promise.resolve()
     expect(useLibraryStatusStore.getState().statuses.tt1).toEqual(status({ watchLater: true }))
   })
+
+  it('fetchNow retries once when library:changed discards its in-flight fetch', async () => {
+    let resolveFirst!: (v: Record<string, LibraryStatus>) => void
+    libraryGetStatusMock
+      .mockImplementationOnce(
+        () => new Promise<Record<string, LibraryStatus>>((r) => { resolveFirst = r })
+      )
+      .mockResolvedValueOnce({ tt5: status({ watchLater: true }) })
+
+    const store = useLibraryStatusStore.getState()
+    const pending = store.fetchNow(['tt5'])
+    libraryChangedCb?.()
+    resolveFirst({ tt5: status({ watched: false }) })
+    const res = await pending
+
+    expect(libraryGetStatusMock).toHaveBeenCalledTimes(2)
+    expect(res.tt5).toEqual(status({ watchLater: true }))
+  })
 })

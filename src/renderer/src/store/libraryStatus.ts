@@ -102,6 +102,15 @@ export const useLibraryStatusStore = create<LibraryStatusStore>((set, get) => ({
       ...waiting.map((p) => p.catch(() => undefined)),
       ...(missing.length > 0 ? [fetchChunks(missing)] : [])
     ])
+    // Retry once if library:changed invalidated our in-flight fetch before it wrote to the store.
+    const retryWaiting = [...new Set(ids.map((id) => inFlight.get(id)).filter((p): p is Promise<unknown> => Boolean(p)))]
+    const retryMissing = ids.filter((id) => !get().statuses[id] && !inFlight.has(id))
+    if (retryWaiting.length > 0 || retryMissing.length > 0) {
+      await Promise.all([
+        ...retryWaiting.map((p) => p.catch(() => undefined)),
+        ...(retryMissing.length > 0 ? [fetchChunks(retryMissing).catch(() => undefined)] : [])
+      ])
+    }
     const current = get().statuses
     return Object.fromEntries(ids.map((id) => [id, current[id] ?? DEFAULT_STATUS]))
   },
