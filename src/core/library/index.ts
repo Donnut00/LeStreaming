@@ -2,7 +2,7 @@ import { it } from '@shared/i18n/it'
 import { isRatingScoreInRange, roundRatingScore } from '@shared/ratingScore'
 import type { Episode, LibraryStatus, MediaType, MetaDetail, MetaPreview, Progress, Rating, SetRatingInput, WatchLaterItem } from '@shared/types'
 import type { LibraryService, MetaService } from '../services'
-import { createJsonStore } from '../store/jsonStore'
+import { createJsonStore, type JsonStore } from '../store/jsonStore'
 import { orderByIds } from '../addons/order'
 import { mapLimited } from '../meta/async'
 import { blankLibrary, continueWatching, dayMs, isWatched, knownRuntimeSec, stats, watchSec, type LibraryData } from './domain'
@@ -14,12 +14,11 @@ const NEGATIVE_ALIAS_TTL_MS = 10 * 60_000
 const MAX_ID_ALIASES = 5_000
 const isImdbId = (id: string): boolean => /^tt\d+$/.test(id)
 
-interface LibraryDeps {
-  filePath: string
+export type LibraryDeps = {
   meta: MetaService
   changed(metaId?: string): void
   now?: () => number
-}
+} & ({ store: JsonStore<LibraryData> } | { filePath: string })
 
 const checkId = (id: string): void => {
   if (typeof id !== 'string' || !id || id in Object.prototype || id.length > 512) throw new Error('Identificatore del titolo non valido')
@@ -99,10 +98,11 @@ const expandAliases = (data: LibraryData, seedIds: Iterable<string>): Set<string
   return all
 }
 
-export function createLibrary({ filePath, meta, changed, now = Date.now }: LibraryDeps) {
+export function createLibrary(deps: LibraryDeps) {
+  const { meta, changed, now = Date.now } = deps
   let migratedRatings = false
-  const store = createJsonStore<LibraryData>({
-    filePath,
+  const store = 'store' in deps ? deps.store : createJsonStore<LibraryData>({
+    filePath: deps.filePath,
     schemaVersion: 1,
     defaults: blankLibrary(),
     decode: (raw) => {

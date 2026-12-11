@@ -2,8 +2,9 @@ import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
 import { buildAppHandlers } from './ipc/handlers'
 import { registerIpcHandlers, sendIpcEvent } from './ipc/registry'
-import { createElectronSafeStorageCrypto, createSecretStore } from './store/secrets'
-import { createSettingsStore, type SettingsStore } from './store/settings'
+import { createSecretStore } from '@core/store/secrets'
+import { createSettingsStore, type SettingsStore } from '@core/store/settings'
+import { createElectronSafeStorageCrypto } from './store/secrets'
 import { createMainWindow } from './windows'
 // --- WP1 wiring ---
 import { net } from 'electron'
@@ -17,7 +18,7 @@ import { withTimeout } from './player/async'
 // --- end WP3 wiring ---
 // --- WP2 wiring ---
 import { createWp2Module } from './ipc/handlers/wp2'
-import { migrateLegacyAioUuid } from './aiostreams'
+import { migrateLegacyAioUuid } from '@core/aiostreams'
 // --- end WP2 wiring ---
 
 let mainWindow: BrowserWindow | null = null

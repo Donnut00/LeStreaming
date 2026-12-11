@@ -1,18 +1,19 @@
 import type { InstalledAddon, StremioManifest } from '@shared/types'
 import type { AddonRegistryService, AddonResource } from '../services'
-import { createJsonStore } from '../store/jsonStore'
+import { createJsonStore, type JsonStore } from '../store/jsonStore'
 import type { SecretCrypto } from '../store/secrets'
 import { manifestUrl } from './client'
 import { seeds } from './manifests'
 import { orderByIds } from './order'
 
-export interface RegistryDeps {
-  filePath: string
+export type RegistryDeps = {
   fetchManifest(url: string, name?: string): Promise<StremioManifest>
   changed(): void
+} & ({ store: JsonStore<InstalledAddon[] | null> } | {
+  filePath: string
   /** When given (and available), manifest URLs (they embed API keys) are encrypted in addons.json. */
   crypto?: SecretCrypto
-}
+})
 
 export function supportsResource(addon: InstalledAddon, resource: AddonResource, type?: string, id?: string): boolean {
   return addon.manifest.resources.some((entry) => {
@@ -25,17 +26,18 @@ export function supportsResource(addon: InstalledAddon, resource: AddonResource,
 
 const ENC = 'enc:'
 
-export function createAddonRegistry({ filePath, fetchManifest, changed, crypto }: RegistryDeps): AddonRegistryService & {
+export function createAddonRegistry(deps: RegistryDeps): AddonRegistryService & {
   toggle(id: string, enabled: boolean): Promise<InstalledAddon>
   reorder(ids: string[]): Promise<InstalledAddon[]>
   flush(): Promise<void>
 } {
-  const protect = crypto?.isAvailable() ? crypto : undefined
+  const { fetchManifest, changed } = deps
+  const protect = 'crypto' in deps && deps.crypto?.isAvailable() ? deps.crypto : undefined
   let legacy = false
   // Ciphertext we could not decrypt (crypto unavailable/failed): kept verbatim so a save never destroys it.
   const locked = new Map<string, string>()
-  const store = createJsonStore<InstalledAddon[] | null>({
-    filePath, defaults: null, schemaVersion: 2,
+  const store = 'store' in deps ? deps.store : createJsonStore<InstalledAddon[] | null>({
+    filePath: deps.filePath, defaults: null, schemaVersion: 2,
     // v1 held plaintext URLs: accept them and rewrite encrypted below.
     migrate: (raw) => { legacy = true; return Array.isArray(raw) ? raw as InstalledAddon[] : null },
     encode: (addons) => addons ? addons.map((a) => {
