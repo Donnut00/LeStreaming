@@ -218,6 +218,7 @@ export function PlayerOverlay(): JSX.Element {
         setExternalSubs([])
         setSubsSearchDone(false)
         setRemoteSegments(null)
+        skipFetchedKeyRef.current = ''
         setEpisodeResolveError(null)
         setCountdownSec(null)
         countdownRunningRef.current = false
@@ -268,23 +269,28 @@ export function PlayerOverlay(): JSX.Element {
     }
   }, [sessionMetaId, sessionType, sessionVideoId])
 
+  const sessionSeason = session?.episode?.season
+  const sessionEpisode = session?.episode?.episode
+  const sessionSeq = state.sessionSeq ?? 0
+  const roundedDurationSec = Math.round(state.durationSec)
+
   // Fetch remote skip-intro segments once file is loaded and duration is known
   useEffect(() => {
-    if (!session || !state.fileLoaded || state.durationSec <= 0) return
-    const key = `${session.videoId}:${Math.round(state.durationSec)}`
+    if (!sessionMetaId || !sessionVideoId || !state.fileLoaded || roundedDurationSec <= 0) return
+    const key = `${sessionSeq}:${sessionVideoId}:${roundedDurationSec}`
     if (skipFetchedKeyRef.current === key) return
     skipFetchedKeyRef.current = key
 
-    const imdbId = session.metaId.startsWith('tt') ? session.metaId : undefined
+    const imdbId = sessionMetaId.startsWith('tt') ? sessionMetaId : undefined
     if (!imdbId) return
 
     let active = true
     void window.api
       .skipIntroGet({
         imdbId,
-        season: session.episode?.season,
-        episode: session.episode?.episode,
-        durationSec: Math.round(state.durationSec)
+        season: sessionSeason,
+        episode: sessionEpisode,
+        durationSec: roundedDurationSec
       })
       .then((segs) => {
         if (active) setRemoteSegments(segs)
@@ -294,7 +300,7 @@ export function PlayerOverlay(): JSX.Element {
     return () => {
       active = false
     }
-  }, [session, state.fileLoaded, state.durationSec])
+  }, [sessionSeq, sessionMetaId, sessionVideoId, sessionSeason, sessionEpisode, state.fileLoaded, roundedDurationSec])
 
   // Search subtitles helper
   const searchExternalSubtitles = useCallback(
