@@ -2,6 +2,7 @@ import cookie from '@fastify/cookie'
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify'
 import type { Pool } from 'pg'
 import { registerAdmin } from './admin'
+import { registerAdminStatic } from './admin-static'
 import { registerAuth } from './auth'
 import type { Config } from './config'
 import { housekeeping } from './db'
@@ -63,7 +64,7 @@ export function createApp(db: Pool, config: Config) {
       // Login audits CSRF failures itself.
       if (request.cookies[ADMIN_COOKIE] && request.routeOptions.url !== '/admin-api/login') csrf(request, config.adminOrigin)
     })
-    adminApp.get('/', { constraints: { host: adminHost } }, async (_request, reply) => reply.type('text/plain; charset=utf-8').send('Accesso amministratore'))
+    registerAdminStatic(adminApp, adminHost)
     pruneEachMinute(adminApp, registerAdmin(adminApp, deps, dummyHash))
   })
 
