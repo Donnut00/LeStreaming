@@ -25,26 +25,27 @@ function fetchChunks(ids: string[]): Promise<Record<string, LibraryStatus>> {
   if (ids.length === 0) return Promise.resolve({})
   const fetchVersion = version
   const unique = [...new Set(ids)]
-  let run: Promise<Record<string, LibraryStatus>>
-  run = (async () => {
+  const run = (async () => {
     const merged: Record<string, LibraryStatus> = {}
-    try {
-      for (let i = 0; i < unique.length; i += MAX_BATCH_SIZE) {
-        const chunk = unique.slice(i, i + MAX_BATCH_SIZE)
-        const res = await api().libraryGetStatus(chunk)
-        Object.assign(merged, res)
-      }
-      if (fetchVersion !== version) return {}
-      useLibraryStatusStore.setState((state) => ({
-        statuses: { ...state.statuses, ...merged }
-      }))
-      return merged
-    } finally {
-      for (const id of unique) if (inFlight.get(id) === run) inFlight.delete(id)
+    for (let i = 0; i < unique.length; i += MAX_BATCH_SIZE) {
+      const chunk = unique.slice(i, i + MAX_BATCH_SIZE)
+      const res = await api().libraryGetStatus(chunk)
+      Object.assign(merged, res)
     }
+    if (fetchVersion !== version) return {}
+    useLibraryStatusStore.setState((state) => ({
+      statuses: { ...state.statuses, ...merged }
+    }))
+    return merged
   })()
   for (const id of unique) inFlight.set(id, run)
-  return run
+  const cleanup = (): void => {
+    for (const id of unique) if (inFlight.get(id) === run) inFlight.delete(id)
+  }
+  return run.then(
+    (v) => { cleanup(); return v },
+    (e) => { cleanup(); throw e }
+  )
 }
 
 function scheduleFlush(): void {
