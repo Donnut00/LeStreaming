@@ -152,7 +152,7 @@ export function SearchInputWithHistory({
           id={listboxId}
           role="listbox"
           aria-label={it.search.recentTitle}
-          className={`absolute top-full z-50 mt-2 w-full min-w-[20rem] max-w-[calc(100vw-2*var(--gutter))] animate-fade-in overflow-hidden rounded-lg border border-line-strong bg-elevated shadow-[0_16px_40px_rgba(0,0,0,0.6)] ${
+          className={`absolute top-full z-50 mt-2 w-full max-w-[calc(100vw-2*var(--gutter))] animate-fade-in overflow-hidden rounded-lg border border-line-strong bg-elevated shadow-[0_16px_40px_rgba(0,0,0,0.6)] ${
             dropdownAlign === 'right' ? 'right-0' : 'left-0'
           }`}
         >
