@@ -3,18 +3,25 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, expect, test } from 'vitest'
 import { Pool } from 'pg'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createApp } from '../src/app'
 
+const dir = mkdtempSync(join(tmpdir(), 'admin-routing-'))
+writeFileSync(join(dir, 'index.html'), '<main>admin</main>')
+process.env.ADMIN_DIST = dir
 const db = new Pool()
 const app = createApp(db, {
   publicOrigin: 'https://app.test', adminOrigin: 'https://admin.test',
   secretsKey: Buffer.alloc(32), sessionPepper: 'fake-test-pepper'
 })
-afterAll(async () => { await app.close(); await db.end() })
+afterAll(async () => { await app.close(); await db.end(); rmSync(dir, { recursive: true, force: true }); delete process.env.ADMIN_DIST })
 
 test('isolates hosts and sets security headers even on rejected requests', async () => {
   const admin = { host: 'admin.test' }
-  expect((await app.inject({ url: '/', headers: admin })).body).toBe('Accesso amministratore')
+  expect((await app.inject({ url: '/', headers: admin })).body).toBe('<main>admin</main>')
+  expect((await app.inject({ url: '/', headers: { host: 'app.test' } })).statusCode).toBe(404)
   const blocked = await app.inject({ url: '/api/auth/me', headers: admin, cookies: { '__Host-ls_session': 'fake' } })
   expect(blocked.statusCode).toBe(404)
   expect(blocked.headers['cache-control']).toBe('no-store')
