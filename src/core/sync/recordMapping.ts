@@ -1,0 +1,284 @@
+import type { SyncCollection } from '@shared/sync'
+import type {
+  HistoryItem,
+  InstalledAddon,
+  Progress,
+  Rating,
+  Settings,
+  WatchLaterItem
+} from '@shared/types'
+import type { LibraryData, Snapshot, StoredWatched } from '../library/domain'
+
+export interface RecordEntry {
+  collection: SyncCollection
+  key: string
+  value: unknown
+}
+
+export interface RecordDiffEntry {
+  collection: SyncCollection
+  key: string
+  /** null indicates a deletion (tombstone), matching PushOp.value. */
+  value: unknown | null
+}
+
+export interface IncomingRecord {
+  collection: SyncCollection
+  key: string
+  value: unknown | null
+  deleted?: boolean
+}
+
+export interface SyncState {
+  settings: Settings
+  addons: InstalledAddon[]
+  library: LibraryData
+  searchHistory: string[]
+}
+
+export interface ApplyRecordsOptions {
+  resolveAddonManifestUrl?: (addonId: string) => string | null | undefined
+}
+
+type SyncedWatchLater = WatchLaterItem & { order?: number }
+type PublicAddon = Omit<InstalledAddon, 'manifestUrl'>
+
+const BANNED_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+const isSafeKey = (key: string): boolean => key.length > 0 && !BANNED_KEYS.has(key)
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const isTombstone = (rec: IncomingRecord): boolean => rec.deleted === true || rec.value === null
+
+/**
+ * Addon manifest URLs often embed private keys (e.g. AllDebrid key in Torrentio or uuid/token in AIOStreams),
+ * so the `addons` sync collection strips `manifestUrl` completely. Each addon's `manifestUrl` is stored
+ * separately in the encrypted secrets store under `addonManifestSecretName(addon.id)` and hydrated back on apply.
+ */
+export function addonManifestSecretName(addonId: string): string {
+  return `addon:${addonId}:manifestUrl`
+}
+
+export function settingsToRecords(settings: Settings): RecordEntry[] {
+  const out: RecordEntry[] = []
+  const walk = (node: unknown, prefix: string): void => {
+    if (node === undefined) return
+    if (isPlainObject(node)) {
+      for (const key of Object.keys(node)) {
+        if (!isSafeKey(key)) continue
+        // Never sync legacy plaintext aiostreams.uuid if present on raw objects.
+        if (prefix === 'aiostreams' && key === 'uuid') continue
+        walk(node[key], prefix ? `${prefix}.${key}` : key)
+      }
+      return
+    }
+    if (prefix) out.push({ collection: 'settings', key: prefix, value: structuredClone(node) })
+  }
+  walk(settings, '')
+  return out
+}
+
+export function applySettingsRecords(settings: Settings, records: readonly IncomingRecord[]): Settings {
+  const next = structuredClone(settings) as unknown as Record<string, unknown>
+  for (const rec of records) {
+    if (rec.collection !== 'settings') continue
+    const parts = rec.key.split('.')
+    if (!parts.every(isSafeKey)) continue
+    if (parts[0] === 'aiostreams' && parts[1] === 'uuid') continue
+    if (isTombstone(rec)) {
+      let cur: Record<string, unknown> | undefined = next
+      for (let i = 0; i < parts.length - 1; i++) {
+        const child: unknown = cur[parts[i]]
+        if (!isPlainObject(child)) { cur = undefined; break }
+        cur = child
+      }
+      if (cur) delete cur[parts[parts.length - 1]]
+      continue
+    }
+    let cur: Record<string, unknown> = next
+    for (let i = 0; i < parts.length - 1; i++) {
+      const part = parts[i]
+      if (!isPlainObject(cur[part])) cur[part] = {}
+      cur = cur[part] as Record<string, unknown>
+    }
+    cur[parts[parts.length - 1]] = structuredClone(rec.value)
+  }
+  return next as unknown as Settings
+}
+
+export function addonsToRecords(addons: readonly InstalledAddon[]): RecordEntry[] {
+  return addons.map((addon) => {
+    const pub = structuredClone(addon) as Partial<InstalledAddon>
+    delete pub.manifestUrl
+    return { collection: 'addons', key: addon.id, value: pub }
+  })
+}
+
+export function applyAddonsRecords(
+  addons: readonly InstalledAddon[],
+  records: readonly IncomingRecord[],
+  resolveManifestUrl?: (addonId: string) => string | null | undefined
+): InstalledAddon[] {
+  const map = new Map(addons.map((a) => [a.id, structuredClone(a)]))
+  for (const rec of records) {
+    if (rec.collection !== 'addons' || !isSafeKey(rec.key)) continue
+    if (isTombstone(rec)) {
+      map.delete(rec.key)
+      continue
+    }
+    if (!isPlainObject(rec.value)) continue
+    const prev = map.get(rec.key)
+    const pub = structuredClone(rec.value) as unknown as PublicAddon
+    const manifestUrl = resolveManifestUrl?.(rec.key) ?? prev?.manifestUrl ?? ''
+    map.set(rec.key, { ...pub, id: rec.key, manifestUrl })
+  }
+  return [...map.values()].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+}
+
+export function libraryToRecords(library: LibraryData): RecordEntry[] {
+  const out: RecordEntry[] = []
+  for (const [id, entry] of Object.entries(library.watched)) {
+    out.push({ collection: 'watched', key: id, value: structuredClone(entry) })
+  }
+  for (const [id, entry] of Object.entries(library.progress)) {
+    out.push({ collection: 'progress', key: id, value: structuredClone(entry) })
+  }
+  library.watchLater.forEach((item, order) => {
+    out.push({ collection: 'watchLater', key: item.id, value: { ...structuredClone(item), order } })
+  })
+  for (const [id, entry] of Object.entries(library.ratings)) {
+    out.push({ collection: 'ratings', key: id, value: structuredClone(entry) })
+  }
+  for (const entry of library.history) {
+    out.push({ collection: 'history', key: entry.videoId, value: structuredClone(entry) })
+  }
+  for (const [id, entry] of Object.entries(library.meta)) {
+    out.push({ collection: 'meta', key: id, value: structuredClone(entry) })
+  }
+  return out
+}
+
+export function applyLibraryRecords(library: LibraryData, records: readonly IncomingRecord[]): LibraryData {
+  const next: LibraryData = {
+    ...library,
+    watched: { ...library.watched },
+    progress: { ...library.progress },
+    ratings: { ...library.ratings },
+    meta: { ...library.meta },
+    watchLater: structuredClone(library.watchLater),
+    history: structuredClone(library.history)
+  }
+  const watchLaterMap = new Map<string, SyncedWatchLater>(
+    next.watchLater.map((item, order) => [item.id, { ...item, order }])
+  )
+  const historyMap = new Map<string, HistoryItem>(next.history.map((item) => [item.videoId, item]))
+  let watchLaterChanged = false
+  let historyChanged = false
+
+  for (const rec of records) {
+    if (!isSafeKey(rec.key)) continue
+    const del = isTombstone(rec)
+    switch (rec.collection) {
+      case 'watched':
+        if (del) delete next.watched[rec.key]
+        else if (isPlainObject(rec.value)) next.watched[rec.key] = structuredClone(rec.value) as unknown as StoredWatched
+        break
+      case 'progress':
+        if (del) delete next.progress[rec.key]
+        else if (isPlainObject(rec.value)) next.progress[rec.key] = structuredClone(rec.value) as unknown as Progress
+        break
+      case 'ratings':
+        if (del) delete next.ratings[rec.key]
+        else if (isPlainObject(rec.value)) next.ratings[rec.key] = structuredClone(rec.value) as unknown as Rating
+        break
+      case 'meta':
+        if (del) delete next.meta[rec.key]
+        else if (isPlainObject(rec.value)) next.meta[rec.key] = structuredClone(rec.value) as unknown as Snapshot
+        break
+      case 'watchLater':
+        watchLaterChanged = true
+        if (del) watchLaterMap.delete(rec.key)
+        else if (isPlainObject(rec.value)) watchLaterMap.set(rec.key, structuredClone(rec.value) as unknown as SyncedWatchLater)
+        break
+      case 'history':
+        historyChanged = true
+        if (del) historyMap.delete(rec.key)
+        else if (isPlainObject(rec.value)) historyMap.set(rec.key, structuredClone(rec.value) as unknown as HistoryItem)
+        break
+    }
+  }
+
+  if (watchLaterChanged) {
+    next.watchLater = [...watchLaterMap.values()]
+      .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.id.localeCompare(b.id))
+      .map(({ order: _order, ...item }) => item)
+  }
+  if (historyChanged) {
+    next.history = [...historyMap.values()]
+      .sort((a, b) => a.watchedAt - b.watchedAt || a.videoId.localeCompare(b.videoId))
+  }
+  return next
+}
+
+export function searchHistoryToRecords(list: readonly string[]): RecordEntry[] {
+  return [{ collection: 'searchHistory', key: 'list', value: [...list] }]
+}
+
+export function applySearchHistoryRecords(list: readonly string[], records: readonly IncomingRecord[]): string[] {
+  let next = [...list]
+  for (const rec of records) {
+    if (rec.collection !== 'searchHistory' || rec.key !== 'list') continue
+    if (isTombstone(rec)) next = []
+    else if (Array.isArray(rec.value)) next = rec.value.filter((item): item is string => typeof item === 'string')
+  }
+  return next
+}
+
+export function toRecords(state: Partial<SyncState>): RecordEntry[] {
+  const out: RecordEntry[] = []
+  if (state.settings !== undefined) out.push(...settingsToRecords(state.settings))
+  if (state.addons !== undefined) out.push(...addonsToRecords(state.addons))
+  if (state.library !== undefined) out.push(...libraryToRecords(state.library))
+  if (state.searchHistory !== undefined) out.push(...searchHistoryToRecords(state.searchHistory))
+  return out
+}
+
+export function applyRecords(
+  state: SyncState,
+  records: readonly IncomingRecord[],
+  options?: ApplyRecordsOptions
+): SyncState {
+  return {
+    settings: applySettingsRecords(state.settings, records),
+    addons: applyAddonsRecords(state.addons, records, options?.resolveAddonManifestUrl),
+    library: applyLibraryRecords(state.library, records),
+    searchHistory: applySearchHistoryRecords(state.searchHistory, records)
+  }
+}
+
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => deepEqual(v, b[i]))
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const keysA = Object.keys(a).filter((k) => a[k] !== undefined)
+    const keysB = Object.keys(b).filter((k) => b[k] !== undefined)
+    return keysA.length === keysB.length && keysA.every((k) => Object.hasOwn(b, k) && deepEqual(a[k], b[k]))
+  }
+  return false
+}
+
+export function diffRecords(before: Partial<SyncState>, after: Partial<SyncState>): RecordDiffEntry[] {
+  const recordId = (r: { collection: SyncCollection; key: string }): string => `${r.collection}\0${r.key}`
+  const prev = new Map(toRecords(before).map((r) => [recordId(r), r]))
+  const next = new Map(toRecords(after).map((r) => [recordId(r), r]))
+  const diff: RecordDiffEntry[] = []
+  for (const [id, rec] of next) {
+    const old = prev.get(id)
+    if (!old || !deepEqual(old.value, rec.value)) diff.push({ collection: rec.collection, key: rec.key, value: rec.value })
+  }
+  for (const [id, rec] of prev) {
+    if (!next.has(id)) diff.push({ collection: rec.collection, key: rec.key, value: null })
+  }
+  return diff
+}
