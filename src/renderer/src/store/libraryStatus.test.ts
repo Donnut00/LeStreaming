@@ -91,4 +91,43 @@ describe('libraryStatus store', () => {
     rollback()
     expect(useLibraryStatusStore.getState().statuses.tt9).toBeUndefined()
   })
+
+  it('fetchNow awaits an in-flight request for the same id instead of returning default', async () => {
+    let resolveFirst!: (v: Record<string, LibraryStatus>) => void
+    libraryGetStatusMock.mockImplementationOnce(
+      () => new Promise<Record<string, LibraryStatus>>((r) => { resolveFirst = r })
+    )
+    const store = useLibraryStatusStore.getState()
+    store.retain('tt1')
+    await vi.advanceTimersByTimeAsync(160)
+    expect(libraryGetStatusMock).toHaveBeenCalledTimes(1)
+
+    const pending = store.fetchNow(['tt1'])
+    resolveFirst({ tt1: status({ watched: true, watchLater: true }) })
+    const res = await pending
+
+    expect(libraryGetStatusMock).toHaveBeenCalledTimes(1)
+    expect(res.tt1).toEqual(status({ watched: true, watchLater: true }))
+  })
+
+  it('discards stale fetch results that resolve after library:changed', async () => {
+    let resolveStale!: (v: Record<string, LibraryStatus>) => void
+    libraryGetStatusMock
+      .mockImplementationOnce(
+        () => new Promise<Record<string, LibraryStatus>>((r) => { resolveStale = r })
+      )
+      .mockResolvedValueOnce({ tt1: status({ watchLater: true }) })
+
+    const store = useLibraryStatusStore.getState()
+    store.retain('tt1')
+    await vi.advanceTimersByTimeAsync(160)
+
+    libraryChangedCb?.()
+    await Promise.resolve()
+    expect(useLibraryStatusStore.getState().statuses.tt1).toEqual(status({ watchLater: true }))
+
+    resolveStale({ tt1: status({ watched: true, watchLater: false }) })
+    await Promise.resolve()
+    expect(useLibraryStatusStore.getState().statuses.tt1).toEqual(status({ watchLater: true }))
+  })
 })

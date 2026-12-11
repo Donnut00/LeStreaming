@@ -16,28 +16,35 @@ interface LibraryStatusStore {
 
 const tracked = new Map<string, number>()
 const pending = new Set<string>()
-const inFlight = new Set<string>()
+const inFlight = new Map<string, Promise<unknown>>()
 let batchTimer: ReturnType<typeof setTimeout> | undefined
 let unsubscribe: (() => void) | undefined
+let version = 0
 
-async function fetchChunks(ids: string[]): Promise<Record<string, LibraryStatus>> {
-  if (ids.length === 0) return {}
-  const merged: Record<string, LibraryStatus> = {}
+function fetchChunks(ids: string[]): Promise<Record<string, LibraryStatus>> {
+  if (ids.length === 0) return Promise.resolve({})
+  const fetchVersion = version
   const unique = [...new Set(ids)]
-  for (const id of unique) inFlight.add(id)
-  try {
-    for (let i = 0; i < unique.length; i += MAX_BATCH_SIZE) {
-      const chunk = unique.slice(i, i + MAX_BATCH_SIZE)
-      const res = await api().libraryGetStatus(chunk)
-      Object.assign(merged, res)
+  let run: Promise<Record<string, LibraryStatus>>
+  run = (async () => {
+    const merged: Record<string, LibraryStatus> = {}
+    try {
+      for (let i = 0; i < unique.length; i += MAX_BATCH_SIZE) {
+        const chunk = unique.slice(i, i + MAX_BATCH_SIZE)
+        const res = await api().libraryGetStatus(chunk)
+        Object.assign(merged, res)
+      }
+      if (fetchVersion !== version) return {}
+      useLibraryStatusStore.setState((state) => ({
+        statuses: { ...state.statuses, ...merged }
+      }))
+      return merged
+    } finally {
+      for (const id of unique) if (inFlight.get(id) === run) inFlight.delete(id)
     }
-    useLibraryStatusStore.setState((state) => ({
-      statuses: { ...state.statuses, ...merged }
-    }))
-    return merged
-  } finally {
-    for (const id of unique) inFlight.delete(id)
-  }
+  })()
+  for (const id of unique) inFlight.set(id, run)
+  return run
 }
 
 function scheduleFlush(): void {
@@ -53,6 +60,7 @@ function scheduleFlush(): void {
 function ensureSubscribed(): void {
   if (unsubscribe || typeof window === 'undefined' || typeof window.api?.on !== 'function') return
   unsubscribe = window.api.on('library:changed', () => {
+    version++
     const activeIds = [...tracked.keys()]
     // Drop cached entries for unmounted cards so navigating back fetches fresh data.
     useLibraryStatusStore.setState((state) => {
@@ -86,9 +94,13 @@ export const useLibraryStatusStore = create<LibraryStatusStore>((set, get) => ({
   },
   fetchNow: async (ids: string[]) => {
     ensureSubscribed()
+    const waiting = [...new Set(ids.map((id) => inFlight.get(id)).filter((p): p is Promise<unknown> => Boolean(p)))]
     const missing = ids.filter((id) => !get().statuses[id] && !inFlight.has(id))
     for (const id of missing) pending.delete(id)
-    if (missing.length > 0) await fetchChunks(missing)
+    await Promise.all([
+      ...waiting.map((p) => p.catch(() => undefined)),
+      ...(missing.length > 0 ? [fetchChunks(missing)] : [])
+    ])
     const current = get().statuses
     return Object.fromEntries(ids.map((id) => [id, current[id] ?? DEFAULT_STATUS]))
   },
@@ -130,5 +142,6 @@ export function resetLibraryStatusForTests(): void {
   tracked.clear()
   pending.clear()
   inFlight.clear()
+  version = 0
   useLibraryStatusStore.setState({ statuses: {} })
 }
