@@ -35,7 +35,7 @@ export function LibraryPage(): JSX.Element {
             const updated = new URLSearchParams(params)
             if (next === 'watching') updated.delete('tab')
             else updated.set('tab', next)
-            setParams(updated)
+            setParams(updated, { replace: true })
           }}
           tabs={[
             { id: 'watching', label: it.library.tabWatching },
