@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
@@ -38,8 +38,7 @@ function loadInitial<T>(options: JsonStoreOptions<T>): T {
   }
   const preserveCorrupt = (): void => {
     try {
-      if (!statSync(options.filePath).isFile()) return
-      renameSync(options.filePath, `${options.filePath}.corrupt-${Date.now()}`)
+      copyFileSync(options.filePath, `${options.filePath}.corrupt-${Date.now()}`)
       console.warn(`jsonStore: preserved corrupt file ${options.filePath}`)
     } catch { /* best-effort */ }
   }
