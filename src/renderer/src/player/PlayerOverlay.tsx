@@ -53,7 +53,7 @@ import {
   getRetryStartAt,
   isInNextEpisodeWindow,
   mergeSkipSegments,
-  pickStreamForBinge,
+  resolveAndOpenEpisode,
   shouldAutoFetchExternalSub
 } from './playerLogic'
 import { playerStrings } from './strings'
@@ -154,6 +154,7 @@ export function PlayerOverlay(): JSX.Element {
   const lastSessionSeqRef = useRef<number>(0)
   const autoSubCheckedSeqRef = useRef<number>(-1)
   const subSearchTokenRef = useRef(0)
+  const playEpisodeGenRef = useRef(0)
   const skipFetchedKeyRef = useRef<string>('')
   const countdownRunningRef = useRef(false)
   const windowDragRef = useRef<{ kind: 'move' | 'resize'; x: number; y: number } | null>(null)
@@ -209,6 +210,8 @@ export function PlayerOverlay(): JSX.Element {
       if (seq > 0 && seq !== lastSessionSeqRef.current) {
         lastSessionSeqRef.current = seq
         subSearchTokenRef.current += 1
+        playEpisodeGenRef.current += 1
+        setResolvingEpisodeId(null)
         setSearchingSubs(false)
         setExternalSubs([])
         setSubsSearchDone(false)
@@ -414,40 +417,41 @@ export function PlayerOverlay(): JSX.Element {
   const playEpisode = useCallback(
     async (episode: Episode): Promise<void> => {
       if (!session) return
-      setResolvingEpisodeId(episode.id)
-      setEpisodeResolveError(null)
+      const gen = ++playEpisodeGenRef.current
+      const seq = lastSessionSeqRef.current
       // Any resolution failure stops the automatic countdown for this session and shows the
       // Italian error card; the user decides whether to retry (no endless stream searches).
       const failResolution = (): void => {
         setEpisodeResolveError(playerStrings.streamNotFound)
         setCountdownSec(null)
         countdownRunningRef.current = false
-        setAutoplayFailedForSeq(lastSessionSeqRef.current)
+        setAutoplayFailedForSeq(seq)
       }
-      try {
-        const streams = await window.api.streamsFind('series', episode.id)
-        const chosen = pickStreamForBinge(streams, session.stream.bingeGroup)
-        if (!chosen) {
-          failResolution()
-          return
-        }
-        const nextReq: PlayRequest = {
-          metaId: session.metaId,
-          type: 'series',
-          videoId: episode.id,
-          title: session.title,
-          episode,
-          stream: chosen
-        }
-        setOpenPanel(null)
-        setCountdownSec(null)
-        countdownRunningRef.current = false
-        await window.api.playerOpen(nextReq)
-      } catch {
-        failResolution()
-      } finally {
-        setResolvingEpisodeId(null)
-      }
+      await resolveAndOpenEpisode({
+        findStreams: () => window.api.streamsFind('series', episode.id),
+        bingeGroup: session.stream.bingeGroup,
+        isCurrent: () => playEpisodeGenRef.current === gen && lastSessionSeqRef.current === seq,
+        onStart: () => {
+          setResolvingEpisodeId(episode.id)
+          setEpisodeResolveError(null)
+        },
+        onOpen: async (chosen) => {
+          const nextReq: PlayRequest = {
+            metaId: session.metaId,
+            type: 'series',
+            videoId: episode.id,
+            title: session.title,
+            episode,
+            stream: chosen
+          }
+          setOpenPanel(null)
+          setCountdownSec(null)
+          countdownRunningRef.current = false
+          await window.api.playerOpen(nextReq)
+        },
+        onFail: failResolution,
+        onFinish: () => setResolvingEpisodeId(null)
+      })
     },
     [session]
   )
@@ -791,6 +795,8 @@ export function PlayerOverlay(): JSX.Element {
               error={episodeResolveError}
               onPlayNow={() => { if (nextEpisode) void playEpisode(nextEpisode) }}
               onCancel={() => {
+                playEpisodeGenRef.current += 1
+                setResolvingEpisodeId(null)
                 setDismissedNextForSeq(state.sessionSeq ?? 0)
                 setCountdownSec(null)
                 countdownRunningRef.current = false

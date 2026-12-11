@@ -16,6 +16,7 @@ import {
   isInNextEpisodeWindow,
   mergeSkipSegments,
   pickStreamForBinge,
+  resolveAndOpenEpisode,
   shouldAutoFetchExternalSub
 } from './playerLogic'
 
@@ -223,5 +224,67 @@ describe('executeSubtitleSearch (audit#4)', () => {
     expect(applied).toEqual(['e2-sub'])
     expect(autoSelected).toEqual(['e2-sub'])
     expect(loading).toBe(true)
+  })
+})
+
+describe('resolveAndOpenEpisode (audit#7)', () => {
+  const stream: StreamCandidate = {
+    addonName: 'Torrentio',
+    url: 'https://example.com/stream',
+    title: '1080p',
+    resolution: '1080p',
+    hdr: null,
+    remux: false,
+    languages: ['ita'],
+    cached: true
+  }
+
+  it('does not open the file or show an error when cancelled while streamsFind is pending', async () => {
+    let resolveFind!: (streams: StreamCandidate[]) => void
+    const deferred = new Promise<StreamCandidate[]>((r) => { resolveFind = r })
+    let active = true
+    let opened = false
+    let failed = false
+    let loading = false
+
+    const run = resolveAndOpenEpisode({
+      findStreams: () => deferred,
+      isCurrent: () => active,
+      onStart: () => { loading = true },
+      onOpen: async () => { opened = true },
+      onFail: () => { failed = true },
+      onFinish: () => { loading = false }
+    })
+    expect(loading).toBe(true)
+
+    // User clicks Annulla before streamsFind resolves
+    active = false
+    loading = false
+    resolveFind([stream])
+    await run
+
+    expect(opened).toBe(false)
+    expect(failed).toBe(false)
+    expect(loading).toBe(false)
+  })
+
+  it('does not show an error when streamsFind rejects after cancellation', async () => {
+    let rejectFind!: (err: Error) => void
+    const deferred = new Promise<StreamCandidate[]>((_, r) => { rejectFind = r })
+    let active = true
+    let failed = false
+
+    const run = resolveAndOpenEpisode({
+      findStreams: () => deferred,
+      isCurrent: () => active,
+      onStart: () => {},
+      onOpen: async () => {},
+      onFail: () => { failed = true },
+      onFinish: () => {}
+    })
+    active = false
+    rejectFind(new Error('network'))
+    await run
+    expect(failed).toBe(false)
   })
 })

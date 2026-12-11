@@ -254,3 +254,30 @@ export async function executeSubtitleSearch<T extends SubtitleCandidate = Subtit
     if (params.isCurrent()) params.onFinish()
   }
 }
+
+export async function resolveAndOpenEpisode(params: {
+  findStreams: () => Promise<StreamCandidate[]>
+  bingeGroup?: string
+  isCurrent: () => boolean
+  onStart: () => void
+  onOpen: (stream: StreamCandidate) => Promise<void>
+  onFail: () => void
+  onFinish: () => void
+}): Promise<void> {
+  params.onStart()
+  try {
+    const streams = await params.findStreams()
+    if (!params.isCurrent()) return
+    const chosen = pickStreamForBinge(streams, params.bingeGroup)
+    if (!chosen) {
+      params.onFail()
+      return
+    }
+    await params.onOpen(chosen)
+  } catch {
+    if (!params.isCurrent()) return
+    params.onFail()
+  } finally {
+    if (params.isCurrent()) params.onFinish()
+  }
+}
