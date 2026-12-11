@@ -3,6 +3,8 @@ import type { LeEvents } from '@shared/ipc'
 import type { InstalledAddon } from '@shared/types'
 import type { SettingsReader } from '@core/services'
 import type { SecretCrypto, SecretStore } from '@core/store/secrets'
+import type { JsonStore } from '@core/store/jsonStore'
+import type { LibraryData } from '@core/library/domain'
 import { createAddonClient, type FetchJsonTransport } from '@core/addons/client'
 import { CINEMETA, TMDB, TRAKT } from '@core/addons/manifests'
 import { createAddonRegistry } from '@core/addons/registry'
@@ -24,6 +26,8 @@ interface Wp1Deps {
   traktToken?: () => Promise<string | null>
   /** Encrypts addon manifest URLs at rest. */
   crypto?: SecretCrypto
+  addonsStore?: JsonStore<InstalledAddon[] | null>
+  libraryStore?: JsonStore<LibraryData>
 }
 
 // Keep the existing renderer contract, but never send private installation URLs over IPC.
@@ -33,10 +37,12 @@ export const publicAddon = (addon: InstalledAddon, redact?: Redact): InstalledAd
   return redact ? redact(pub) : pub
 }
 
-export function createWp1Module({ userDataDir, settings, secrets, emit, request = fetch, traktToken, crypto }: Wp1Deps) {
+export function createWp1Module({ userDataDir, settings, secrets, emit, request = fetch, traktToken, crypto, addonsStore, libraryStore }: Wp1Deps) {
   const client = createAddonClient(request)
   const registry = createAddonRegistry({
-    filePath: join(userDataDir, 'addons.json'), fetchManifest: client.fetchManifest, crypto, changed: () => {
+    ...(addonsStore ? { store: addonsStore } : { filePath: join(userDataDir, 'addons.json'), crypto }),
+    fetchManifest: client.fetchManifest,
+    changed: () => {
       meta.invalidate()
       catalogs.invalidate()
       emit('addons:changed', {})
@@ -56,7 +62,11 @@ export function createWp1Module({ userDataDir, settings, secrets, emit, request 
     }
   })
   const catalogs = createCatalogs(registry, client, meta, tmdb, trakt)
-  const library = createLibrary({ filePath: join(userDataDir, 'library.json'), meta, changed: (metaId) => emit('library:changed', metaId ? { metaId } : {}) })
+  const library = createLibrary({
+    ...(libraryStore ? { store: libraryStore } : { filePath: join(userDataDir, 'library.json') }),
+    meta,
+    changed: (metaId) => emit('library:changed', metaId ? { metaId } : {})
+  })
   const redactor = createRedactor({ registry, secrets })
   const handlers: PartialLeApiHandlers = {
     addonsList: async () => { const addons = await registry.list(); const redact = await redactor.current(); return addons.map((a) => publicAddon(a, redact)) },
