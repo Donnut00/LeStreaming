@@ -1,8 +1,11 @@
 import { join } from 'node:path'
 import type { LeEvents } from '@shared/ipc'
+import type { InstalledAddon } from '@shared/types'
 import type { SettingsReader } from '@core/services'
 import type { SecretCrypto, SecretStore } from '@core/store/secrets'
 import type { FetchJsonTransport } from '@core/addons/client'
+import type { JsonStore } from '@core/store/jsonStore'
+import type { LibraryData } from '@core/library/domain'
 import { createAddonFileStore } from '@core/addons/registry'
 import { createLibraryFileStore } from '@core/library'
 import { createCatalogHandlers, createCatalogServices, publicAddon } from '@core/compose'
@@ -18,14 +21,17 @@ interface Wp1Deps {
   traktToken?: () => Promise<string | null>
   /** Encrypts addon manifest URLs at rest. */
   crypto?: SecretCrypto
+  addonsStore?: JsonStore<InstalledAddon[] | null>
+  libraryStore?: JsonStore<LibraryData>
 }
 
 export { publicAddon }
 
-export function createWp1Module({ userDataDir, settings, secrets, emit, request = fetch, traktToken, crypto }: Wp1Deps) {
+export function createWp1Module({ userDataDir, settings, secrets, emit, request = fetch, traktToken, crypto, addonsStore, libraryStore }: Wp1Deps) {
   const services = createCatalogServices({
-    addonsStore: createAddonFileStore(join(userDataDir, 'addons.json'), crypto),
-    libraryStore: createLibraryFileStore(join(userDataDir, 'library.json')),
+    // Desktop sync passes its wrapped stores; otherwise the plain files.
+    addonsStore: addonsStore ?? createAddonFileStore(join(userDataDir, 'addons.json'), crypto),
+    libraryStore: libraryStore ?? createLibraryFileStore(join(userDataDir, 'library.json')),
     settings,
     secrets,
     emit,

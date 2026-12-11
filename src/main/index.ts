@@ -1,10 +1,11 @@
-import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
+import { app, BrowserWindow, ipcMain, powerMonitor, safeStorage } from 'electron'
 import { buildAppHandlers } from './ipc/handlers'
+import { createAccountHandlers } from './ipc/handlers/account'
 import { registerIpcHandlers, sendIpcEvent } from './ipc/registry'
-import { createSecretStore } from '@core/store/secrets'
-import { createSettingsStore, type SettingsStore } from '@core/store/settings'
+import type { SettingsStore } from '@core/store/settings'
 import { createElectronSafeStorageCrypto } from './store/secrets'
+import { createSyncEngine, type SyncEngine } from './sync/engine'
+import { createSyncedStores } from './sync/stores'
 import { createMainWindow } from './windows'
 // --- WP1 wiring ---
 import { net } from 'electron'
@@ -33,15 +34,32 @@ const storeFlushers: Array<() => Promise<void>> = []
 
 app.whenReady().then(() => {
   const userDataDir = app.getPath('userData')
-  settingsStore = createSettingsStore({ filePath: join(userDataDir, 'settings.json') })
   const crypto = createElectronSafeStorageCrypto(safeStorage)
-  const secretStore = createSecretStore({ filePath: join(userDataDir, 'secrets.json'), crypto })
-
-  storeFlushers.push(() => settingsStore!.flush(), () => secretStore.flush())
+  const netFetch: typeof fetch = (input, init) => net.fetch(input instanceof URL ? input.href : input, init)
 
   const broadcast: <E extends LeEventName>(event: E, payload: LeEvents[E]) => void = (event, payload) => {
     for (const window of BrowserWindow.getAllWindows()) sendIpcEvent(window.webContents, event, payload)
   }
+
+  let syncEngine: SyncEngine | null = null
+  const syncedStores = createSyncedStores({
+    userDataDir,
+    crypto,
+    shouldEnqueue: () => syncEngine?.shouldEnqueue() ?? false,
+    onRecordDiffs: (diffs) => syncEngine?.enqueueRecordDiffs(diffs),
+    onSecretChange: (name, action, value) => syncEngine?.enqueueSecretChange(name, action, value)
+  })
+  syncEngine = createSyncEngine({
+    userDataDir,
+    crypto,
+    stores: syncedStores,
+    fetcher: netFetch,
+    emit: broadcast
+  })
+  settingsStore = syncedStores.settings
+  const secretStore = syncedStores.secrets
+
+  storeFlushers.push(() => { syncEngine?.stop(); return syncEngine ? syncEngine.flush() : Promise.resolve() }, () => syncedStores.flush())
 
   // --- WP1 wiring ---
   // Trakt is created later (WP2); catalogs ask it lazily for a refreshed token.
@@ -52,6 +70,8 @@ app.whenReady().then(() => {
     secrets: secretStore,
     request: net.fetch,
     crypto,
+    addonsStore: syncedStores.addonsStore,
+    libraryStore: syncedStores.libraryStore,
     traktToken: () => traktToken(),
     emit: broadcast
   })
@@ -59,8 +79,6 @@ app.whenReady().then(() => {
   // --- end WP1 wiring ---
 
   // --- WP2 wiring ---
-  // WP2 modules take a global-fetch-shaped transport (they pass URL objects); route it through Chromium's stack like WP1.
-  const netFetch: typeof fetch = (input, init) => net.fetch(input instanceof URL ? input.href : input, init)
   const wp2Module = createWp2Module({
     registry: wp1Module.services.registry,
     client: wp1Module.services.client,
@@ -98,11 +116,17 @@ app.whenReady().then(() => {
   // --- end WP3 wiring ---
   const handlers = buildAppHandlers(
     { settings: settingsStore, secrets: secretStore },
+    createAccountHandlers(syncEngine),
     wp1Module.handlers,
     wp2Module.handlers,
     wp3Module.handlers
   )
   registerIpcHandlers(ipcMain, handlers, wp1Module.services.redactor)
+
+  powerMonitor.on('resume', () => {
+    void syncEngine?.syncNow()
+  })
+  syncEngine.start()
 
   mainWindow = createMainWindow()
   mainWindow.on('closed', () => {

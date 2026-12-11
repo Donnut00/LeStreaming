@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, type DeepPartial, type Settings } from '@shared/types'
-import { createJsonStore } from './jsonStore'
+import { createJsonStore, type JsonStore } from './jsonStore'
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -28,6 +28,7 @@ export function deepMerge<T>(base: T, patch: DeepPartial<T> | Partial<T>): T {
 export interface SettingsStoreOptions {
   filePath: string
   debounceMs?: number
+  store?: JsonStore<Partial<Settings>>
 }
 
 /** Legacy settings.json stored the AIOStreams uuid; it is a secret and must never reach the renderer. */
@@ -58,7 +59,7 @@ export interface SettingsStore {
 }
 
 export function createSettingsStore(options: SettingsStoreOptions): SettingsStore {
-  const store = createJsonStore<Partial<Settings>>({
+  const store = options.store ?? createJsonStore<Partial<Settings>>({
     filePath: options.filePath,
     schemaVersion: 1,
     defaults: DEFAULT_SETTINGS,
