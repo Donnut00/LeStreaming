@@ -18,3 +18,18 @@ export function isActorQuery(people: PersonMatch[]): boolean {
   const secondPop = people[1]?.popularity ?? 0
   return pop >= DOMINATING_POPULARITY && (people.length === 1 || pop >= secondPop * 2)
 }
+
+export type PersonMediaTab = 'film' | 'serie'
+
+export function defaultPersonTab(moviesCount: number, _seriesCount: number): PersonMediaTab {
+  return moviesCount > 0 ? 'film' : 'serie'
+}
+
+export function resolvePersonTab(
+  requested: string | null | undefined,
+  moviesCount: number,
+  seriesCount: number
+): PersonMediaTab {
+  if (requested === 'film' || requested === 'serie') return requested
+  return defaultPersonTab(moviesCount, seriesCount)
+}

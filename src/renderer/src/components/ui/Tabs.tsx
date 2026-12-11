@@ -4,6 +4,7 @@ interface Tab<T extends string> {
   id: T
   label: string
   count?: number
+  muted?: boolean
 }
 
 interface Props<T extends string> {
@@ -71,15 +72,21 @@ export function Tabs<T extends string>({
             onKeyDown={(e) => onKeyDown(e, i)}
             className={
               isSegmented
-                ? `inline-flex min-h-[40px] items-center gap-2 rounded-md px-3.5 py-1.5 text-base font-medium transition duration-150 ease-out ${
+                ? `inline-flex min-h-[40px] items-center gap-2 rounded-md px-3.5 py-1.5 text-base font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                     active
                       ? 'bg-elevated text-ink-primary shadow-sm'
-                      : 'text-ink-muted hover:text-ink-primary'
+                      : t.muted
+                        ? 'text-ink-subtle opacity-60 hover:text-ink-muted'
+                        : 'text-ink-muted hover:text-ink-primary'
                   }`
-                : `-mb-px inline-flex min-h-[44px] items-center gap-2 border-b-2 px-1 py-2.5 text-base font-medium transition duration-150 ease-out ${
+                : `-mb-px inline-flex min-h-[44px] items-center gap-2 rounded-t-sm border-b-2 px-1 py-2.5 text-base font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                     active
-                      ? 'border-brand font-semibold text-ink-primary'
-                      : 'border-transparent text-ink-muted hover:border-line-strong hover:text-ink-primary'
+                      ? t.muted
+                        ? 'border-brand font-semibold text-ink-primary opacity-75'
+                        : 'border-brand font-semibold text-ink-primary'
+                      : t.muted
+                        ? 'border-transparent text-ink-subtle opacity-60 hover:border-line hover:text-ink-muted'
+                        : 'border-transparent text-ink-muted hover:border-line-strong hover:text-ink-primary'
                   }`
             }
           >

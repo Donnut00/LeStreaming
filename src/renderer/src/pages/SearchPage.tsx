@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronDown, SearchX } from 'lucide-react'
 import { it } from '@shared/i18n/it'
-import { isActorQuery } from '@shared/personMode'
+import { defaultPersonTab, isActorQuery, resolvePersonTab, type PersonMediaTab } from '@shared/personMode'
 import type { MetaPreview, SearchResults } from '@shared/types'
 import { api, errorMessage } from '../lib/api'
 import { SEARCH_HISTORY_MIN_LENGTH, normalizeSearchQuery } from '../lib/searchHistory'
@@ -133,6 +133,9 @@ export function SearchPage(): JSX.Element {
     ? peopleWithCredits.find((p) => p.id === selectedPersonId) ?? peopleWithCredits[0] ?? null
     : null
   const otherPeople = activePerson ? peopleWithCredits.filter((p) => p.id !== activePerson.id) : []
+  const activePersonTab: PersonMediaTab = activePerson
+    ? resolvePersonTab(params.get('tab'), activePerson.movies.length, activePerson.series.length)
+    : 'film'
 
   const hasAnyResult = Boolean(!loading && !error && results && !empty)
   const leaveQueryRef = useRef<string | null>(null)
@@ -158,6 +161,20 @@ export function SearchPage(): JSX.Element {
     recordCurrentQuery()
     setSelectedPersonId(id)
     setShowOtherResults(false)
+    if (params.has('tab')) {
+      const updated = new URLSearchParams(params)
+      updated.delete('tab')
+      setParams(updated, { replace: true })
+    }
+  }
+
+  const handlePersonTabChange = (next: PersonMediaTab): void => {
+    if (!activePerson) return
+    const updated = new URLSearchParams(params)
+    const fallback = defaultPersonTab(activePerson.movies.length, activePerson.series.length)
+    if (next === fallback) updated.delete('tab')
+    else updated.set('tab', next)
+    setParams(updated, { replace: true })
   }
 
   return (
@@ -244,6 +261,8 @@ export function SearchPage(): JSX.Element {
               <PersonModeView
                 person={activePerson}
                 otherPeople={otherPeople}
+                activeTab={activePersonTab}
+                onTabChange={handlePersonTabChange}
                 onSelectPerson={handleSelectPerson}
                 onOpenResult={recordCurrentQuery}
               />

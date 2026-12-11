@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { User } from 'lucide-react'
 import { it } from '@shared/i18n/it'
-import type { MetaPreview, PersonMatch } from '@shared/types'
+import type { PersonMediaTab } from '@shared/personMode'
+import type { PersonMatch } from '@shared/types'
 import { PosterCard } from '../../components/PosterCard'
+import { Tabs } from '../../components/ui/Tabs'
 
 function Avatar({ person, size }: { person: PersonMatch; size: 'lg' | 'sm' }): JSX.Element {
   const [broken, setBroken] = useState(false)
@@ -29,52 +31,28 @@ function Avatar({ person, size }: { person: PersonMatch; size: 'lg' | 'sm' }): J
   )
 }
 
-function PersonGrid({
-  id,
-  title,
-  items,
-  emptyText,
-  onOpenResult
-}: {
-  id: string
-  title: string
-  items: MetaPreview[]
-  emptyText: string
-  onOpenResult?: () => void
-}): JSX.Element {
-  return (
-    <section className="mb-10" aria-labelledby={id}>
-      <h3 id={id} className="mb-4 flex items-baseline gap-2 font-display text-[1.375rem] font-semibold tracking-tight text-ink-primary">
-        <span>{title}</span>
-        <span className="font-mono text-base font-medium tabular-nums text-ink-muted">({items.length})</span>
-      </h3>
-      {items.length > 0 ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-5 gap-y-7">
-          {items.map((m) => (
-            <PosterCard key={m.id} meta={m} className="w-full" contextMenu onOpen={onOpenResult} />
-          ))}
-        </div>
-      ) : (
-        <p className="text-base text-ink-muted">{emptyText}</p>
-      )}
-    </section>
-  )
-}
-
 export function PersonModeView({
   person,
   otherPeople,
+  activeTab,
+  onTabChange,
   onSelectPerson,
   onOpenResult
 }: {
   person: PersonMatch
   otherPeople: PersonMatch[]
+  activeTab: PersonMediaTab
+  onTabChange: (tab: PersonMediaTab) => void
   onSelectPerson: (id: string) => void
   onOpenResult?: () => void
 }): JSX.Element {
+  const tabBarRef = useRef<HTMLDivElement>(null)
+  const items = activeTab === 'film' ? person.movies : person.series
+  const emptyText = activeTab === 'film' ? it.homeFx.peopleNoMovies : it.homeFx.peopleNoSeries
+
   return (
     <div>
-      <div className="mb-8 flex items-center gap-5 border-b border-line pb-6">
+      <div className="mb-6 flex items-center gap-5">
         <Avatar person={person} size="lg" />
         <div className="min-w-0">
           {person.similarity < 1 && (
@@ -89,20 +67,48 @@ export function PersonModeView({
         </div>
       </div>
 
-      <PersonGrid
-        id="person-movies-title"
-        title={it.search.movies}
-        items={person.movies}
-        emptyText={it.homeFx.peopleNoMovies}
-        onOpenResult={onOpenResult}
-      />
-      <PersonGrid
-        id="person-series-title"
-        title={it.search.series}
-        items={person.series}
-        emptyText={it.homeFx.peopleNoSeries}
-        onOpenResult={onOpenResult}
-      />
+      <div ref={tabBarRef} className="mb-6">
+        <Tabs
+          idPrefix="person-media"
+          label={person.name}
+          value={activeTab}
+          onChange={(next) => {
+            onTabChange(next)
+            requestAnimationFrame(() => {
+              tabBarRef.current?.scrollIntoView({ block: 'nearest' })
+            })
+          }}
+          tabs={[
+            {
+              id: 'film',
+              label: `${it.search.movies} (${person.movies.length})`,
+              muted: person.movies.length === 0
+            },
+            {
+              id: 'serie',
+              label: `${it.search.series} (${person.series.length})`,
+              muted: person.series.length === 0
+            }
+          ]}
+        />
+      </div>
+
+      <div
+        id={`person-media-panel-${activeTab}`}
+        role="tabpanel"
+        aria-labelledby={`person-media-tab-${activeTab}`}
+        className="mb-10"
+      >
+        {items.length > 0 ? (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-5 gap-y-7">
+            {items.map((m) => (
+              <PosterCard key={m.id} meta={m} className="w-full" contextMenu onOpen={onOpenResult} />
+            ))}
+          </div>
+        ) : (
+          <p className="py-6 text-base text-ink-muted">{emptyText}</p>
+        )}
+      </div>
 
       {otherPeople.length > 0 && (
         <div className="mb-6 flex flex-wrap items-center gap-2.5">

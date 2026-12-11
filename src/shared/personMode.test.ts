@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MetaPreview, PersonMatch } from './types'
-import { isActorQuery } from './personMode'
+import { defaultPersonTab, isActorQuery, resolvePersonTab } from './personMode'
 
 const dummyMovie: MetaPreview = { id: 'tmdb:movie:1', type: 'movie', name: 'Film' }
 
@@ -46,5 +46,28 @@ describe('isActorQuery', () => {
   it('returns false when people list is empty or best person has no credits', () => {
     expect(isActorQuery([])).toBe(false)
     expect(isActorQuery([makePerson({ movies: [], series: [] })])).toBe(false)
+  })
+})
+
+describe('defaultPersonTab', () => {
+  it('picks film when movies exist', () => {
+    expect(defaultPersonTab(130, 6)).toBe('film')
+    expect(defaultPersonTab(1, 0)).toBe('film')
+  })
+
+  it('falls back to serie when movies count is 0', () => {
+    expect(defaultPersonTab(0, 6)).toBe('serie')
+  })
+})
+
+describe('resolvePersonTab', () => {
+  it('honors valid requested tab even when that tab has 0 items', () => {
+    expect(resolvePersonTab('serie', 130, 6)).toBe('serie')
+    expect(resolvePersonTab('film', 0, 6)).toBe('film')
+  })
+
+  it('falls back to defaultPersonTab when requested is missing or invalid', () => {
+    expect(resolvePersonTab(null, 0, 6)).toBe('serie')
+    expect(resolvePersonTab('other', 10, 2)).toBe('film')
   })
 })
