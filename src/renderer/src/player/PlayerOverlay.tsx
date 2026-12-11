@@ -218,7 +218,6 @@ export function PlayerOverlay(): JSX.Element {
         setExternalSubs([])
         setSubsSearchDone(false)
         setRemoteSegments(null)
-        skipFetchedKeyRef.current = ''
         setEpisodeResolveError(null)
         setCountdownSec(null)
         countdownRunningRef.current = false

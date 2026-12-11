@@ -386,7 +386,6 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
   ): Promise<void> => {
     const propNames = [
       'path',
-      'filename',
       'time-pos',
       'duration',
       'pause',
@@ -402,9 +401,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     ) as Record<(typeof propNames)[number], unknown>
 
     const hasPath = typeof values.path === 'string' && values.path.length > 0
-    const hasFilename = typeof values.filename === 'string' && values.filename.length > 0
-    const sameFile =
-      values['idle-active'] !== true && (hasPath ? values.path === req.stream.url : hasFilename)
+    const sameFile = values['idle-active'] !== true && hasPath && values.path === req.stream.url
 
     if (sameFile && !state.fileLoaded) {
       state = reduceFileLoaded(state)
