@@ -446,6 +446,11 @@ export const it = {
     peopleTitle: 'Attori e attrici',
     peopleMaybe: 'Forse cercavi:',
     peopleTitlesCount: (n: number) => (n === 1 ? '1 titolo' : `${n} titoli`),
+    peopleCounts: (movies: number, series: number) => `${movies} film · ${series} serie`,
+    peopleSearchInstead: (name: string) => `Cerca invece: ${name}`,
+    peopleOtherResults: (query: string) => `Altri risultati per “${query}”`,
+    peopleNoMovies: 'Nessun film trovato per questo attore.',
+    peopleNoSeries: 'Nessuna serie trovata per questo attore.',
     peopleOthers: 'Altri risultati'
   },
   ratings: {

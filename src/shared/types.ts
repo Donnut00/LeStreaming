@@ -498,6 +498,8 @@ export interface PersonMatch {
   photo?: string
   /** 0..1 similarity between the typed query and the person's name (1 = exact). */
   similarity: number
+  department?: string
+  popularity?: number
   movies: MetaPreview[]
   series: MetaPreview[]
 }

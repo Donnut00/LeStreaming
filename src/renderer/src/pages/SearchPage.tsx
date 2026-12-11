@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Search as SearchIcon, SearchX } from 'lucide-react'
+import { ChevronDown, Search as SearchIcon, SearchX } from 'lucide-react'
 import { it } from '@shared/i18n/it'
+import { isActorQuery } from '@shared/personMode'
 import type { MetaPreview, SearchResults } from '@shared/types'
 import { api, errorMessage } from '../lib/api'
 import { PosterCard, PosterSkeleton } from '../components/PosterCard'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
 import { ErrorState } from '../components/ui/ErrorState'
-import { PeopleSection, peopleFirst } from './search/PeopleSection'
+import { PeopleStrip, PersonModeView } from './search/PeopleSection'
 
 const DEBOUNCE_MS = 400
 
@@ -41,6 +42,8 @@ export function SearchPage(): JSX.Element {
   const [loading, setLoading] = useState(false)
   const [errorState, setErrorState] = useState<{ query: string; message: string } | null>(null)
   const [retryTick, setRetryTick] = useState(0)
+  const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null)
+  const [showOtherResults, setShowOtherResults] = useState(false)
   const seq = useRef(0)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -49,6 +52,12 @@ export function SearchPage(): JSX.Element {
   // Query coming from the top-bar search box.
   useEffect(() => {
     setText(urlQuery)
+  }, [urlQuery])
+
+  // Reset person selection and disclosure when query changes.
+  useEffect(() => {
+    setSelectedPersonId(null)
+    setShowOtherResults(false)
   }, [urlQuery])
 
   // Debounce typing -> URL.
@@ -96,8 +105,8 @@ export function SearchPage(): JSX.Element {
   const results = confirmedQuery.length >= 2 && resultState?.query === confirmedQuery ? resultState.data : null
   const error = confirmedQuery.length >= 2 && errorState?.query === confirmedQuery ? errorState.message : null
   const hasTitles = Boolean(results && (results.movies.length > 0 || results.series.length > 0))
-  const people = results?.people ?? []
-  const hasPeople = people.some((p) => p.movies.length + p.series.length > 0)
+  const peopleWithCredits = (results?.people ?? []).filter((p) => p.movies.length + p.series.length > 0)
+  const hasPeople = peopleWithCredits.length > 0
   const empty = Boolean(results && !hasTitles && !hasPeople)
   const hasFailedProviders = Boolean(results?.failedProviders && results.failedProviders.length > 0)
   const showTmdbHint = Boolean(
@@ -107,6 +116,17 @@ export function SearchPage(): JSX.Element {
       results.people === undefined &&
       (!hasTitles || looksLikePersonName(confirmedQuery))
   )
+
+  const actorMode = Boolean(selectedPersonId) || isActorQuery(peopleWithCredits)
+  const activePerson = actorMode
+    ? peopleWithCredits.find((p) => p.id === selectedPersonId) ?? peopleWithCredits[0] ?? null
+    : null
+  const otherPeople = activePerson ? peopleWithCredits.filter((p) => p.id !== activePerson.id) : []
+
+  const handleSelectPerson = (id: string): void => {
+    setSelectedPersonId(id)
+    setShowOtherResults(false)
+  }
 
   return (
     <div className="pb-8">
@@ -194,10 +214,46 @@ export function SearchPage(): JSX.Element {
               </Button>
             </div>
           )}
-          {hasPeople && peopleFirst(people, hasTitles) && <PeopleSection people={people} />}
-          <Grid title={it.search.movies} items={results.movies} />
-          <Grid title={it.search.series} items={results.series} />
-          {hasPeople && !peopleFirst(people, hasTitles) && <PeopleSection people={people} />}
+          {activePerson ? (
+            <>
+              <PersonModeView
+                person={activePerson}
+                otherPeople={otherPeople}
+                onSelectPerson={handleSelectPerson}
+              />
+              {hasTitles && (
+                <div className="mt-8 border-t border-line pt-6">
+                  <button
+                    type="button"
+                    aria-expanded={showOtherResults}
+                    onClick={() => setShowOtherResults((v) => !v)}
+                    className="inline-flex items-center gap-2 rounded-lg border border-line bg-panel px-4 py-2.5 text-base font-medium text-ink-secondary transition-colors duration-150 hover:border-line-strong hover:bg-elevated hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  >
+                    <span>{it.homeFx.peopleOtherResults(confirmedQuery)}</span>
+                    <span className="font-mono text-sm tabular-nums text-ink-muted">
+                      ({results.movies.length + results.series.length})
+                    </span>
+                    <ChevronDown
+                      className={`h-4 w-4 transition-transform duration-150 ${showOtherResults ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {showOtherResults && (
+                    <div className="mt-6">
+                      <Grid title={it.search.movies} items={results.movies} />
+                      <Grid title={it.search.series} items={results.series} />
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <Grid title={it.search.movies} items={results.movies} />
+              <Grid title={it.search.series} items={results.series} />
+              <PeopleStrip people={peopleWithCredits} onSelectPerson={handleSelectPerson} />
+            </>
+          )}
         </>
       )}
       {showTmdbHint && (
