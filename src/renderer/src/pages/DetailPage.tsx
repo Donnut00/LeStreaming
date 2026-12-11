@@ -81,10 +81,11 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
   const isSeries = type === 'series' && seasons.length > 0
   const routeStatus = useLibraryStatus(id)
   const metaStatus = useLibraryStatus(meta && meta.id !== id ? meta.id : undefined)
+  const storeStatus = metaStatus ?? routeStatus
   const inLater =
-    Boolean(routeStatus?.watchLater || metaStatus?.watchLater) ||
-    laterCheckQ.data === true ||
-    isInWatchLaterList(laterQ.data ?? [], id, meta?.id)
+    storeStatus !== undefined
+      ? storeStatus.watchLater
+      : laterCheckQ.data === true || isInWatchLaterList(laterQ.data ?? [], id, meta?.id)
 
   const next = useMemo(
     () => (isSeries ? nextEpisodeToPlay(meta?.videos, watchedIds, progress) : null),
@@ -283,7 +284,7 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
   const summary = isSeries ? watchedSummary(meta.videos, watchedIds) : null
   const movieWatched =
     !isSeries &&
-    (Boolean(routeStatus?.watched || metaStatus?.watched) || watchedIds.has(meta.id) || watchedIds.has(id))
+    (storeStatus !== undefined ? storeStatus.watched : watchedIds.has(meta.id) || watchedIds.has(id))
   const activeSeason = seasons.find((s) => s.season === season) ?? seasons[0]
   const bg = meta.background ?? meta.poster
 
