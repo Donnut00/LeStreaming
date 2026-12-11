@@ -66,7 +66,7 @@ export function PosterCard({
           </div>
         )}
         {watched && (
-          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md border border-[rgba(16,185,129,0.35)] bg-[rgba(13,13,14,0.9)] px-2 py-0.5 text-xs font-semibold text-semantic-good">
+          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md border border-brand/35 bg-canvas/90 px-2 py-0.5 text-xs font-semibold text-semantic-good">
             <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />
             {it.common.watched}
           </span>

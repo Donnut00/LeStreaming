@@ -186,7 +186,7 @@ export function SearchPage(): JSX.Element {
           {hasFailedProviders && (
             <div
               role="status"
-              className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[rgba(251,191,36,0.3)] bg-[rgba(251,191,36,0.1)] px-4 py-3 text-sm text-semantic-warn"
+              className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-semantic-warn/30 bg-semantic-warn/10 px-4 py-3 text-sm text-semantic-warn"
             >
               <span>{it.search.partialError}</span>
               <Button variant="secondary" onClick={() => setRetryTick((t) => t + 1)}>

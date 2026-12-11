@@ -40,7 +40,7 @@ function TopSearch(): JSX.Element {
         onChange={(e) => setText(e.target.value)}
         placeholder={it.nav.searchPlaceholder}
         aria-label={it.nav.search}
-        className="h-10 w-full rounded-lg border border-line-strong bg-[rgba(20,20,22,0.9)] pl-9 pr-3 text-sm text-ink-primary placeholder:text-ink-muted/80 transition duration-150 ease-out hover:border-white/25 focus:border-ink-primary focus:bg-panel focus:outline-none"
+        className="h-10 w-full rounded-lg border border-line-strong bg-panel/90 pl-9 pr-3 text-sm text-ink-primary placeholder:text-ink-muted/80 transition duration-150 ease-out hover:border-white/25 focus:border-ink-primary focus:bg-panel focus:outline-none"
       />
     </form>
   )
@@ -173,7 +173,7 @@ export function NavShell(): JSX.Element {
                   onClick={() => startTour(tourId)}
                   aria-label={it.nav.help}
                   title={it.nav.help}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-line bg-[rgba(20,20,22,0.8)] px-3.5 text-sm font-medium text-ink-muted transition duration-150 ease-out hover:border-line-strong hover:text-ink-primary"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-line bg-panel/80 px-3.5 text-sm font-medium text-ink-muted transition duration-150 ease-out hover:border-line-strong hover:text-ink-primary"
                 >
                   <HelpCircle className="h-4 w-4" aria-hidden="true" />
                   <span>{it.nav.helpShort}</span>

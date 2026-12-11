@@ -23,18 +23,18 @@ interface NextEpisodeCardProps {
 export function NextEpisodeCard({ episode, rating, ratingActive, countdownSec, loading, error, onPlayNow, onCancel }: NextEpisodeCardProps): JSX.Element {
   const closeLabel = episode ? playerStrings.cancel : playerStrings.close
   return (
-    <section className="relative flex w-[352px] max-w-[calc(100vw-48px)] flex-col gap-[8px] rounded-xl border border-[var(--border-strong)] bg-panel p-[12px] shadow-[0_16px_40px_rgba(0,0,0,.6)]">
+    <section className="relative flex w-[352px] max-w-[calc(100vw-48px)] flex-col gap-[8px] rounded-xl border border-line-strong bg-panel p-[12px] shadow-[0_16px_40px_rgba(0,0,0,.6)]">
       <button type="button" onClick={onCancel} aria-label={closeLabel} title={closeLabel} className="player-button !absolute right-[8px] top-[8px]"><X aria-hidden="true" /></button>
       {episode ? (
         <>
           <h2 className="min-h-[40px] pr-[48px] pt-[6px] text-balance font-semibold">{playerStrings.nextEpisodeHeading}</h2>
           <div className="flex items-center gap-[8px]">
-            <div className="grid h-[54px] w-[96px] shrink-0 place-items-center overflow-hidden rounded-md bg-elevated text-[var(--text-muted)]">
+            <div className="grid h-[54px] w-[96px] shrink-0 place-items-center overflow-hidden rounded-md bg-elevated text-ink-muted">
               {episode.thumbnail ? <img src={episode.thumbnail} alt="" width={96} height={54} className="size-full object-cover" /> : <Film className="size-[24px]" aria-hidden="true" />}
             </div>
             <div className="min-w-0 leading-snug">
               <div className="line-clamp-2 break-words font-semibold">{formatEpisodeSubtitle(episode)}</div>
-              {error && !loading && <div role="alert" className="player-meta !text-[var(--state-danger)]">{error}</div>}
+              {error && !loading && <div role="alert" className="player-meta !text-semantic-danger">{error}</div>}
               {countdownSec !== null && !loading && !error && (
                 <div className="player-meta tabular-nums">{ratingActive ? playerStrings.ratingAutoplayPaused : playerStrings.startingIn(countdownSec)}</div>
               )}

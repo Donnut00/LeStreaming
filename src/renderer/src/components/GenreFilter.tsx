@@ -141,7 +141,7 @@ export function GenreFilter({ genres, selected, allowAll, rowTitle, onSelect }: 
           }
         }}
         className={`inline-flex min-h-[40px] items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors duration-150 ease-out hover:bg-white/[0.08] ${
-          filtered || open ? 'border-[rgba(16,185,129,0.55)] bg-[rgba(16,185,129,0.08)]' : 'border-white/[0.22] bg-white/[0.04]'
+          filtered || open ? 'border-brand/55 bg-brand/[0.08]' : 'border-white/[0.22] bg-white/[0.04]'
         }`}
       >
         <span className="text-ink-muted">{fieldLabel}:</span>
@@ -174,7 +174,7 @@ export function GenreFilter({ genres, selected, allowAll, rowTitle, onSelect }: 
                   onSelect(o.value)
                   close(true)
                 }}
-                className={`flex min-h-[40px] min-w-0 items-center justify-between gap-2 rounded-md px-3 text-left text-base transition-colors duration-150 ease-out hover:bg-white/[0.08] hover:text-ink-primary focus-visible:bg-white/[0.1] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[rgba(16,185,129,0.7)] ${
+                className={`flex min-h-[40px] min-w-0 items-center justify-between gap-2 rounded-md px-3 text-left text-base transition-colors duration-150 ease-out hover:bg-white/[0.08] hover:text-ink-primary focus-visible:bg-white/[0.1] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-brand/70 ${
                   isSel ? 'bg-white/[0.06] font-semibold text-ink-primary' : 'text-ink-muted'
                 }`}
               >

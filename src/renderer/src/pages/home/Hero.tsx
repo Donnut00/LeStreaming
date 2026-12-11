@@ -108,8 +108,8 @@ export function Hero({ item }: { item: MetaPreview | undefined }): JSX.Element {
           className="absolute inset-0 -z-20 h-full w-full object-cover object-top"
         />
       )}
-      <div className="absolute inset-0 -z-10 bg-gradient-to-r from-canvas via-[rgba(13,13,14,0.75)] to-transparent" />
-      <div className="absolute inset-0 -z-10 bg-gradient-to-t from-canvas via-[rgba(13,13,14,0.35)] to-transparent" />
+      <div className="absolute inset-0 -z-10 bg-gradient-to-r from-canvas via-canvas/75 to-transparent" />
+      <div className="absolute inset-0 -z-10 bg-gradient-to-t from-canvas via-canvas/35 to-transparent" />
       <div className="absolute inset-0 -z-10 bg-gradient-to-b from-black/55 via-transparent to-transparent" />
 
       <div className="app-container relative z-10 flex h-full flex-col justify-end pb-12 pt-28">
