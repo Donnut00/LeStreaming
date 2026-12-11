@@ -1,5 +1,7 @@
 import type { WindowApi } from '@shared/ipc'
 
+export const isWeb = typeof window !== 'undefined' && !window.api
+
 export function api(): WindowApi {
   return window.api
 }

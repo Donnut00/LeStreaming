@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { CheckCircle2, FileUp, Info } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { AioStreamsState } from '@shared/types'
-import { api, errorMessage } from '../../lib/api'
+import { api, errorMessage, isWeb } from '../../lib/api'
+import { readJsonUpload } from '../../lib/jsonUpload'
 import { Button } from '../ui/Button'
 import { FieldGroup } from '../ui/Field'
 import { toast } from '../../store/toastStore'
@@ -15,7 +16,7 @@ export function AioImportForm({ onDone }: { onDone?: (s: AioStreamsState) => voi
   const [skipped, setSkipped] = useState<string[]>([])
 
   useEffect(() => {
-    api().addonsFindAioStreamsExport().then(setFound).catch(() => undefined)
+    if (!isWeb) api().addonsFindAioStreamsExport().then(setFound).catch(() => undefined)
   }, [])
 
   const run = async (path: string): Promise<void> => {
@@ -65,14 +66,23 @@ export function AioImportForm({ onDone }: { onDone?: (s: AioStreamsState) => voi
               {busy ? it.aio.importing : it.aio.useFound}
             </Button>
           )}
-          <Button
+          {isWeb ? <label className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg bg-brand px-4 font-semibold text-black">
+            {it.aio.import}<input className="sr-only" type="file" accept=".json,application/json" disabled={busy} onChange={(e) => {
+              const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''
+              if (!file) return
+              setBusy(true)
+              void readJsonUpload(file).then((json) => api().addonsProvisionAioStreamsJson(json)).then((state) => {
+                setDone(true); setSkipped(state.skippedPresets ?? []); toast.success(it.aio.done); onDone?.(state)
+              }).catch((error: unknown) => toast.error(errorMessage(error))).finally(() => setBusy(false))
+            }} />
+          </label> : <Button
             variant={found ? 'secondary' : 'primary'}
             icon={<FileUp className="h-4 w-4" />}
             disabled={busy}
             onClick={() => void pick()}
           >
             {found ? it.aio.importFile : it.aio.import}
-          </Button>
+          </Button>}
         </div>
         {done && (
           <div className="flex items-center gap-2 text-sm font-semibold text-semantic-good">

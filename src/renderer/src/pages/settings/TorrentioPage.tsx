@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ExternalLink } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { TorrentioConfig } from '@shared/types'
-import { api, errorMessage } from '../../lib/api'
+import { api, errorMessage, isWeb } from '../../lib/api'
 import { parseLimitInput, parseSize, validateAndBuildSize } from '../../lib/torrentioForm'
 import { useSettings } from '../../store/settingsStore'
 import { toast } from '../../store/toastStore'
@@ -219,10 +219,10 @@ export function TorrentioPage(): JSX.Element {
           <Button variant="primary" loading={busy} onClick={() => void save()}>
             {it.torrentio.save}
           </Button>
-          <Button disabled={busy} icon={<ExternalLink className="h-4 w-4" />} onClick={() => void openOfficial()}>
+          {!isWeb && <><Button disabled={busy} icon={<ExternalLink className="h-4 w-4" />} onClick={() => void openOfficial()}>
             {it.torrentio.official}
           </Button>
-          <span className="text-sm text-ink-muted">{it.torrentio.officialHelp}</span>
+          <span className="text-sm text-ink-muted">{it.torrentio.officialHelp}</span></>}
         </div>
       </div>
     </div>
