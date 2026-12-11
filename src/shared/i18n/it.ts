@@ -454,8 +454,14 @@ export const it = {
     remove: 'Rimuovi valutazione',
     saveFailed: 'Impossibile salvare la valutazione. Riprova.',
     empty: 'Non hai ancora valutato film o serie.',
-    rateStars: (stars: number) => `Valuta ${stars} ${stars === 1 ? 'stella' : 'stelle'} su 5`,
-    savedStars: (stars: number) => `La tua valutazione: ${stars} ${stars === 1 ? 'stella' : 'stelle'} su 5`
+    unrated: 'Non valutato',
+    save: 'Salva voto',
+    saving: 'Salvataggio…',
+    decrease: 'Diminuisci il voto di 0,1',
+    increase: 'Aumenta il voto di 0,1',
+    scoreOutOfTen: (score: string) => `${score} su 10`,
+    savedScore: (score: string) => `La tua valutazione: ${score} su 10`,
+    invalidScore: 'Valutazione non valida: scegli un voto da 1 a 10'
   }
 } as const
 

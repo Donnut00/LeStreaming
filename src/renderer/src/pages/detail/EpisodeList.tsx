@@ -1,20 +1,20 @@
 import { useMemo, useState } from 'react'
 import { Check, Ellipsis, Image as ImageIcon, Play, RotateCcw, X } from 'lucide-react'
 import { it } from '@shared/i18n/it'
-import type { Episode, Progress, RatingStars } from '@shared/types'
+import type { Episode, Progress, RatingScore } from '@shared/types'
 import { formatDate, formatRuntime, percent } from '../../lib/format'
 import { isReleased, resumePosition } from '../../lib/episodes'
 import { Badge } from '../../components/ui/Badge'
 import { ProgressBar } from '../../components/ui/ProgressBar'
 import { useContextMenu, type ContextMenuSection } from '../../components/ui/ContextMenu'
-import { StarRating, RatingBadge } from '../../components/ui/StarRating'
+import { ScoreRating, RatingBadge } from '../../components/ui/ScoreRating'
 
 interface Props {
   episodes: Episode[]
   watchedIds: ReadonlySet<string>
   progress: Progress[]
-  ratings: ReadonlyMap<string, RatingStars>
-  onRate: (ep: Episode, stars: RatingStars | null) => Promise<boolean>
+  ratings: ReadonlyMap<string, RatingScore>
+  onRate: (ep: Episode, score: RatingScore | null) => Promise<boolean>
   onPlay: (ep: Episode) => void
   onToggleWatched: (ep: Episode, watched: boolean) => void
 }
@@ -45,17 +45,17 @@ export function EpisodeList({ episodes, watchedIds, progress, ratings, onRate, o
         const pct = !watched && p && resumePosition(p) > 0 ? percent(p.positionSec, p.durationSec) : 0
         const episodeLabel = it.detail.episode(ep.episode)
         const watchLabel = watched ? it.common.markUnwatched : it.common.markWatched
-        const stars = ratings.get(ep.id) ?? null
+        const score = ratings.get(ep.id) ?? null
         const sections = (): ContextMenuSection[] => [
           {
-            content: <EpisodeRatingControl value={stars} onRate={async (value) => {
+            content: <EpisodeRatingControl key={ep.id} value={score} onRate={async (value) => {
               if (await onRate(ep, value)) menu.close()
             }} />
           },
           { items: [
             { id: 'play', label: it.common.play, icon: <Play aria-hidden="true" />, disabled: !released, onSelect: () => onPlay(ep) },
             { id: 'watched', label: watchLabel, icon: watched ? <RotateCcw aria-hidden="true" /> : <Check aria-hidden="true" />, disabled: !released, onSelect: () => onToggleWatched(ep, !watched) },
-            ...(stars ? [{ id: 'remove-rating', label: it.ratings.remove, icon: <X aria-hidden="true" />, onSelect: () => void onRate(ep, null) }] : [])
+            ...(score ? [{ id: 'remove-rating', label: it.ratings.remove, icon: <X aria-hidden="true" />, onSelect: () => void onRate(ep, null) }] : [])
           ] }
         ]
         return (
@@ -89,7 +89,7 @@ export function EpisodeList({ episodes, watchedIds, progress, ratings, onRate, o
                 <span>{episodeLabel}</span>
                 {formatRuntime(ep.runtimeMin) && <span>{formatRuntime(ep.runtimeMin)}</span>}
                 <span>{released ? formatDate(ep.released) : it.detail.notReleased(formatDate(ep.released))}</span>
-                {stars && <RatingBadge value={stars} compact />}
+                {score && <RatingBadge value={score} />}
                 {watched && <Badge label={it.detail.watchedBadge} tone="lang" />}
               </div>
               <h3 className="break-words text-base font-semibold leading-snug">{ep.title}</h3>
@@ -133,14 +133,14 @@ export function EpisodeList({ episodes, watchedIds, progress, ratings, onRate, o
   )
 }
 
-function EpisodeRatingControl({ value, onRate }: { value: RatingStars | null; onRate: (value: RatingStars) => Promise<void> }): JSX.Element {
+function EpisodeRatingControl({ value, onRate }: { value: RatingScore | null; onRate: (value: RatingScore) => Promise<void> }): JSX.Element {
   const [busy, setBusy] = useState(false)
   return (
     <div>
       <p className="px-1 text-sm font-semibold text-ink-primary">{it.ratings.episode}</p>
-      <StarRating value={value} label={it.ratings.episode} size="sm" busy={busy} onChange={(stars) => {
+      <ScoreRating value={value} label={it.ratings.episode} compact busy={busy} onSave={(score) => {
         setBusy(true)
-        void onRate(stars).finally(() => setBusy(false))
+        void onRate(score).finally(() => setBusy(false))
       }} />
     </div>
   )

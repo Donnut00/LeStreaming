@@ -13,19 +13,19 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from '@dnd-kit/utilities'
 import { AlertTriangle, ArrowDown, ArrowUp, BookmarkPlus, GripVertical, X } from 'lucide-react'
 import { it } from '@shared/i18n/it'
-import type { RatingStars, WatchLaterItem } from '@shared/types'
+import type { RatingScore, WatchLaterItem } from '@shared/types'
 import { api, errorMessage } from '../../lib/api'
 import { moveById, moveIndex } from '../../lib/watchLater'
 import { useAsync } from '../../hooks/useAsync'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Skeleton } from '../../components/ui/Skeleton'
-import { RatingBadge } from '../../components/ui/StarRating'
+import { RatingBadge } from '../../components/ui/ScoreRating'
 import { toast } from '../../store/toastStore'
 
 interface RowProps {
   item: WatchLaterItem
-  stars?: RatingStars
+  score?: RatingScore
   index: number
   last: boolean
   disabled: boolean
@@ -33,7 +33,7 @@ interface RowProps {
   onRemove: () => void
 }
 
-function SortableRow({ item, stars, index, last, disabled, onMove, onRemove }: RowProps): JSX.Element {
+function SortableRow({ item, score, index, last, disabled, onMove, onRemove }: RowProps): JSX.Element {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled })
   const style = { transform: CSS.Transform.toString(transform), transition }
   return (
@@ -65,7 +65,7 @@ function SortableRow({ item, stars, index, last, disabled, onMove, onRemove }: R
         </div>
         <div className="min-w-0">
           <div className="truncate text-base font-semibold text-ink-primary">{item.name}</div>
-          {stars && <div className="mt-1"><RatingBadge value={stars} /></div>}
+          {score && <div className="mt-1"><RatingBadge value={score} /></div>}
           <div className="mt-0.5 text-sm text-ink-muted">
             {item.type === 'movie' ? 'Film' : 'Serie'}
             {item.year ? <span className="font-mono tabular-nums"> · {item.year}</span> : ''}
@@ -108,7 +108,7 @@ function SortableRow({ item, stars, index, last, disabled, onMove, onRemove }: R
   )
 }
 
-export function WatchLaterTab({ starsById }: { starsById: ReadonlyMap<string, RatingStars> }): JSX.Element {
+export function WatchLaterTab({ scoresById }: { scoresById: ReadonlyMap<string, RatingScore> }): JSX.Element {
   const navigate = useNavigate()
   const q = useAsync(() => api().libraryGetWatchLater(), [], ['library:changed'])
   const [items, setItems] = useState<WatchLaterItem[]>([])
@@ -211,7 +211,7 @@ export function WatchLaterTab({ starsById }: { starsById: ReadonlyMap<string, Ra
               <SortableRow
                 key={item.id}
                 item={item}
-                stars={starsById.get(item.id)}
+                score={scoresById.get(item.id)}
                 index={i}
                 last={i === items.length - 1}
                 disabled={saving}

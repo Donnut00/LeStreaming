@@ -79,8 +79,8 @@ export const playerStrings = {
   noAudioTracks: 'Nessuna traccia audio disponibile.',
   minutesShort: (m: number) => `${m} min`,
   close: 'Chiudi',
-  rateEpisode: "Com’era questo episodio?",
-  rateMovie: "Com’era questo film?",
+  rateEpisode: 'Valuta questo episodio',
+  rateMovie: 'Valuta questo film',
   ratingAutoplayPaused: 'Avvio automatico in pausa'
 } as const
 

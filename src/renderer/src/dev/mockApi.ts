@@ -9,12 +9,16 @@ import {
   type MetaDetail,
   type MetaPreview,
   type Progress,
+  type Rating,
+  type SetRatingInput,
   type Settings,
   type StreamCandidate,
   type Watched,
   type WatchLaterItem
 } from '@shared/types'
 import type { LeEventName, LeEvents, WindowApi } from '@shared/ipc'
+import { it } from '@shared/i18n/it'
+import { isRatingScoreInRange, roundRatingScore } from '@shared/ratingScore'
 
 const IMG = 'https://image.tmdb.org/t/p'
 const poster = (p: string): string => `${IMG}/w342${p}`
@@ -136,6 +140,7 @@ export function installMockApi(): void {
     { addonName: 'Torrentio', url: 'https://cdn.invalid/3', title: 'Inception 720p', filename: 'Inception.2010.720p.WEB.ENG.mkv', sizeBytes: 2.4 * 1024 ** 3, resolution: '720p', hdr: null, remux: false, languages: ['eng'], cached: false }
   ]
 
+  const ratings = new Map<string, Rating>()
   const impl: Partial<Record<keyof WindowApi, (...a: never[]) => unknown>> = {
     settingsGet: async () => settings,
     settingsUpdate: async (patch: unknown) => {
@@ -228,9 +233,21 @@ export function installMockApi(): void {
       ]
     }),
     libraryGetProgressForMeta: async (id: string) => progress.filter((p) => p.metaId === id),
-    libraryGetRatings: async () => [],
-    libraryGetTitleRatings: async () => [],
-    librarySetRating: async () => null,
+    libraryGetRatings: async (metaId: string) => [...ratings.values()].filter((rating) => rating.metaId === metaId),
+    libraryGetTitleRatings: async () => [...ratings.values()].filter((rating) => rating.kind === 'title'),
+    librarySetRating: async ({ metaId, videoId, score, season, episode, meta }: SetRatingInput): Promise<Rating | null> => {
+      if (score !== null && !isRatingScoreInRange(score)) throw new Error(it.ratings.invalidScore)
+      const id = videoId ?? metaId
+      const rating = score === null ? null : {
+        id, metaId, kind: videoId ? 'episode' as const : 'title' as const,
+        score: roundRatingScore(score), ratedAt: Date.now(), season, episode,
+        meta: videoId ? undefined : meta ?? PREVIEWS.find((item) => item.id === metaId)
+      }
+      if (rating) ratings.set(id, rating)
+      else ratings.delete(id)
+      emit('library:changed', { metaId })
+      return rating
+    },
     playerOpen: async () => { await sleep(500) },
     playerCommand: async () => undefined,
     playerClose: async () => undefined,

@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { it } from '@shared/i18n/it'
 import type { Rating } from '@shared/types'
 import { Button } from '../../components/ui/Button'
-import { RatingBadge } from '../../components/ui/StarRating'
+import { RatingBadge } from '../../components/ui/ScoreRating'
 import { Skeleton } from '../../components/ui/Skeleton'
 
 const dateFormat = new Intl.DateTimeFormat('it-IT', { dateStyle: 'medium' })
@@ -26,7 +26,7 @@ export function TitleRatings({ ratings, loading, failed, onRetry }: {
       {!loading && !failed && ratings.length === 0 && <p className="text-ink-muted">{it.ratings.empty}</p>}
       {ratings.length > 0 && (
         <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {ratings.map(({ metaId, meta, stars, ratedAt }) => {
+          {ratings.map(({ metaId, meta, score, ratedAt }) => {
             const row = (
               <>
                 <div className="min-w-0 flex-1">
@@ -35,7 +35,7 @@ export function TitleRatings({ ratings, loading, failed, onRetry }: {
                     {dateFormat.format(ratedAt)}
                   </time>
                 </div>
-                <RatingBadge value={stars} />
+                <RatingBadge value={score} />
               </>
             )
             const rowClass = 'flex min-h-[64px] flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-panel px-4 py-2'

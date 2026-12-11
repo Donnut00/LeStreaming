@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Film, Loader2, Play, X } from 'lucide-react'
 import { it } from '@shared/i18n/it'
-import type { Episode, PlayRequest, RatingStars } from '@shared/types'
-import { StarRating } from '../../components/ui/StarRating'
+import type { Episode, PlayRequest, RatingScore } from '@shared/types'
+import { ScoreRating } from '../../components/ui/ScoreRating'
 import { useAsync } from '../../hooks/useAsync'
-import { playerRatingInput, saveRating } from '../../lib/ratings'
+import { formatScore, playerRatingInput, saveRating } from '../../lib/ratings'
 import { toast } from '../../store/toastStore'
 import { formatEpisodeSubtitle } from '../playerLogic'
 import { playerStrings } from '../strings'
@@ -66,7 +66,7 @@ export function PlaybackRating({ session, onActiveChange }: {
   const active = useRef({ pointer: false, focus: false, saving: false })
   const isMovie = session.type === 'movie'
   const label = isMovie ? playerStrings.rateMovie : playerStrings.rateEpisode
-  const value = q.data?.find((r) => isMovie ? r.kind === 'title' : r.kind === 'episode' && r.id === session.videoId)?.stars ?? null
+  const value = q.data?.find((r) => isMovie ? r.kind === 'title' : r.kind === 'episode' && r.id === session.videoId)?.score ?? null
 
   const interact = (kind: keyof typeof active.current, flag: boolean): void => {
     if (active.current[kind] === flag) return
@@ -80,19 +80,22 @@ export function PlaybackRating({ session, onActiveChange }: {
     onActiveChange(false)
   }, [onActiveChange])
 
-  const rate = async (stars: RatingStars): Promise<void> => {
+  const rate = async (score: RatingScore): Promise<void> => {
     if (active.current.saving) return
     interact('saving', true)
     setBusy(true)
-    let input = playerRatingInput(session, stars)
+    let input = playerRatingInput(session, score)
     if (isMovie) {
       const meta = await window.api.metaGet('movie', session.metaId).catch(() => null)
-      if (meta) input = playerRatingInput(session, stars, meta)
+      if (meta) input = playerRatingInput(session, score, meta)
     }
     const result = await saveRating(window.api.librarySetRating, input)
     if (result.ok) {
-      setMessage(it.ratings.savedStars(stars))
+      setMessage(it.ratings.savedScore(formatScore(result.rating?.score ?? score)))
       q.reload()
+      // Saving ends this interaction without moving keyboard focus.
+      interact('pointer', false)
+      interact('focus', false)
     } else {
       toast.error(it.ratings.saveFailed)
     }
@@ -103,10 +106,13 @@ export function PlaybackRating({ session, onActiveChange }: {
   return (
     <div className="min-w-0">
       <h2 className="px-1 text-balance font-semibold leading-tight">{label}</h2>
-      <div className="w-fit" onPointerMove={(e) => { if (e.pointerType === 'mouse') interact('pointer', true) }}
-        onPointerLeave={() => interact('pointer', false)} onFocus={() => interact('focus', true)}
+      <div className="min-w-0"
+        onPointerDown={() => interact('pointer', true)}
+        onPointerLeave={() => interact('pointer', false)}
+        onPointerCancel={() => interact('pointer', false)}
+        onFocus={() => interact('focus', true)}
         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) interact('focus', false) }}>
-        <StarRating value={value} label={label} size="md" busy={busy} onChange={(stars) => void rate(stars)} />
+        <ScoreRating value={value} label={label} compact busy={busy} onSave={(score) => void rate(score)} />
       </div>
       <p className="sr-only" role="status" aria-live="polite">{message}</p>
     </div>

@@ -1,32 +1,53 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { LeApi } from '@shared/ipc'
 import type { Rating } from '@shared/types'
-import { playerRatingInput, ratingPromptVisible, ratedTitles, saveRating, stepRatingAutoplay } from './ratings'
+import { clampScore, formatScore, playerRatingInput, ratingPromptVisible, ratedTitles, saveRating, scoreForKey, stepRatingAutoplay, stepScore } from './ratings'
 
 const movie = { metaId: 'tt001', type: 'movie', title: 'Film', videoId: 'tt001' } as const
 const series = { ...movie, type: 'series', videoId: 'tt001:2:3', episode: { season: 2, episode: 3 } } as const
 
 it('writes title, episode and removal payloads using the typed IPC contract', async () => {
   const set = vi.fn<LeApi['librarySetRating']>().mockResolvedValue(null)
-  await saveRating(set, playerRatingInput(movie, 4))
+  await saveRating(set, playerRatingInput(movie, 8.7))
   await saveRating(set, playerRatingInput(series, null))
   expect(set.mock.calls).toEqual([
-    [{ metaId: 'tt001', stars: 4, meta: { id: 'tt001', type: 'movie', name: 'Film' } }],
-    [{ metaId: 'tt001', videoId: 'tt001:2:3', season: 2, episode: 3, stars: null }]
+    [{ metaId: 'tt001', score: 8.7, meta: { id: 'tt001', type: 'movie', name: 'Film' } }],
+    [{ metaId: 'tt001', videoId: 'tt001:2:3', season: 2, episode: 3, score: null }]
   ])
 })
 
 it('handles the base branch’s unimplemented rating write without reporting a save', async () => {
   const set = vi.fn<LeApi['librarySetRating']>().mockRejectedValue(new Error('Non ancora implementato'))
-  expect(await saveRating(set, playerRatingInput(movie, 4))).toEqual({ ok: false })
+  expect(await saveRating(set, playerRatingInput(movie, 8.7))).toEqual({ ok: false })
 })
 
-it('orders title ratings by stars, then by most recently rated, excluding episodes', () => {
-  const rating = (metaId: string, stars: Rating['stars'], ratedAt: number, kind: Rating['kind'] = 'title'): Rating =>
-    ({ id: metaId, metaId, kind, stars, ratedAt })
-  const input = [rating('A', 2, 400), rating('B', 5, 100), rating('C', 5, 200), rating('D', 5, 500, 'episode')]
+it('orders title ratings by score, then by most recently rated, excluding episodes', () => {
+  const rating = (metaId: string, score: Rating['score'], ratedAt: number, kind: Rating['kind'] = 'title'): Rating =>
+    ({ id: metaId, metaId, kind, score, ratedAt })
+  const input = [rating('A', 8.6, 400), rating('B', 8.7, 100), rating('C', 8.7, 200), rating('D', 10, 500, 'episode')]
   expect(ratedTitles(input).map((r) => r.metaId)).toEqual(['C', 'B', 'A'])
   expect(input[0].metaId).toBe('A')
+})
+
+it('formats a score with one Italian decimal digit', () => {
+  expect(formatScore(8.7)).toBe('8,7')
+  expect(formatScore(10)).toBe('10,0')
+})
+
+it('clamps, rounds and steps scores without floating-point drift', () => {
+  expect(clampScore(-1)).toBe(1)
+  expect(clampScore(11)).toBe(10)
+  expect(clampScore(8.65)).toBe(8.7)
+  expect(stepScore(8.6, 1)).toBe(8.7)
+  expect(stepScore(10, 1)).toBe(10)
+  expect(stepScore(1, -1)).toBe(1)
+})
+
+it.each([
+  ['ArrowRight', 8.8], ['ArrowUp', 8.8], ['ArrowLeft', 8.6], ['ArrowDown', 8.6],
+  ['PageUp', 9.7], ['PageDown', 7.7], ['Home', 1], ['End', 10], ['Tab', undefined]
+] as const)('maps %s to the expected slider value', (key, expected) => {
+  expect(scoreForKey(8.7, key)).toBe(expected)
 })
 
 describe('end-of-playback ratings', () => {

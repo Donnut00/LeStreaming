@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, History } from 'lucide-react'
 import { it } from '@shared/i18n/it'
-import type { RatingStars } from '@shared/types'
+import type { RatingScore } from '@shared/types'
 import { api } from '../../lib/api'
 import { groupHistory } from '../../lib/history'
 import { useAsync } from '../../hooks/useAsync'
@@ -10,9 +10,9 @@ import { PosterCard } from '../../components/PosterCard'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Skeleton } from '../../components/ui/Skeleton'
-import { RatingBadge } from '../../components/ui/StarRating'
+import { RatingBadge } from '../../components/ui/ScoreRating'
 
-export function WatchedTab({ starsById }: { starsById: ReadonlyMap<string, RatingStars> }): JSX.Element {
+export function WatchedTab({ scoresById }: { scoresById: ReadonlyMap<string, RatingScore> }): JSX.Element {
   const navigate = useNavigate()
   const q = useAsync(() => api().libraryGetHistory(), [], ['library:changed'])
   const titles = useMemo(() => groupHistory(q.data ?? []), [q.data])
@@ -54,7 +54,7 @@ export function WatchedTab({ starsById }: { starsById: ReadonlyMap<string, Ratin
       )}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-x-5 gap-y-7">
         {titles.map((t) => {
-          const stars = starsById.get(t.metaId)
+          const score = scoresById.get(t.metaId)
           return (
             <div key={t.metaId} className="min-w-0 [content-visibility:auto] [contain-intrinsic-size:auto_18rem]">
               <PosterCard
@@ -63,7 +63,7 @@ export function WatchedTab({ starsById }: { starsById: ReadonlyMap<string, Ratin
                 watched
                 sublabel={t.type === 'series' ? it.library.episodesSeen(t.episodesWatched) : it.library.movieSeen}
               />
-              {stars && <div className="mt-1.5 px-0.5"><RatingBadge value={stars} /></div>}
+              {score && <div className="mt-1.5 px-0.5"><RatingBadge value={score} /></div>}
             </div>
           )
         })}

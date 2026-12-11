@@ -19,7 +19,7 @@ export function LibraryPage(): JSX.Element {
   const tab: TabId = requested === 'later' || requested === 'watched' || requested === 'stats' ? requested : 'watching'
   const q = useAsync(() => api().libraryGetTitleRatings(), [], ['library:changed'])
   const ratings = useMemo(() => ratedTitles(q.data ?? []), [q.data])
-  const starsById = useMemo(() => new Map(ratings.map((r) => [r.metaId, r.stars])), [ratings])
+  const scoresById = useMemo(() => new Map(ratings.map((r) => [r.metaId, r.score])), [ratings])
   return (
     <div className="w-full">
       <h1 className="mb-6 font-display text-3xl font-bold tracking-tight text-ink-primary">
@@ -51,9 +51,9 @@ export function LibraryPage(): JSX.Element {
         aria-labelledby={`library-tab-${tab}`}
         data-tour="library-content"
       >
-        {tab === 'watching' && <ContinueWatchingTab starsById={starsById} />}
-        {tab === 'later' && <WatchLaterTab starsById={starsById} />}
-        {tab === 'watched' && <WatchedTab starsById={starsById} />}
+        {tab === 'watching' && <ContinueWatchingTab scoresById={scoresById} />}
+        {tab === 'later' && <WatchLaterTab scoresById={scoresById} />}
+        {tab === 'watched' && <WatchedTab scoresById={scoresById} />}
         {tab === 'stats' && (
           <div className="space-y-10">
             <TitleRatings ratings={ratings} loading={q.loading && !q.data} failed={Boolean(q.error)} onRetry={q.reload} />

@@ -185,13 +185,14 @@ export interface SeriesWatchStat {
   episodesWatched: number
 }
 
-/** In-app rating, 1-5 stars. `kind: 'title'` rates a whole movie/series (id = metaId), `'episode'` one episode (id = videoId). */
-export type RatingStars = 1 | 2 | 3 | 4 | 5
+/** Personal rating from 1.0 to 10.0, rounded to one decimal place. */
+export type RatingScore = number
+/** The ID is the metaId for a title rating and the videoId for an episode rating. */
 export interface Rating {
   id: string
   metaId: string
   kind: 'title' | 'episode'
-  stars: RatingStars
+  score: RatingScore
   ratedAt: number
   season?: number
   episode?: number
@@ -203,7 +204,7 @@ export interface SetRatingInput {
   /** Present = episode rating; absent = rating of the whole title. */
   videoId?: string
   /** null removes the rating. */
-  stars: RatingStars | null
+  score: number | null
   meta?: MetaPreview
   season?: number
   episode?: number

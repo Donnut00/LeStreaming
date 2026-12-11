@@ -1,3 +1,5 @@
+import { it } from '@shared/i18n/it'
+import { isRatingScoreInRange, roundRatingScore } from '@shared/ratingScore'
 import type { Episode, MediaType, MetaDetail, MetaPreview, Progress, Rating, SetRatingInput, WatchLaterItem } from '@shared/types'
 import type { LibraryService, MetaService } from '../services'
 import { createJsonStore } from '../store/jsonStore'
@@ -67,15 +69,26 @@ const withTimeout = <T>(promise: Promise<T>, ms = META_RESOLVE_TIMEOUT_MS): Prom
 }
 
 export function createLibrary({ filePath, meta, changed, now = Date.now }: LibraryDeps) {
+  let migratedRatings = false
   const store = createJsonStore<LibraryData>({
     filePath,
     schemaVersion: 1,
     defaults: blankLibrary(),
     decode: (raw) => {
       const obj = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Partial<LibraryData>
-      return { ...blankLibrary(), ...obj, ratings: obj.ratings ?? {} }
+      const ratings = Object.fromEntries(Object.entries(obj.ratings ?? {}).flatMap(([id, entry]) => {
+        if (!entry || !Object.hasOwn(entry, 'stars')) return [[id, entry] as const]
+        const { stars, ...rating } = entry as Rating & { stars: number }
+        migratedRatings = true
+        if (Number.isFinite(rating.score)) return [[id, rating] as const]
+        if (Number.isInteger(stars) && stars >= 1 && stars <= 5) return [[id, { ...rating, score: stars * 2 }] as const]
+        return []
+      }))
+      return { ...blankLibrary(), ...obj, ratings }
     }
   })
+  // Queue an atomic rewrite even when the user only reads their library.
+  if (migratedRatings) store.set(store.get())
   const commit = async (update: (data: LibraryData) => void, id?: string): Promise<LibraryData> => {
     const next = store.update((data) => { update(data); return data })
     await store.flush()
@@ -240,16 +253,15 @@ export function createLibrary({ filePath, meta, changed, now = Date.now }: Libra
     async setRating(input: SetRatingInput): Promise<Rating | null> {
       checkId(input.metaId)
       if (input.videoId !== undefined) checkId(input.videoId)
-      if (input.stars !== null && (!Number.isInteger(input.stars) || input.stars < 1 || input.stars > 5)) {
-        throw new Error('Valutazione non valida: deve essere un intero tra 1 e 5 o null')
-      }
+      const score = input.score
+      if (score !== null && !isRatingScoreInRange(score)) throw new Error(it.ratings.invalidScore)
       const aliases = await lookupIds(input.metaId)
       const canonicalMetaId = [...aliases].find((id) => /^tt\d+$/.test(id)) ?? input.metaId
       const kind: Rating['kind'] = input.videoId ? 'episode' : 'title'
       const id = input.videoId ?? canonicalMetaId
       let saved: Rating | null = null
       await commit((data) => {
-        if (input.stars === null) {
+        if (score === null) {
           delete data.ratings[id]
           if (kind === 'title') {
             for (const [k, r] of Object.entries(data.ratings)) {
@@ -273,7 +285,7 @@ export function createLibrary({ filePath, meta, changed, now = Date.now }: Libra
           id,
           metaId: canonicalMetaId,
           kind,
-          stars: input.stars,
+          score: roundRatingScore(score),
           ratedAt: now(),
           ...(input.season !== undefined ? { season: input.season } : {}),
           ...(input.episode !== undefined ? { episode: input.episode } : {}),

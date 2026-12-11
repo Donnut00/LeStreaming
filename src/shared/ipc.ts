@@ -151,7 +151,7 @@ export interface LeApi {
   libraryGetRatings(metaId: string): Promise<Rating[]>
   /** Owner: WP1. All title (movie/series) ratings, newest first, for the library. */
   libraryGetTitleRatings(): Promise<Rating[]>
-  /** Owner: WP1. Set or remove (stars: null) a title or episode rating; emits 'library:changed'. */
+  /** Owner: WP1. Set or remove (score: null) a title or episode rating; emits 'library:changed'. */
   librarySetRating(input: SetRatingInput): Promise<Rating | null>
 
   // --- Player (WP3) ---

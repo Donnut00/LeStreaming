@@ -14,7 +14,7 @@ export interface ContextMenuSection {
   /** Optional small heading above the items. */
   title?: string
   items?: ContextMenuItem[]
-  /** Free content (e.g. a star rating control) rendered inside the section. */
+  /** Free content (e.g. a score control) rendered inside the section. */
   content?: ReactNode
 }
 
@@ -103,6 +103,8 @@ function ContextMenuPopup({ state, onClose }: { state: OpenState; onClose: () =>
         return
       }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+      // Native controls in free-content sections own their directional keys.
+      if (e.target instanceof HTMLInputElement && el?.contains(e.target)) return
       const items = Array.from(el?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [])
       if (!items.length) return
       e.preventDefault()

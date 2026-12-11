@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, Film, Play, PlayCircle } from 'lucide-react'
 import { it } from '@shared/i18n/it'
-import type { ContinueWatchingItem, RatingStars } from '@shared/types'
+import type { ContinueWatchingItem, RatingScore } from '@shared/types'
 import { api } from '../../lib/api'
 import { episodeLongLabel, videoIdToLongLabel } from '../../lib/episodes'
 import { percent } from '../../lib/format'
@@ -11,9 +11,9 @@ import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ProgressBar } from '../../components/ui/ProgressBar'
 import { Skeleton } from '../../components/ui/Skeleton'
-import { RatingBadge } from '../../components/ui/StarRating'
+import { RatingBadge } from '../../components/ui/ScoreRating'
 
-function ContinueCard({ item, stars }: { item: ContinueWatchingItem; stars?: RatingStars }): JSX.Element {
+function ContinueCard({ item, score }: { item: ContinueWatchingItem; score?: RatingScore }): JSX.Element {
   const [broken, setBroken] = useState(false)
   const imgSrc = item.meta.background || item.meta.poster
   const showImage = !!imgSrc && !broken
@@ -58,7 +58,7 @@ function ContinueCard({ item, stars }: { item: ContinueWatchingItem; stars?: Rat
             <div className="truncate text-base font-semibold leading-snug text-ink-primary">
               {item.meta.name}
             </div>
-            {stars && <div className="mt-1"><RatingBadge value={stars} /></div>}
+            {score && <div className="mt-1"><RatingBadge value={score} /></div>}
             {code && (
               <div className="mt-0.5 truncate font-mono text-xs font-medium tabular-nums text-ink-muted">
                 {code}
@@ -74,7 +74,7 @@ function ContinueCard({ item, stars }: { item: ContinueWatchingItem; stars?: Rat
   )
 }
 
-export function ContinueWatchingTab({ starsById }: { starsById: ReadonlyMap<string, RatingStars> }): JSX.Element {
+export function ContinueWatchingTab({ scoresById }: { scoresById: ReadonlyMap<string, RatingScore> }): JSX.Element {
   const navigate = useNavigate()
   const q = useAsync(() => api().libraryGetContinueWatching(), [], ['library:changed', 'addons:changed'])
 
@@ -123,7 +123,7 @@ export function ContinueWatchingTab({ starsById }: { starsById: ReadonlyMap<stri
       )}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {items.map((item) => (
-          <ContinueCard key={`${item.meta.id}-${item.videoId}`} item={item} stars={starsById.get(item.meta.id)} />
+          <ContinueCard key={`${item.meta.id}-${item.videoId}`} item={item} score={scoresById.get(item.meta.id)} />
         ))}
       </div>
     </div>
