@@ -427,11 +427,7 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
   const hasNextWindow = clampedStart + MAX_DOM_CARDS < total
 
   const handleNearEnd = (): void => {
-    if (hasNextWindow) {
-      setWindowStart((w) => Math.min(total - MAX_DOM_CARDS, w + Math.floor(MAX_DOM_CARDS / 2)))
-    } else if (state.status === 'idle') {
-      loadMore()
-    }
+    if (!hasNextWindow && state.status === 'idle') loadMore()
   }
 
   return (
@@ -452,7 +448,7 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
       loading={state.status === 'loading'}
       error={state.status === 'error'}
       onRetry={retry}
-      onNearEnd={state.status === 'idle' || hasNextWindow ? handleNearEnd : undefined}
+      onNearEnd={!hasNextWindow && state.status === 'idle' ? handleNearEnd : undefined}
       contentKey={visibleItems.length + clampedStart}
       resetScrollKey={selectedGenre ?? '__all__'}
     >
