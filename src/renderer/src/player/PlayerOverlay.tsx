@@ -51,6 +51,7 @@ import {
   getActiveSkipSegment,
   getNextSubTrackId,
   getRetryStartAt,
+  hasReachedRecognisedCredits,
   isInNextEpisodeWindow,
   mergeSkipSegments,
   resolveAndOpenEpisode,
@@ -155,6 +156,7 @@ export function PlayerOverlay(): JSX.Element {
   const autoSubCheckedSeqRef = useRef<number>(-1)
   const subSearchTokenRef = useRef(0)
   const playEpisodeGenRef = useRef(0)
+  const creditsWatchedSeqRef = useRef(-1)
   const skipFetchedKeyRef = useRef<string>('')
   const countdownRunningRef = useRef(false)
   const windowDragRef = useRef<{ kind: 'move' | 'resize'; x: number; y: number } | null>(null)
@@ -414,6 +416,19 @@ export function PlayerOverlay(): JSX.Element {
     return findNextEpisode(meta?.videos, session.episode)
   }, [meta?.videos, session?.episode, session?.type])
 
+  const markWatchedIfCreditsReached = useCallback((): void => {
+    const seq = lastSessionSeqRef.current
+    if (!session || seq <= 0 || creditsWatchedSeqRef.current === seq) return
+    if (!state.fileLoaded || state.durationSec <= 0) return
+    if (!hasReachedRecognisedCredits(mergedSegments, state.positionSec)) return
+    creditsWatchedSeqRef.current = seq
+    void window.api.libraryMarkWatched(session.metaId, session.videoId).catch(() => {})
+  }, [session, state.fileLoaded, state.durationSec, mergedSegments, state.positionSec])
+
+  useEffect(() => {
+    markWatchedIfCreditsReached()
+  }, [markWatchedIfCreditsReached])
+
   const playEpisode = useCallback(
     async (episode: Episode): Promise<void> => {
       if (!session) return
@@ -447,13 +462,14 @@ export function PlayerOverlay(): JSX.Element {
           setOpenPanel(null)
           setCountdownSec(null)
           countdownRunningRef.current = false
+          markWatchedIfCreditsReached()
           await window.api.playerOpen(nextReq)
         },
         onFail: failResolution,
         onFinish: () => setResolvingEpisodeId(null)
       })
     },
-    [session]
+    [session, markWatchedIfCreditsReached]
   )
 
   const showNextEpisodeCard =

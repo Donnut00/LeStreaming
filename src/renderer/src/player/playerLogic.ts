@@ -147,6 +147,10 @@ export function isInNextEpisodeWindow(
   return durationSec > 30 && positionSec >= durationSec - 30
 }
 
+export function hasReachedRecognisedCredits(segments: SkipSegments, positionSec: number): boolean {
+  return Boolean(segments.credits) && Number.isFinite(positionSec) && positionSec >= segments.credits!.startSec
+}
+
 export function findNextEpisode(
   videos: Episode[] | undefined,
   current: Episode | undefined

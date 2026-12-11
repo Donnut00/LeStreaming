@@ -13,6 +13,7 @@ import {
   getAutoplayStep,
   getRetryStartAt,
   getNextSubTrackId,
+  hasReachedRecognisedCredits,
   isInNextEpisodeWindow,
   mergeSkipSegments,
   pickStreamForBinge,
@@ -286,5 +287,15 @@ describe('resolveAndOpenEpisode (audit#7)', () => {
     rejectFind(new Error('network'))
     await run
     expect(failed).toBe(false)
+  })
+})
+
+describe('hasReachedRecognisedCredits (audit#5)', () => {
+  it('returns true only when position reaches a recognised credits segment, ignoring generic fallback', () => {
+    const withCredits = { credits: { startSec: 1020, endSec: 1200 } }
+    expect(hasReachedRecognisedCredits(withCredits, 1020)).toBe(true)
+    expect(hasReachedRecognisedCredits(withCredits, 1019.9)).toBe(false)
+    expect(hasReachedRecognisedCredits({}, 1190)).toBe(false)
+    expect(hasReachedRecognisedCredits({ intro: { startSec: 0, endSec: 60 } }, 30)).toBe(false)
   })
 })
