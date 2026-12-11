@@ -36,6 +36,7 @@ export function useContextMenu(): {
   openAt: (x: number, y: number, sections: ContextMenuSection[]) => void
   keyHandler: (sections: ContextMenuSection[] | (() => ContextMenuSection[])) => (event: React.KeyboardEvent<HTMLElement>) => void
   close: () => void
+  isOpen: boolean
   element: JSX.Element | null
 } {
   const [state, setState] = useState<OpenState | null>(null)
@@ -71,7 +72,7 @@ export function useContextMenu(): {
   )
 
   const element = state ? <ContextMenuPopup state={state} onClose={close} /> : null
-  return { open, openAt, keyHandler, close, element }
+  return { open, openAt, keyHandler, close, isOpen: state !== null, element }
 }
 
 function ContextMenuPopup({ state, onClose }: { state: OpenState; onClose: () => void }): JSX.Element {
@@ -102,25 +103,46 @@ function ContextMenuPopup({ state, onClose }: { state: OpenState; onClose: () =>
         onClose()
         return
       }
+      if (e.key === 'Tab' && !(e.target instanceof HTMLElement && e.target.closest('[role="group"]'))) {
+        e.preventDefault()
+        onClose()
+        return
+      }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
       // Native controls in free-content sections own their directional keys.
       if (e.target instanceof HTMLInputElement && el?.contains(e.target)) return
-      const items = Array.from(el?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [])
+      const items = Array.from(
+        el?.querySelectorAll<HTMLElement>(
+          '[role="menuitem"]:not([disabled]), [role="group"] input:not([disabled]), [role="group"] button:not([disabled])'
+        ) ?? []
+      )
       if (!items.length) return
       e.preventDefault()
       const index = items.indexOf(document.activeElement as HTMLElement)
       const next = e.key === 'ArrowDown' ? (index + 1) % items.length : (index - 1 + items.length) % items.length
       items[next]?.focus()
     }
+    const onFocusOut = (e: FocusEvent): void => {
+      if (!el) return
+      if (e.relatedTarget instanceof Node) {
+        if (!el.contains(e.relatedTarget)) onClose()
+        return
+      }
+      requestAnimationFrame(() => {
+        if (el && !el.contains(document.activeElement)) onClose()
+      })
+    }
     const onScroll = (): void => onClose()
     window.addEventListener('mousedown', onDown, true)
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('resize', onScroll)
+    el?.addEventListener('focusout', onFocusOut)
     document.getElementById('main-scroll')?.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       window.removeEventListener('mousedown', onDown, true)
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('resize', onScroll)
+      el?.removeEventListener('focusout', onFocusOut)
       document.getElementById('main-scroll')?.removeEventListener('scroll', onScroll)
     }
   }, [onClose])
@@ -138,7 +160,7 @@ function ContextMenuPopup({ state, onClose }: { state: OpenState; onClose: () =>
           {section.title && (
             <div className="px-4 pb-1 pt-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">{section.title}</div>
           )}
-          {section.content && <div className="px-4 py-1.5">{section.content}</div>}
+          {section.content && <div role="group" aria-label={section.title} className="px-4 py-1.5">{section.content}</div>}
           {section.items?.map((item) => (
             <button
               key={item.id}

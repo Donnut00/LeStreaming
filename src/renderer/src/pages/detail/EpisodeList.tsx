@@ -34,6 +34,7 @@ function Still({ src }: { src?: string }): JSX.Element {
 export function EpisodeList({ episodes, watchedIds, progress, ratings, onRate, onPlay, onToggleWatched }: Props): JSX.Element {
   const progressById = useMemo(() => new Map(progress.map((p) => [p.videoId, p])), [progress])
   const menu = useContextMenu()
+  const [openMenuEpisodeId, setOpenMenuEpisodeId] = useState<string | null>(null)
   const now = Date.now()
   return (
     <>
@@ -59,7 +60,18 @@ export function EpisodeList({ episodes, watchedIds, progress, ratings, onRate, o
           ] }
         ]
         return (
-          <li key={ep.id} onContextMenu={(e) => menu.open(e, sections())} onKeyDown={menu.keyHandler(sections)} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-3 sm:grid-cols-[8rem_minmax(0,1fr)_auto] sm:gap-x-5 lg:grid-cols-[10rem_minmax(0,1fr)_auto]">
+          <li
+            key={ep.id}
+            onContextMenu={(e) => {
+              setOpenMenuEpisodeId(ep.id)
+              menu.open(e, sections())
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) setOpenMenuEpisodeId(ep.id)
+              menu.keyHandler(sections)(e)
+            }}
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-3 sm:grid-cols-[8rem_minmax(0,1fr)_auto] sm:gap-x-5 lg:grid-cols-[10rem_minmax(0,1fr)_auto]"
+          >
             <button
               type="button"
               disabled={!released}
@@ -114,9 +126,11 @@ export function EpisodeList({ episodes, watchedIds, progress, ratings, onRate, o
               type="button"
               aria-label={`${it.ratings.episodeActions}: ${ep.title}`}
               aria-haspopup="menu"
+              aria-expanded={menu.isOpen && openMenuEpisodeId === ep.id}
               title={it.ratings.episodeActions}
               className="grid size-[44px] place-items-center rounded-lg text-ink-muted hover:bg-panel-hover hover:text-ink-primary"
               onClick={(event) => {
+                setOpenMenuEpisodeId(ep.id)
                 const rect = event.currentTarget.getBoundingClientRect()
                 menu.openAt(rect.right - 240, rect.bottom + 4, sections())
               }}
