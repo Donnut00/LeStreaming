@@ -95,7 +95,8 @@ export function createWp1Module({ userDataDir, settings, secrets, emit, request 
     libraryGetProgressForMeta: library.getProgressForMeta,
     libraryGetRatings: library.getRatings,
     libraryGetTitleRatings: library.getTitleRatings,
-    librarySetRating: library.setRating
+    librarySetRating: library.setRating,
+    libraryGetStatus: library.getStatus
   }
   return { handlers, services: { registry, client, meta, library, redactor } }
 }

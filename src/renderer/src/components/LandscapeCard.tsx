@@ -1,15 +1,18 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Film, Play } from 'lucide-react'
+import { Check, Film, Play } from 'lucide-react'
+import { it } from '@shared/i18n/it'
 import type { MetaPreview } from '@shared/types'
 import { ProgressBar } from './ui/ProgressBar'
 import { Skeleton } from './ui/Skeleton'
+import { useLibraryStatus } from '../store/libraryStatus'
 import { useCardMenu } from './useCardMenu'
 
 interface Props {
   meta: Pick<MetaPreview, 'id' | 'type' | 'name' | 'poster' | 'background' | 'year'>
   backdrop?: string
   progress?: number
+  watched?: boolean
   sublabel?: string
   autoplayVideoId?: string
   autoplayResumeSec?: number
@@ -21,6 +24,7 @@ export function LandscapeCard({
   meta,
   backdrop,
   progress,
+  watched,
   sublabel,
   autoplayVideoId,
   autoplayResumeSec,
@@ -29,6 +33,8 @@ export function LandscapeCard({
 }: Props): JSX.Element {
   const [broken, setBroken] = useState(false)
   const menu = useCardMenu(meta, contextMenu)
+  const status = useLibraryStatus(watched === undefined && meta.type === 'movie' ? meta.id : undefined)
+  const isWatched = watched ?? (meta.type === 'movie' && Boolean(status?.watched))
   const imgSrc = backdrop ?? meta.background ?? meta.poster
   const showImage = !!imgSrc && !broken
 
@@ -68,6 +74,12 @@ export function LandscapeCard({
         >
           <Play className="ml-0.5 h-4 w-4 fill-current" />
         </div>
+        {isWatched && (
+          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md border border-brand/35 bg-canvas/90 px-2 py-0.5 text-xs font-semibold text-semantic-good">
+            <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />
+            {it.common.watched}
+          </span>
+        )}
 
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/60 to-transparent p-3.5 pt-10">
           <div className="truncate font-display text-base font-semibold leading-tight text-ink-primary">

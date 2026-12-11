@@ -8,20 +8,26 @@ import { createLibrary } from './index'
 const preview = (id: string): MetaPreview => ({ id, type: 'movie', name: 'Le Ali della Libertà', poster: 'https://example.test/p.jpg' })
 
 async function withLibrary(
-  run: (library: ReturnType<typeof createLibrary>, ctx: { dir: string; changed: ReturnType<typeof vi.fn> }) => Promise<void>,
-  opts?: { metaGet?: (type: string, id: string) => Promise<MetaDetail>; initialData?: unknown }
+  run: (library: ReturnType<typeof createLibrary>, ctx: { dir: string; changed: ReturnType<typeof vi.fn>; resolveImdbId: ReturnType<typeof vi.fn> }) => Promise<void>,
+  opts?: {
+    metaGet?: (type: string, id: string) => Promise<MetaDetail>
+    initialData?: unknown
+    resolveImdbId?: (type: string, id: string) => Promise<string | null>
+    now?: () => number
+  }
 ): Promise<void> {
   const dir = await mkdtemp(join(process.env['TMPDIR'] ?? tmpdir(), 'ls-lib-'))
   const changed = vi.fn()
+  const resolveImdbId = vi.fn(opts?.resolveImdbId ?? (async (_type: string, id: string) => id === 'tmdb:movie:278' ? 'tt0111161' : id === 'tmdb:series:1399' ? 'tt0944947' : null))
   const meta = {
     get: opts?.metaGet ?? (async () => { throw new Error('offline') }),
     resolveTmdbId: async () => null,
-    resolveImdbId: async (_type: string, id: string) => id === 'tmdb:movie:278' ? 'tt0111161' : id === 'tmdb:series:1399' ? 'tt0944947' : null
+    resolveImdbId
   }
   try {
     const filePath = join(dir, 'library.json')
     if (opts?.initialData !== undefined) await writeFile(filePath, JSON.stringify({ schemaVersion: 1, data: opts.initialData }), 'utf8')
-    await run(createLibrary({ filePath, meta: meta as never, changed, now: () => 1_000_000 }), { dir, changed })
+    await run(createLibrary({ filePath, meta: meta as never, changed, now: opts?.now ?? (() => 1_000_000) }), { dir, changed, resolveImdbId })
   } finally { await rm(dir, { recursive: true, force: true }) }
 }
 
@@ -126,4 +132,99 @@ it('stats: markSeasonWatched stores episode runtimeSec from meta and getStats ba
     resolveMeta = true
     expect(await library.getStats()).toMatchObject({ episodesCount: 2, totalWatchSec: (50 + 60) * 60 })
   }, { metaGet })
+})
+
+it('alias resolution: markWatched with tmdb id stores canonical tt id and remembers alias', async () => {
+  await withLibrary(async (library, { dir }) => {
+    await library.markWatched('tmdb:movie:278', 'tmdb:movie:278', preview('tmdb:movie:278'))
+    const raw = JSON.parse(await readFile(join(dir, 'library.json'), 'utf8')).data
+    expect(Object.keys(raw.watched)).toEqual(['tt0111161'])
+    expect(raw.idAliases['tmdb:movie:278']).toBe('tt0111161')
+    expect(await library.getStatus(['tmdb:movie:278', 'tt0111161'])).toEqual({
+      'tmdb:movie:278': { watched: true, watchLater: false, inProgress: false },
+      tt0111161: { watched: true, watchLater: false, inProgress: false }
+    })
+  })
+})
+
+it('unwatch via alias: markUnwatched works from either tt or tmdb id and cleans legacy alias records', async () => {
+  await withLibrary(async (library) => {
+    await library.markWatched('tmdb:movie:278', 'tmdb:movie:278', preview('tmdb:movie:278'))
+    await library.markUnwatched('tt0111161', 'tt0111161')
+    expect(await library.getStatus(['tmdb:movie:278', 'tt0111161'])).toEqual({
+      'tmdb:movie:278': { watched: false, watchLater: false, inProgress: false },
+      tt0111161: { watched: false, watchLater: false, inProgress: false }
+    })
+
+    await library.markWatched('tt0111161', 'tt0111161', preview('tt0111161'))
+    await library.markUnwatched('tmdb:movie:278', 'tmdb:movie:278')
+    expect(await library.getStatus(['tmdb:movie:278', 'tt0111161'])).toEqual({
+      'tmdb:movie:278': { watched: false, watchLater: false, inProgress: false },
+      tt0111161: { watched: false, watchLater: false, inProgress: false }
+    })
+  })
+})
+
+it('remove watch-later via alias: removes canonical and legacy alias entries', async () => {
+  await withLibrary(async (library) => {
+    await library.addWatchLater(preview('tmdb:movie:278'))
+    expect(await library.removeWatchLater('tt0111161')).toEqual([])
+    expect(await library.getStatus(['tmdb:movie:278', 'tt0111161'])).toEqual({
+      'tmdb:movie:278': { watched: false, watchLater: false, inProgress: false },
+      tt0111161: { watched: false, watchLater: false, inProgress: false }
+    })
+  })
+})
+
+it('status batch with mixed ids: watched movies, watchLater, inProgress, series, unknown', async () => {
+  await withLibrary(async (library) => {
+    await library.markWatched('tmdb:movie:278', 'tmdb:movie:278', preview('tmdb:movie:278'))
+    await library.addWatchLater(preview('tt0816692'))
+    await library.saveProgress({
+      progress: { type: 'movie', videoId: 'tt0468569', metaId: 'tt0468569', positionSec: 1200, durationSec: 9000, updatedAt: 999_000 },
+      meta: preview('tt0468569')
+    })
+    await library.markWatched('tmdb:series:1399', 'tt0944947:1:1', { id: 'tmdb:series:1399', type: 'series', name: 'GoT' })
+
+    const result = await library.getStatus(['tmdb:movie:278', 'tt0111161', 'tt0816692', 'tt0468569', 'tmdb:series:1399', 'tmdb:movie:999999'])
+    expect(result).toEqual({
+      'tmdb:movie:278': { watched: true, watchLater: false, inProgress: false },
+      tt0111161: { watched: true, watchLater: false, inProgress: false },
+      tt0816692: { watched: false, watchLater: true, inProgress: false },
+      tt0468569: { watched: false, watchLater: false, inProgress: true },
+      'tmdb:series:1399': { watched: false, watchLater: false, inProgress: false },
+      'tmdb:movie:999999': { watched: false, watchLater: false, inProgress: false }
+    })
+  })
+})
+
+it('status cache hit avoids a second resolve (positive persisted + negative TTL)', async () => {
+  let clock = 1_000_000
+  const dir = await mkdtemp(join(process.env['TMPDIR'] ?? tmpdir(), 'ls-lib-cache-'))
+  const filePath = join(dir, 'library.json')
+  const resolveImdbId = vi.fn(async (_type: string, id: string) => id === 'tmdb:movie:278' ? 'tt0111161' : null)
+  const meta = { get: async () => { throw new Error('offline') }, resolveTmdbId: async () => null, resolveImdbId }
+  try {
+    const lib1 = createLibrary({ filePath, meta: meta as never, changed: () => {}, now: () => clock })
+    await lib1.getStatus(['tmdb:movie:278', 'tmdb:movie:999999'])
+    expect(resolveImdbId).toHaveBeenCalledTimes(2)
+
+    // Second call within TTL hits both positive and negative caches
+    await lib1.getStatus(['tmdb:movie:278', 'tmdb:movie:999999'])
+    expect(resolveImdbId).toHaveBeenCalledTimes(2)
+
+    // After negative cache TTL expires, only the unresolved id is retried
+    clock += 60 * 60_000
+    await lib1.getStatus(['tmdb:movie:278', 'tmdb:movie:999999'])
+    expect(resolveImdbId).toHaveBeenCalledTimes(3)
+
+    // Recreated instance uses persisted idAliases for positive cache hit
+    const resolveImdbId2 = vi.fn(async () => 'tt0111161')
+    const lib2 = createLibrary({ filePath, meta: { ...meta, resolveImdbId: resolveImdbId2 } as never, changed: () => {}, now: () => clock })
+    const res = await lib2.getStatus(['tmdb:movie:278'])
+    expect(resolveImdbId2).not.toHaveBeenCalled()
+    expect(res['tmdb:movie:278']).toEqual({ watched: false, watchLater: false, inProgress: false })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

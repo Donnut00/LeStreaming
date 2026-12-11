@@ -20,8 +20,9 @@ export interface LibraryData {
   history: HistoryItem[]
   meta: Record<string, Snapshot>
   ratings: Record<string, Rating>
+  idAliases: Record<string, string>
 }
-export const blankLibrary = (): LibraryData => ({ progress: {}, peaks: {}, recent: {}, watched: {}, watchLater: [], history: [], meta: {}, ratings: {} })
+export const blankLibrary = (): LibraryData => ({ progress: {}, peaks: {}, recent: {}, watched: {}, watchLater: [], history: [], meta: {}, ratings: {}, idAliases: {} })
 const pct = ({ positionSec, durationSec }: Progress): number => durationSec > 0 ? positionSec / durationSec : 0
 export const isWatched = (p: Progress): boolean => pct(p) >= 0.9
 export const watchSec = (p: Progress): number => Math.max(0, Math.min(p.positionSec, p.durationSec))

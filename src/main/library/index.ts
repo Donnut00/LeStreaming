@@ -1,6 +1,6 @@
 import { it } from '@shared/i18n/it'
 import { isRatingScoreInRange, roundRatingScore } from '@shared/ratingScore'
-import type { Episode, MediaType, MetaDetail, MetaPreview, Progress, Rating, SetRatingInput, WatchLaterItem } from '@shared/types'
+import type { Episode, LibraryStatus, MediaType, MetaDetail, MetaPreview, Progress, Rating, SetRatingInput, WatchLaterItem } from '@shared/types'
 import type { LibraryService, MetaService } from '../services'
 import { createJsonStore } from '../store/jsonStore'
 import { orderByIds } from '../addons/order'
@@ -9,6 +9,10 @@ import { blankLibrary, continueWatching, dayMs, isWatched, knownRuntimeSec, stat
 
 /** Maximum time (ms) a metadata lookup may block a library IPC reply. */
 export const META_RESOLVE_TIMEOUT_MS = 5_000
+const STATUS_CONCURRENCY = 4
+const NEGATIVE_ALIAS_TTL_MS = 10 * 60_000
+const MAX_ID_ALIASES = 5_000
+const isImdbId = (id: string): boolean => /^tt\d+$/.test(id)
 
 interface LibraryDeps {
   filePath: string
@@ -68,6 +72,33 @@ const withTimeout = <T>(promise: Promise<T>, ms = META_RESOLVE_TIMEOUT_MS): Prom
   ]).finally(() => { if (timer) clearTimeout(timer) })
 }
 
+const rememberAlias = (data: LibraryData, alias: string, canonical: string): boolean => {
+  if (!alias || alias === canonical || !isImdbId(canonical)) return false
+  if (data.idAliases[alias] === canonical) return false
+  const keys = Object.keys(data.idAliases)
+  if (keys.length >= MAX_ID_ALIASES) delete data.idAliases[keys[0]]
+  data.idAliases[alias] = canonical
+  return true
+}
+
+const expandAliases = (data: LibraryData, seedIds: Iterable<string>): Set<string> => {
+  const all = new Set<string>()
+  const canonicals = new Set<string>()
+  for (const id of seedIds) {
+    all.add(id)
+    const mapped = data.idAliases[id]
+    if (mapped) {
+      all.add(mapped)
+      canonicals.add(mapped)
+    }
+    if (isImdbId(id)) canonicals.add(id)
+  }
+  for (const [alias, canonical] of Object.entries(data.idAliases)) {
+    if (canonicals.has(canonical)) all.add(alias)
+  }
+  return all
+}
+
 export function createLibrary({ filePath, meta, changed, now = Date.now }: LibraryDeps) {
   let migratedRatings = false
   const store = createJsonStore<LibraryData>({
@@ -84,11 +115,16 @@ export function createLibrary({ filePath, meta, changed, now = Date.now }: Libra
         if (Number.isInteger(stars) && stars >= 1 && stars <= 5) return [[id, { ...rating, score: stars * 2 }] as const]
         return []
       }))
-      return { ...blankLibrary(), ...obj, ratings }
+      const idAliases = obj.idAliases && typeof obj.idAliases === 'object' && !Array.isArray(obj.idAliases)
+        ? Object.fromEntries(Object.entries(obj.idAliases).filter(([k, v]) => typeof k === 'string' && typeof v === 'string' && isImdbId(v)))
+        : {}
+      return { ...blankLibrary(), ...obj, ratings, idAliases }
     }
   })
   // Queue an atomic rewrite even when the user only reads their library.
   if (migratedRatings) store.set(store.get())
+  const negativeAliases = new Map<string, number>()
+  const inflightAliases = new Map<string, Promise<string | null>>()
   const commit = async (update: (data: LibraryData) => void, id?: string): Promise<LibraryData> => {
     const next = store.update((data) => { update(data); return data })
     await store.flush()
@@ -96,24 +132,55 @@ export function createLibrary({ filePath, meta, changed, now = Date.now }: Libra
     return next
   }
   const loadDetail = (type: MediaType, id: string): Promise<MetaDetail | null> => withTimeout(meta.get(type, id), META_RESOLVE_TIMEOUT_MS)
-  const lookupIds = async (id: string): Promise<Set<string>> => {
+  const resolveCanonical = async (id: string): Promise<{ canonical: string | null; discovered: boolean }> => {
     checkId(id)
+    if (isImdbId(id)) return { canonical: id, discovered: false }
+    const cached = store.get().idAliases[id]
+    if (cached) return { canonical: cached, discovered: false }
+    const negExpires = negativeAliases.get(id)
+    if (negExpires !== undefined && negExpires > now()) return { canonical: null, discovered: false }
     const type = id.startsWith('tmdb:series:') ? 'series' : id.startsWith('tmdb:movie:') ? 'movie' : null
-    return new Set([id, ...(type ? [await meta.resolveImdbId(type, id).catch(() => null) ?? id] : [])])
+    if (!type) return { canonical: null, discovered: false }
+    let inflight = inflightAliases.get(id)
+    let isOwner = false
+    if (!inflight) {
+      isOwner = true
+      inflight = withTimeout(meta.resolveImdbId(type, id), META_RESOLVE_TIMEOUT_MS)
+        .then((res) => (res && isImdbId(res) ? res : null))
+        .finally(() => { inflightAliases.delete(id) })
+      inflightAliases.set(id, inflight)
+    }
+    const resolved = await inflight
+    if (resolved) {
+      negativeAliases.delete(id)
+      return { canonical: resolved, discovered: isOwner }
+    }
+    if (isOwner) negativeAliases.set(id, now() + NEGATIVE_ALIAS_TTL_MS)
+    return { canonical: null, discovered: false }
+  }
+  const lookupIds = async (id: string): Promise<Set<string>> => {
+    const { canonical, discovered } = await resolveCanonical(id)
+    if (discovered && canonical) {
+      store.update((data) => { rememberAlias(data, id, canonical); return data })
+    }
+    return expandAliases(store.get(), canonical ? [id, canonical] : [id])
   }
   const markMany = async (metaId: string, videoIds: string[], supplied?: MetaPreview, suppliedEpisode?: Episode, season?: number): Promise<void> => {
     checkId(metaId)
     videoIds.forEach(checkId)
     if (!videoIds.length) return
-    const cached = store.get().meta[metaId]
+    const { canonical } = await resolveCanonical(metaId)
+    const baseId = canonical ?? metaId
+    const cached = store.get().meta[baseId] ?? store.get().meta[metaId]
     const type = supplied?.type ?? cached?.meta.type ?? (season === undefined ? mediaType(metaId, videoIds[0]) : 'series')
-    const detail = cached?.videos?.length ? null : await loadDetail(type, metaId)
-    const id = detail?.id ?? metaId
+    const detail = cached?.videos?.length ? null : await loadDetail(type, baseId)
+    const id = (detail?.id && isImdbId(detail.id) ? detail.id : canonical) ?? detail?.id ?? metaId
     checkId(id)
     const item = detail ?? cached?.meta ?? supplied ?? { id, name: type === 'series' ? 'Serie' : 'Film', type }
     const videos = detail?.videos ?? cached?.videos
     const at = now()
     await commit((data) => {
+      rememberAlias(data, metaId, id)
       remember(data, id, item, videos)
       for (const videoId of new Set(videoIds)) {
         const episode = suppliedEpisode ?? videos?.find((v) => v.id === videoId)
@@ -168,15 +235,20 @@ export function createLibrary({ filePath, meta, changed, now = Date.now }: Libra
     async addWatchLater(item: MetaPreview) {
       const aliases = await lookupIds(item.id)
       // Store the canonical IMDb id so tmdb:* and tt* entries of the same title never duplicate.
-      const canonical = { ...item, id: [...aliases].find((id) => /^tt\d+$/.test(id)) ?? item.id }
+      const canonicalId = [...aliases].find(isImdbId) ?? item.id
+      const canonical = { ...item, id: canonicalId }
       return (await commit((data) => {
+        rememberAlias(data, item.id, canonicalId)
         remember(data, canonical.id, canonical)
         if (!data.watchLater.some((entry) => aliases.has(entry.id) || entry.id === canonical.id)) data.watchLater.push({ ...extractPreview(canonical), addedAt: now() })
       }, canonical.id)).watchLater
     },
     async removeWatchLater(id: string) {
       const ids = await lookupIds(id)
-      return (await commit((data) => { data.watchLater = data.watchLater.filter((item) => !ids.has(item.id)) }, id)).watchLater
+      return (await commit((data) => {
+        const allIds = expandAliases(data, ids)
+        data.watchLater = data.watchLater.filter((item) => !allIds.has(item.id))
+      }, id)).watchLater
     },
     async reorderWatchLater(ids: string[]): Promise<WatchLaterItem[]> {
       return (await commit((data) => { data.watchLater = orderByIds(data.watchLater, ids) })).watchLater
@@ -185,9 +257,11 @@ export function createLibrary({ filePath, meta, changed, now = Date.now }: Libra
       checkId(videoId)
       const ids = await lookupIds(metaId)
       await commit((data) => {
+        const allIds = expandAliases(data, ids)
+        const isMovieUnwatch = videoId === metaId || allIds.has(videoId)
         const corrected = new Set<string>()
         for (const [id, w] of Object.entries(data.watched)) {
-          if (ids.has(w.metaId) && (id === videoId || (videoId === metaId && id === w.metaId))) {
+          if (allIds.has(w.metaId) && (id === videoId || (isMovieUnwatch && allIds.has(id)))) {
             delete data.watched[id]
             corrected.add(id)
           }
@@ -294,6 +368,58 @@ export function createLibrary({ filePath, meta, changed, now = Date.now }: Libra
         data.ratings[id] = saved
       }, canonicalMetaId)
       return saved
+    },
+    async getStatus(ids: string[]): Promise<Record<string, LibraryStatus>> {
+      const unique = [...new Set(ids)]
+      unique.forEach(checkId)
+      const resolvedEntries = await mapLimited(unique, async (id) => {
+        const { canonical, discovered } = await resolveCanonical(id)
+        return { id, canonical, discovered }
+      }, STATUS_CONCURRENCY)
+      const discovered = resolvedEntries.filter((e): e is { id: string; canonical: string; discovered: true } => e.discovered && e.canonical !== null)
+      if (discovered.length) {
+        // Cache fill only: do not emit library:changed.
+        let changedAliases = false
+        store.update((data) => {
+          for (const { id, canonical } of discovered) {
+            if (rememberAlias(data, id, canonical)) changedAliases = true
+          }
+          return data
+        })
+        if (changedAliases) await store.flush()
+      }
+      const data = store.get()
+      const watchedMovies = new Set<string>()
+      for (const w of Object.values(data.watched)) {
+        const type: MediaType = data.meta[w.metaId]?.meta.type
+          ?? data.progress[w.videoId]?.type
+          ?? data.peaks[w.videoId]?.type
+          ?? (w.metaId.startsWith('tmdb:series:') || w.videoId !== w.metaId ? 'series' : 'movie')
+        if (type !== 'movie') continue
+        watchedMovies.add(w.metaId)
+        if (data.idAliases[w.metaId]) watchedMovies.add(data.idAliases[w.metaId])
+      }
+      const watchLaterSet = new Set<string>()
+      for (const item of data.watchLater) {
+        watchLaterSet.add(item.id)
+        if (data.idAliases[item.id]) watchLaterSet.add(data.idAliases[item.id])
+      }
+      const inProgressSet = new Set<string>()
+      for (const p of Object.values(data.progress)) {
+        if (data.watched[p.videoId] || p.durationSec <= 0 || p.positionSec / p.durationSec < 0.05 || isWatched(p)) continue
+        inProgressSet.add(p.metaId)
+        if (data.idAliases[p.metaId]) inProgressSet.add(data.idAliases[p.metaId])
+      }
+      const out: Record<string, LibraryStatus> = {}
+      for (const { id, canonical } of resolvedEntries) {
+        const target = canonical ?? data.idAliases[id] ?? id
+        out[id] = {
+          watched: watchedMovies.has(id) || watchedMovies.has(target),
+          watchLater: watchLaterSet.has(id) || watchLaterSet.has(target),
+          inProgress: inProgressSet.has(id) || inProgressSet.has(target)
+        }
+      }
+      return out
     }
   }
 }

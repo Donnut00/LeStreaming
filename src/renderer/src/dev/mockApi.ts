@@ -6,6 +6,7 @@ import {
   DEFAULT_SETTINGS,
   type Episode,
   type InstalledAddon,
+  type LibraryStatus,
   type MetaDetail,
   type MetaPreview,
   type Progress,
@@ -247,6 +248,17 @@ export function installMockApi(): void {
       else ratings.delete(id)
       emit('library:changed', { metaId })
       return rating
+    },
+    libraryGetStatus: async (ids: string[]): Promise<Record<string, LibraryStatus>> => {
+      const out: Record<string, LibraryStatus> = {}
+      for (const id of ids) {
+        out[id] = {
+          watched: watched.some((w) => w.metaId === id && w.videoId === id),
+          watchLater: later.some((l) => l.id === id),
+          inProgress: progress.some((p) => p.metaId === id)
+        }
+      }
+      return out
     },
     playerOpen: async () => { await sleep(500) },
     playerCommand: async () => undefined,

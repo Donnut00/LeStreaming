@@ -166,6 +166,12 @@ export interface WatchLaterItem extends MetaPreview {
   addedAt?: number
 }
 
+export interface LibraryStatus {
+  watched: boolean
+  watchLater: boolean
+  inProgress: boolean
+}
+
 export interface HistoryItem {
   videoId: string
   metaId: string

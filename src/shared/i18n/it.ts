@@ -449,6 +449,7 @@ export const it = {
     cardAddedLater: (name: string) => `“${name}” aggiunto a Guarda dopo`,
     cardRemovedLater: (name: string) => `“${name}” rimosso da Guarda dopo`,
     cardMarkedWatched: (name: string) => `“${name}” segnato come visto`,
+    cardMarkedUnwatched: (name: string) => `“${name}” segnato come non visto`,
     cardActionFailed: 'Non sono riuscito a completare l’azione. Riprova tra poco.',
     peopleTitle: 'Attori e attrici',
     peopleMaybe: 'Forse cercavi:',

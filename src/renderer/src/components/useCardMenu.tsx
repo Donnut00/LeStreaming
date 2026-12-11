@@ -1,12 +1,11 @@
-import { useEffect, type KeyboardEvent, type MouseEvent, type ReactPortal } from 'react'
+import { type KeyboardEvent, type MouseEvent, type ReactPortal } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { BookmarkMinus, BookmarkPlus, Check, Info } from 'lucide-react'
+import { BookmarkMinus, BookmarkPlus, Check, Info, RotateCcw } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { MetaPreview } from '@shared/types'
 import { api, errorMessage } from '../lib/api'
-import { isInWatchLaterList, watchLaterIdsToRemove } from '../lib/watchLater'
-import { ensureWatchLaterIds, useWatchLaterIds } from '../store/watchLaterIds'
+import { useLibraryStatus, useLibraryStatusStore } from '../store/libraryStatus'
 import { toast } from '../store/toastStore'
 import { useContextMenu, type ContextMenuSection } from './ui/ContextMenu'
 
@@ -24,40 +23,52 @@ interface CardMenu {
 export function useCardMenu(meta: CardMeta, enabled: boolean, onOpen?: () => void): CardMenu {
   const navigate = useNavigate()
   const menu = useContextMenu()
-
-  useEffect(() => {
-    if (enabled) ensureWatchLaterIds()
-  }, [enabled])
+  useLibraryStatus(enabled ? meta.id : undefined)
 
   const sections = (): ContextMenuSection[] => {
-    const list = useWatchLaterIds.getState().ids.map((id) => ({ id }))
-    const inLater = isInWatchLaterList(list, meta.id)
-    const run = async (action: () => Promise<void>, okMessage: string): Promise<void> => {
+    const st = useLibraryStatusStore.getState().statuses[meta.id]
+    const inLater = st?.watchLater ?? false
+    const isWatched = st?.watched ?? false
+    const run = async (
+      action: () => Promise<void>,
+      okMessage: string,
+      optimistic?: () => () => void
+    ): Promise<void> => {
+      const rollback = optimistic?.()
       try {
         await action()
         toast.success(okMessage)
       } catch (e) {
+        rollback?.()
         toast.error(errorMessage(e, it.homeFx.cardActionFailed))
       }
     }
     const toggleLater = (): Promise<void> => {
+      const { setOptimistic } = useLibraryStatusStore.getState()
       if (inLater) {
-        return run(async () => {
-          for (const target of watchLaterIdsToRemove(list, meta.id)) await api().libraryRemoveWatchLater(target)
-        }, it.homeFx.cardRemovedLater(meta.name))
+        return run(
+          () => api().libraryRemoveWatchLater(meta.id).then(() => undefined),
+          it.homeFx.cardRemovedLater(meta.name),
+          () => setOptimistic(meta.id, { watchLater: false })
+        )
       }
-      return run(async () => {
-        await api().libraryAddWatchLater({
-          id: meta.id,
-          type: meta.type,
-          name: meta.name,
-          poster: meta.poster,
-          background: meta.background,
-          year: meta.year,
-          rating: meta.rating,
-          genres: meta.genres
-        })
-      }, it.homeFx.cardAddedLater(meta.name))
+      return run(
+        () =>
+          api()
+            .libraryAddWatchLater({
+              id: meta.id,
+              type: meta.type,
+              name: meta.name,
+              poster: meta.poster,
+              background: meta.background,
+              year: meta.year,
+              rating: meta.rating,
+              genres: meta.genres
+            })
+            .then(() => undefined),
+        it.homeFx.cardAddedLater(meta.name),
+        () => setOptimistic(meta.id, { watchLater: true })
+      )
     }
     const items: ContextMenuSection['items'] = [
       {
@@ -77,12 +88,17 @@ export function useCardMenu(meta: CardMeta, enabled: boolean, onOpen?: () => voi
       }
     ]
     if (meta.type === 'movie') {
+      const { setOptimistic } = useLibraryStatusStore.getState()
       items.push({
         id: 'watched',
-        label: it.homeFx.cardMarkWatched,
-        icon: <Check aria-hidden="true" />,
+        label: isWatched ? it.common.markUnwatched : it.homeFx.cardMarkWatched,
+        icon: isWatched ? <RotateCcw aria-hidden="true" /> : <Check aria-hidden="true" />,
         onSelect: () =>
-          void run(() => api().libraryMarkWatched(meta.id, meta.id), it.homeFx.cardMarkedWatched(meta.name))
+          void run(
+            () => (isWatched ? api().libraryMarkUnwatched(meta.id, meta.id) : api().libraryMarkWatched(meta.id, meta.id)),
+            isWatched ? it.homeFx.cardMarkedUnwatched(meta.name) : it.homeFx.cardMarkedWatched(meta.name),
+            () => setOptimistic(meta.id, { watched: !isWatched, inProgress: false })
+          )
       })
     }
     return [{ items }]
@@ -95,17 +111,14 @@ export function useCardMenu(meta: CardMeta, enabled: boolean, onOpen?: () => voi
     e.stopPropagation()
     const { clientX, clientY } = e
     e.preventDefault()
-    if (useWatchLaterIds.getState().loaded) {
+    const store = useLibraryStatusStore.getState()
+    if (store.statuses[meta.id]) {
       menu.openAt(clientX, clientY, sections())
-      // Refresh in the background: next opening reflects any change made elsewhere.
-      void useWatchLaterIds.getState().refresh().catch(() => undefined)
       return
     }
-    // First use: wait for the list so the "Aggiungi/Rimuovi" entry is right.
-    void useWatchLaterIds
-      .getState()
-      .refresh()
-      .catch(() => [])
+    void store
+      .fetchNow([meta.id])
+      .catch(() => undefined)
       .then(() => menu.openAt(clientX, clientY, sections()))
   }
 

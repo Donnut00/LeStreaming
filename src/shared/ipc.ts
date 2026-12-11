@@ -8,6 +8,7 @@ import type {
   DeepPartial,
   HistoryItem,
   InstalledAddon,
+  LibraryStatus,
   MediaType,
   MetaDetail,
   MetaPreview,
@@ -153,6 +154,8 @@ export interface LeApi {
   libraryGetTitleRatings(): Promise<Rating[]>
   /** Owner: WP1. Set or remove (score: null) a title or episode rating; emits 'library:changed'. */
   librarySetRating(input: SetRatingInput): Promise<Rating | null>
+  /** Owner: WP1. Batch-resolve library status for title ids across id aliases. */
+  libraryGetStatus(ids: string[]): Promise<Record<string, LibraryStatus>>
 
   // --- Player (WP3) ---
   /** Owner: WP3. Open the mpv player window and start playback for a PlayRequest. */
@@ -215,6 +218,7 @@ export const LE_API_METHODS: readonly LeApiMethod[] = [
   'libraryGetRatings',
   'libraryGetTitleRatings',
   'librarySetRating',
+  'libraryGetStatus',
   'playerOpen',
   'playerCommand',
   'playerClose',

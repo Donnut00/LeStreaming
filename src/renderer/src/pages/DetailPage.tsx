@@ -26,6 +26,7 @@ import { Skeleton } from '../components/ui/Skeleton'
 import { Tabs } from '../components/ui/Tabs'
 import { ScoreRating } from '../components/ui/ScoreRating'
 import { toast } from '../store/toastStore'
+import { useLibraryStatus, useLibraryStatusStore } from '../store/libraryStatus'
 import { EpisodeList } from './detail/EpisodeList'
 import { PlayFlowModal, type PlayTarget } from './detail/PlayFlowModal'
 import { Synopsis } from './detail/Synopsis'
@@ -78,8 +79,12 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
   const progress = useMemo(() => progressQ.data ?? [], [progressQ.data])
   const seasons = useMemo(() => groupSeasons(meta?.videos), [meta?.videos])
   const isSeries = type === 'series' && seasons.length > 0
+  const routeStatus = useLibraryStatus(id)
+  const metaStatus = useLibraryStatus(meta && meta.id !== id ? meta.id : undefined)
   const inLater =
-    laterCheckQ.data === true || isInWatchLaterList(laterQ.data ?? [], id, meta?.id)
+    Boolean(routeStatus?.watchLater || metaStatus?.watchLater) ||
+    laterCheckQ.data === true ||
+    isInWatchLaterList(laterQ.data ?? [], id, meta?.id)
 
   const next = useMemo(
     () => (isSeries ? nextEpisodeToPlay(meta?.videos, watchedIds, progress) : null),
@@ -158,6 +163,11 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
 
   const toggleLater = async (): Promise<void> => {
     if (!meta) return
+    const { setOptimistic } = useLibraryStatusStore.getState()
+    const rollbacks = [
+      setOptimistic(id, { watchLater: !inLater }),
+      ...(meta.id !== id ? [setOptimistic(meta.id, { watchLater: !inLater })] : [])
+    ]
     try {
       if (inLater) {
         const ids = watchLaterIdsToRemove(laterQ.data ?? [], id, meta.id)
@@ -177,6 +187,7 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
       laterQ.reload()
       laterCheckQ.reload()
     } catch (e) {
+      rollbacks.forEach((rb) => rb())
       toast.error(errorMessage(e))
     }
   }
@@ -196,12 +207,20 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
 
   const setWatched = async (videoId: string, watched: boolean): Promise<void> => {
     if (!meta) return
+    const { setOptimistic } = useLibraryStatusStore.getState()
+    const rollbacks = !isSeries && videoId === meta.id
+      ? [
+          setOptimistic(id, { watched, inProgress: false }),
+          ...(meta.id !== id ? [setOptimistic(meta.id, { watched, inProgress: false })] : [])
+        ]
+      : []
     try {
       if (watched) await api().libraryMarkWatched(meta.id, videoId)
       else await api().libraryMarkUnwatched(meta.id, videoId)
       watchedQ.reload()
       progressQ.reload()
     } catch (e) {
+      rollbacks.forEach((rb) => rb())
       toast.error(errorMessage(e))
     }
   }
@@ -262,7 +281,9 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
   }
 
   const summary = isSeries ? watchedSummary(meta.videos, watchedIds) : null
-  const movieWatched = !isSeries && watchedIds.has(meta.id)
+  const movieWatched =
+    !isSeries &&
+    (Boolean(routeStatus?.watched || metaStatus?.watched) || watchedIds.has(meta.id) || watchedIds.has(id))
   const activeSeason = seasons.find((s) => s.season === season) ?? seasons[0]
   const bg = meta.background ?? meta.poster
 
