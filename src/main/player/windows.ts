@@ -115,13 +115,13 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
     overlayWin.focus()
   }
 
-  const scheduleDelayedSync = (): void => {
+  const scheduleDelayedSync = (focus = true): void => {
     syncBounds()
     if (delayedSyncTimer) clearTimeout(delayedSyncTimer)
     delayedSyncTimer = setTimeout(() => {
       delayedSyncTimer = null
       syncBounds()
-      focusOverlay()
+      if (focus) focusOverlay()
     }, 60)
   }
 
@@ -157,7 +157,7 @@ export function createPlayerWindows(options: CreatePlayerWindowsOptions): Player
   }
 
   const onDisplayChanged = (): void => {
-    scheduleDelayedSync()
+    scheduleDelayedSync(false)
   }
 
   const onPlayerFocus = (): void => {
