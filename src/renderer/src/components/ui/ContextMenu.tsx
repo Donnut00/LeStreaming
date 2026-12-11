@@ -149,7 +149,7 @@ function ContextMenuPopup({ state, onClose }: { state: OpenState; onClose: () =>
                 onClose()
                 item.onSelect()
               }}
-              className={`flex w-full items-center gap-3 px-4 py-2.5 text-left text-base transition-colors duration-150 ease-out hover:bg-white/[0.06] focus-visible:bg-white/[0.08] focus-visible:outline-none disabled:opacity-50 ${
+              className={`flex w-full items-center gap-3 px-4 py-2.5 text-left text-base transition-colors duration-150 ease-out hover:bg-white/[0.06] focus:bg-white/[0.08] focus:outline-none disabled:opacity-50 ${
                 item.danger ? 'text-semantic-danger' : 'text-ink-primary'
               }`}
             >
