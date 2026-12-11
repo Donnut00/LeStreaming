@@ -21,7 +21,8 @@
   --state-warn: #fbbf24;
   --state-danger: #f87171;
   --state-info: #93c5fd;
-  --gutter: clamp(1.5rem, 4vw, 4.5rem);
+  /* Tight edge gutter: chrome and content sit almost flush with the window sides (user request). */
+  --gutter: clamp(0.75rem, 0.8vw, 1.25rem);
 }
 
 @layer base {

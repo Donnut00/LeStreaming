@@ -244,9 +244,9 @@ export function ScrollRow({
             type="button"
             aria-label={it.row.scrollLeft}
             onClick={() => scrollByPage(-1)}
-            className="absolute -left-[var(--gutter)] bottom-10 top-1.5 z-20 flex w-[var(--gutter)] items-center justify-center text-ink-primary opacity-0 transition-[opacity,background-color] duration-150 ease-out hover:bg-white/[0.06] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70 group-hover/row:opacity-100"
+            className="absolute left-0 bottom-10 top-1.5 z-20 flex w-14 items-center justify-start pl-1 bg-gradient-to-r from-canvas/90 via-canvas/50 to-transparent text-ink-primary opacity-0 transition-opacity duration-150 ease-out hover:from-canvas focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70 group-hover/row:opacity-100"
           >
-            <ChevronLeft className="h-8 w-8" aria-hidden="true" />
+            <span className="flex h-10 w-10 items-center justify-center rounded-full border border-line-strong bg-canvas/80 shadow-[0_4px_12px_rgba(0,0,0,0.5)]"><ChevronLeft className="h-6 w-6" aria-hidden="true" /></span>
           </button>
         )}
         <div
@@ -292,9 +292,9 @@ export function ScrollRow({
             type="button"
             aria-label={it.row.scrollRight}
             onClick={() => scrollByPage(1)}
-            className="absolute -right-[var(--gutter)] bottom-10 top-1.5 z-20 flex w-[var(--gutter)] items-center justify-center text-ink-primary opacity-0 transition-[opacity,background-color] duration-150 ease-out hover:bg-white/[0.06] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70 group-hover/row:opacity-100"
+            className="absolute right-0 bottom-10 top-1.5 z-20 flex w-14 items-center justify-end pr-1 bg-gradient-to-l from-canvas/90 via-canvas/50 to-transparent text-ink-primary opacity-0 transition-opacity duration-150 ease-out hover:from-canvas focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70 group-hover/row:opacity-100"
           >
-            <ChevronRight className="h-8 w-8" aria-hidden="true" />
+            <span className="flex h-10 w-10 items-center justify-center rounded-full border border-line-strong bg-canvas/80 shadow-[0_4px_12px_rgba(0,0,0,0.5)]"><ChevronRight className="h-6 w-6" aria-hidden="true" /></span>
           </button>
         )}
       </div>
