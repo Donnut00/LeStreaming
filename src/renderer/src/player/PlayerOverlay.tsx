@@ -43,6 +43,7 @@ import { ControlTip } from './components/ControlTip'
 import './components/playerChrome.css'
 import {
   detectChapterSegments,
+  executeSubtitleSearch,
   findNextEpisode,
   formatEpisodeSubtitle,
   formatRemainingTime,
@@ -152,6 +153,7 @@ export function PlayerOverlay(): JSX.Element {
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastSessionSeqRef = useRef<number>(0)
   const autoSubCheckedSeqRef = useRef<number>(-1)
+  const subSearchTokenRef = useRef(0)
   const skipFetchedKeyRef = useRef<string>('')
   const countdownRunningRef = useRef(false)
   const windowDragRef = useRef<{ kind: 'move' | 'resize'; x: number; y: number } | null>(null)
@@ -206,6 +208,8 @@ export function PlayerOverlay(): JSX.Element {
       const seq = nextState.sessionSeq ?? 0
       if (seq > 0 && seq !== lastSessionSeqRef.current) {
         lastSessionSeqRef.current = seq
+        subSearchTokenRef.current += 1
+        setSearchingSubs(false)
         setExternalSubs([])
         setSubsSearchDone(false)
         setRemoteSegments(null)
@@ -289,34 +293,37 @@ export function PlayerOverlay(): JSX.Element {
 
   // Search subtitles helper
   const searchExternalSubtitles = useCallback(
-    async (autoAddBest: boolean): Promise<void> => {
+    async (autoAddBest: boolean, expectedSeq = lastSessionSeqRef.current): Promise<void> => {
       if (!session) return
-      setSearchingSubs(true)
-      try {
-        const results = await window.api.subtitlesFind({
-          type: session.type,
-          videoId: session.videoId,
-          streamUrl: session.stream.url,
-          videoHash: session.stream.videoHash,
-          videoSize: session.stream.videoSize ?? session.stream.sizeBytes,
-          filename: session.stream.filename
-        })
-        setExternalSubs(results)
-        setSubsSearchDone(true)
-        if (autoAddBest && results.length > 0) {
-          const best = results[0]
-          sendCommand({
-            type: 'addExternalSub',
-            url: best.url,
-            title: best.addonName || best.label,
-            lang: best.lang
-          })
-        }
-      } catch {
-        setSubsSearchDone(true)
-      } finally {
-        setSearchingSubs(false)
-      }
+      const token = ++subSearchTokenRef.current
+      await executeSubtitleSearch({
+        find: () =>
+          window.api.subtitlesFind({
+            type: session.type,
+            videoId: session.videoId,
+            streamUrl: session.stream.url,
+            videoHash: session.stream.videoHash,
+            videoSize: session.stream.videoSize ?? session.stream.sizeBytes,
+            filename: session.stream.filename
+          }),
+        autoAddBest,
+        isCurrent: () => lastSessionSeqRef.current === expectedSeq && subSearchTokenRef.current === token,
+        onStart: () => setSearchingSubs(true),
+        onResults: (results, best) => {
+          setExternalSubs(results)
+          setSubsSearchDone(true)
+          if (best) {
+            sendCommand({
+              type: 'addExternalSub',
+              url: best.url,
+              title: best.addonName || best.label,
+              lang: best.lang
+            })
+          }
+        },
+        onError: () => setSubsSearchDone(true),
+        onFinish: () => setSearchingSubs(false)
+      })
     },
     [session, sendCommand]
   )
@@ -326,7 +333,7 @@ export function PlayerOverlay(): JSX.Element {
     const seq = state.sessionSeq ?? 0
     if (!session || !state.fileLoaded || autoSubCheckedSeqRef.current === seq) return
     const timer = setTimeout(() => {
-      if (autoSubCheckedSeqRef.current === seq) return
+      if (autoSubCheckedSeqRef.current === seq || lastSessionSeqRef.current !== seq) return
       autoSubCheckedSeqRef.current = seq
       if (
         shouldAutoFetchExternalSub(
@@ -336,7 +343,7 @@ export function PlayerOverlay(): JSX.Element {
           state.subTracks
         )
       ) {
-        void searchExternalSubtitles(true)
+        void searchExternalSubtitles(true, seq)
       }
     }, 600)
     return () => clearTimeout(timer)

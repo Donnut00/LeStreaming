@@ -4,7 +4,8 @@ import type {
   Settings,
   SkipSegment,
   SkipSegments,
-  StreamCandidate
+  StreamCandidate,
+  SubtitleCandidate
 } from '@shared/types'
 import { playerStrings } from './strings'
 
@@ -230,4 +231,26 @@ export function getAutoplayStep(input: {
 export function getRetryStartAt(positionSec: number, originalStartAtSec?: number): number | undefined {
   if (Number.isFinite(positionSec) && positionSec > 5) return Math.floor(positionSec)
   return originalStartAtSec
+}
+
+export async function executeSubtitleSearch<T extends SubtitleCandidate = SubtitleCandidate>(params: {
+  find: () => Promise<T[]>
+  autoAddBest: boolean
+  isCurrent: () => boolean
+  onStart: () => void
+  onResults: (results: T[], autoSelect?: T) => void
+  onError: () => void
+  onFinish: () => void
+}): Promise<void> {
+  params.onStart()
+  try {
+    const results = await params.find()
+    if (!params.isCurrent()) return
+    params.onResults(results, params.autoAddBest && results.length > 0 ? results[0] : undefined)
+  } catch {
+    if (!params.isCurrent()) return
+    params.onError()
+  } finally {
+    if (params.isCurrent()) params.onFinish()
+  }
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type Episode, type StreamCandidate } from '@shared/types'
 import {
   detectChapterSegments,
+  executeSubtitleSearch,
   findNextEpisode,
   formatChannels,
   formatEpisodeSubtitle,
@@ -170,5 +171,57 @@ describe('getRetryStartAt (#20)', () => {
     expect(getRetryStartAt(4800.7, 10)).toBe(4800)
     expect(getRetryStartAt(2, 120)).toBe(120)
     expect(getRetryStartAt(0, undefined)).toBeUndefined()
+  })
+})
+
+describe('executeSubtitleSearch (audit#4)', () => {
+  it('drops stale E1 results and loading clear when E2 responds first', async () => {
+    let currentSeq = 1
+    let token = 0
+    let resolveE1!: (subs: Array<{ id: string; url: string; lang: string }>) => void
+    let resolveE2!: (subs: Array<{ id: string; url: string; lang: string }>) => void
+    const e1Promise = new Promise<Array<{ id: string; url: string; lang: string }>>((r) => { resolveE1 = r })
+    const e2Promise = new Promise<Array<{ id: string; url: string; lang: string }>>((r) => { resolveE2 = r })
+
+    let loading = false
+    const applied: string[] = []
+    const autoSelected: string[] = []
+
+    const startSearch = (seq: number, find: () => Promise<Array<{ id: string; url: string; lang: string }>>) => {
+      const myToken = ++token
+      return executeSubtitleSearch({
+        find,
+        autoAddBest: true,
+        isCurrent: () => currentSeq === seq && token === myToken,
+        onStart: () => { loading = true },
+        onResults: (results, autoSelect) => {
+          applied.push(...results.map((r) => r.id))
+          if (autoSelect) autoSelected.push(autoSelect.id)
+        },
+        onError: () => { applied.push('error') },
+        onFinish: () => { loading = false }
+      })
+    }
+
+    const p1 = startSearch(1, () => e1Promise)
+    expect(loading).toBe(true)
+    currentSeq = 2
+    const p2 = startSearch(2, () => e2Promise)
+
+    resolveE2([{ id: 'e2-sub', url: 'https://e2', lang: 'ita' }])
+    await p2
+    expect(applied).toEqual(['e2-sub'])
+    expect(autoSelected).toEqual(['e2-sub'])
+    expect(loading).toBe(false)
+
+    // Keep E2 loading active when a third search starts before E1 settles
+    loading = true
+    const p3 = startSearch(2, () => new Promise(() => {}))
+    void p3
+    resolveE1([{ id: 'e1-sub', url: 'https://e1', lang: 'ita' }])
+    await p1
+    expect(applied).toEqual(['e2-sub'])
+    expect(autoSelected).toEqual(['e2-sub'])
+    expect(loading).toBe(true)
   })
 })
