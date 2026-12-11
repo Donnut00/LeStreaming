@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { Film } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { Rating } from '@shared/types'
 import { Button } from '../../components/ui/Button'
@@ -25,10 +26,17 @@ export function TitleRatings({ ratings, loading, failed, onRetry }: {
       )}
       {!loading && !failed && ratings.length === 0 && <p className="text-ink-muted">{it.ratings.empty}</p>}
       {ratings.length > 0 && (
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {ratings.map(({ metaId, meta, score, ratedAt }) => {
             const row = (
               <>
+                <div className="grid h-16 w-11 shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-elevated text-ink-subtle">
+                  {meta?.poster ? (
+                    <img src={meta.poster} alt="" width={44} height={64} loading="lazy" className="h-full w-full object-cover" />
+                  ) : (
+                    <Film className="h-5 w-5" aria-hidden="true" />
+                  )}
+                </div>
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-semibold" title={meta?.name ?? metaId}>{meta?.name ?? metaId}</div>
                   <time className="text-sm tabular-nums text-ink-muted" dateTime={new Date(ratedAt).toISOString()}>
@@ -38,7 +46,7 @@ export function TitleRatings({ ratings, loading, failed, onRetry }: {
                 <RatingBadge value={score} />
               </>
             )
-            const rowClass = 'flex min-h-[64px] flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-panel px-4 py-2'
+            const rowClass = 'flex min-h-[64px] items-center gap-3 rounded-lg border border-line bg-panel p-3'
             return (
               <li key={metaId} className="min-w-0 [content-visibility:auto] [contain-intrinsic-size:auto_4rem]">
                 {meta ? (

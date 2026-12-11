@@ -56,8 +56,8 @@ export function LibraryPage(): JSX.Element {
         {tab === 'watched' && <WatchedTab scoresById={scoresById} />}
         {tab === 'stats' && (
           <div className="space-y-10">
-            <TitleRatings ratings={ratings} loading={q.loading && !q.data} failed={Boolean(q.error)} onRetry={q.reload} />
             <StatsTab />
+            <TitleRatings ratings={ratings} loading={q.loading && !q.data} failed={Boolean(q.error)} onRetry={q.reload} />
           </div>
         )}
       </div>
