@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs'
 import { rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
@@ -36,9 +36,17 @@ function loadInitial<T>(options: JsonStoreOptions<T>): T {
   if (!existsSync(options.filePath)) {
     return clone(options.defaults)
   }
+  const preserveCorrupt = (): void => {
+    try {
+      if (!statSync(options.filePath).isFile()) return
+      renameSync(options.filePath, `${options.filePath}.corrupt-${Date.now()}`)
+      console.warn(`jsonStore: preserved corrupt file ${options.filePath}`)
+    } catch { /* best-effort */ }
+  }
   try {
     const parsed = JSON.parse(readFileSync(options.filePath, 'utf8')) as Partial<Envelope<unknown>>
     if (typeof parsed !== 'object' || parsed === null || !('data' in parsed)) {
+      preserveCorrupt()
       return clone(options.defaults)
     }
     const version = typeof parsed.schemaVersion === 'number' ? parsed.schemaVersion : 0
@@ -47,6 +55,7 @@ function loadInitial<T>(options: JsonStoreOptions<T>): T {
     }
     return options.decode ? options.decode(parsed.data) : parsed.data as T
   } catch {
+    preserveCorrupt()
     return clone(options.defaults)
   }
 }

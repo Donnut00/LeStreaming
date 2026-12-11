@@ -119,4 +119,22 @@ describe('jsonStore', () => {
     await store.flush()
     expect(JSON.parse(readFileSync(filePath, 'utf8')).data.count).toBe(4)
   })
+
+  it('preserves corrupt file as .corrupt-* before returning defaults and subsequent writes do not touch it (audit#2)', async () => {
+    const filePath = join(dir, 'library.json')
+    const junk = '{corrupt-junk!'
+    writeFileSync(filePath, junk, 'utf8')
+
+    const store = createJsonStore<SampleData>({ filePath, schemaVersion: 1, defaults: { count: 0, tags: [] }, debounceMs: 20 })
+    expect(store.get()).toEqual({ count: 0, tags: [] })
+
+    const corruptFiles = readdirSync(dir).filter((name) => name.startsWith('library.json.corrupt-'))
+    expect(corruptFiles).toHaveLength(1)
+    const corruptPath = join(dir, corruptFiles[0])
+    expect(readFileSync(corruptPath, 'utf8')).toBe(junk)
+
+    store.set({ count: 1, tags: ['fresh'] })
+    await store.flush()
+    expect(readFileSync(corruptPath, 'utf8')).toBe(junk)
+  })
 })
