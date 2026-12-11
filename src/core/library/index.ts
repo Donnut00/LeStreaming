@@ -98,11 +98,10 @@ const expandAliases = (data: LibraryData, seedIds: Iterable<string>): Set<string
   return all
 }
 
-export function createLibrary(deps: LibraryDeps) {
-  const { meta, changed, now = Date.now } = deps
+export function createLibraryFileStore(filePath: string): JsonStore<LibraryData> {
   let migratedRatings = false
-  const store = 'store' in deps ? deps.store : createJsonStore<LibraryData>({
-    filePath: deps.filePath,
+  const store = createJsonStore<LibraryData>({
+    filePath,
     schemaVersion: 1,
     defaults: blankLibrary(),
     decode: (raw) => {
@@ -123,6 +122,12 @@ export function createLibrary(deps: LibraryDeps) {
   })
   // Queue an atomic rewrite even when the user only reads their library.
   if (migratedRatings) store.set(store.get())
+  return store
+}
+
+export function createLibrary(deps: LibraryDeps) {
+  const { meta, changed, now = Date.now } = deps
+  const store = 'store' in deps ? deps.store : createLibraryFileStore(deps.filePath)
   const negativeAliases = new Map<string, number>()
   const inflightAliases = new Map<string, Promise<string | null>>()
   const commit = async (update: (data: LibraryData) => void, id?: string): Promise<LibraryData> => {

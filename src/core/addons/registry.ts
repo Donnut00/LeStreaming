@@ -26,18 +26,13 @@ export function supportsResource(addon: InstalledAddon, resource: AddonResource,
 
 const ENC = 'enc:'
 
-export function createAddonRegistry(deps: RegistryDeps): AddonRegistryService & {
-  toggle(id: string, enabled: boolean): Promise<InstalledAddon>
-  reorder(ids: string[]): Promise<InstalledAddon[]>
-  flush(): Promise<void>
-} {
-  const { fetchManifest, changed } = deps
-  const protect = 'crypto' in deps && deps.crypto?.isAvailable() ? deps.crypto : undefined
+export function createAddonFileStore(filePath: string, crypto?: SecretCrypto): JsonStore<InstalledAddon[] | null> {
+  const protect = crypto?.isAvailable() ? crypto : undefined
   let legacy = false
   // Ciphertext we could not decrypt (crypto unavailable/failed): kept verbatim so a save never destroys it.
   const locked = new Map<string, string>()
-  const store = 'store' in deps ? deps.store : createJsonStore<InstalledAddon[] | null>({
-    filePath: deps.filePath, defaults: null, schemaVersion: 2,
+  const store = createJsonStore<InstalledAddon[] | null>({
+    filePath, defaults: null, schemaVersion: 2,
     // v1 held plaintext URLs: accept them and rewrite encrypted below.
     migrate: (raw) => { legacy = true; return Array.isArray(raw) ? raw as InstalledAddon[] : null },
     encode: (addons) => addons ? addons.map((a) => {
@@ -54,6 +49,16 @@ export function createAddonRegistry(deps: RegistryDeps): AddonRegistryService & 
     })
   })
   if (legacy && protect && store.get() !== null) store.set(store.get())
+  return store
+}
+
+export function createAddonRegistry(deps: RegistryDeps): AddonRegistryService & {
+  toggle(id: string, enabled: boolean): Promise<InstalledAddon>
+  reorder(ids: string[]): Promise<InstalledAddon[]>
+  flush(): Promise<void>
+} {
+  const { fetchManifest, changed } = deps
+  const store = 'store' in deps ? deps.store : createAddonFileStore(deps.filePath, deps.crypto)
   const ready = store.get() !== null ? Promise.resolve() : Promise.all(seeds.map(async ({ url, fallback }, order): Promise<InstalledAddon> => {
     const manifest = url ? await fetchManifest(url, fallback.name).catch(() => fallback) : fallback
     return { id: manifest.id, manifestUrl: url, manifest, enabled: true, kind: url ? 'stremio' : 'native', order, configurable: Boolean(manifest.behaviorHints?.configurable) }
