@@ -468,14 +468,13 @@ export function PlayerOverlay(): JSX.Element {
           setOpenPanel(null)
           setCountdownSec(null)
           countdownRunningRef.current = false
-          markWatchedIfCreditsReached()
           await window.api.playerOpen(nextReq)
         },
         onFail: failResolution,
         onFinish: () => setResolvingEpisodeId(null)
       })
     },
-    [session, markWatchedIfCreditsReached]
+    [session]
   )
 
   const showNextEpisodeCard =
