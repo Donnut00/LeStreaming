@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Search as SearchIcon, SearchX } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { MetaPreview, SearchResults } from '@shared/types'
@@ -11,6 +11,10 @@ import { ErrorState } from '../components/ui/ErrorState'
 import { PeopleSection, peopleFirst } from './search/PeopleSection'
 
 const DEBOUNCE_MS = 400
+
+function looksLikePersonName(query: string): boolean {
+  return /^\p{L}{2,}(?:\s+\p{L}{2,})+$/u.test(query.trim())
+}
 
 function Grid({ title, items }: { title: string; items: MetaPreview[] }): JSX.Element | null {
   if (items.length === 0) return null
@@ -96,31 +100,42 @@ export function SearchPage(): JSX.Element {
   const hasPeople = people.some((p) => p.movies.length + p.series.length > 0)
   const empty = Boolean(results && !hasTitles && !hasPeople)
   const hasFailedProviders = Boolean(results?.failedProviders && results.failedProviders.length > 0)
+  const showTmdbHint = Boolean(
+    !loading &&
+      !error &&
+      results &&
+      results.people === undefined &&
+      (!hasTitles || looksLikePersonName(confirmedQuery))
+  )
 
   return (
     <div className="pb-8">
       <h1 className="mb-5 font-display text-[1.875rem] font-bold tracking-tight text-ink-primary">
         {it.search.title}
       </h1>
-      <div className="relative max-w-3xl">
-        <SearchIcon
-          className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-muted"
-          aria-hidden="true"
-        />
-        <input
-          ref={inputRef}
-          type="search"
-          name="q"
-          autoComplete="off"
-          spellCheck={false}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder={it.search.placeholder}
-          aria-label={it.search.title}
-          className="h-14 w-full rounded-lg border border-line-strong bg-panel pl-12 pr-4 text-lg text-ink-primary placeholder:text-ink-subtle transition duration-150 ease-out hover:border-white/25 focus:border-ink-primary focus:outline-none"
-        />
+      <div className="mb-8">
+        <div className="relative max-w-3xl">
+          <SearchIcon
+            className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-muted"
+            aria-hidden="true"
+          />
+          <input
+            ref={inputRef}
+            type="search"
+            name="q"
+            autoComplete="off"
+            spellCheck={false}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={it.search.placeholder}
+            aria-label={it.search.title}
+            className="h-14 w-full rounded-lg border border-line-strong bg-panel pl-12 pr-4 text-lg text-ink-primary placeholder:text-ink-subtle transition duration-150 ease-out hover:border-white/25 focus:border-ink-primary focus:outline-none"
+          />
+        </div>
+        {!results && !loading && !error && (
+          <p className="mt-2.5 text-sm text-ink-muted">{it.search.help}</p>
+        )}
       </div>
-      <p className="mb-8 mt-2.5 text-sm text-ink-muted">{it.search.help}</p>
 
       {loading && (
         <div
@@ -184,6 +199,18 @@ export function SearchPage(): JSX.Element {
           <Grid title={it.search.series} items={results.series} />
           {hasPeople && !peopleFirst(people, hasTitles) && <PeopleSection people={people} />}
         </>
+      )}
+      {showTmdbHint && (
+        <p className="mt-6 text-sm text-ink-muted">
+          {it.search.peopleNoTmdbHint}
+          <Link
+            to="/settings/addons/tmdb"
+            className="font-medium text-ink-primary underline decoration-line-strong underline-offset-4 hover:text-brand"
+          >
+            {it.search.peopleNoTmdbLink}
+          </Link>
+          .
+        </p>
       )}
     </div>
   )

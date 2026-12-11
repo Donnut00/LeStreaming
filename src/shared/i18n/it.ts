@@ -79,7 +79,9 @@ export const it = {
   search: {
     title: 'Cerca',
     placeholder: 'Scrivi il nome di un film o di una serie…',
-    help: 'Scrivi almeno due lettere. I risultati compaiono da soli.',
+    help: 'Cerca un titolo o un attore (almeno due lettere). I risultati compaiono da soli.',
+    peopleNoTmdbHint: 'Per cercare anche per attore o regista, aggiungi la chiave TMDB in ',
+    peopleNoTmdbLink: 'Impostazioni > Addon > TMDB',
     movies: 'Film',
     series: 'Serie',
     none: 'Nessun risultato',
