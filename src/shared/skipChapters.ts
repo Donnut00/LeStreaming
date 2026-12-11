@@ -14,6 +14,8 @@ export function detectChapterSegments(chapters: Chapter[], durationSec: number):
     const nextChapter = sorted[index + 1]?.timeSec
     for (const kind of ['recap', 'intro', 'credits'] as const) {
       if (!result[kind] && patterns[kind].test(chapter.title)) {
+        // shortcut: 50% duration cutoff for credits, upgrade if a title has mid-film credits
+        if (kind === 'credits' && startSec < durationSec * 0.5) continue
         // Intro/recap need a following chapter boundary so a single 'Introduction' chapter never skips to EOF.
         const rawEnd = kind === 'credits' ? (nextChapter ?? durationSec) : nextChapter
         if (rawEnd === undefined) break

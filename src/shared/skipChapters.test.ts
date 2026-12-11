@@ -15,3 +15,19 @@ test('requires a following chapter for intro/recap while allowing credits to end
     credits: { startSec: 5000, endSec: 5400 }
   })
 })
+
+test('ignores early Credits and Opening Credits while keeping real Credits near end', () => {
+  expect(detectChapterSegments([
+    { title: 'Intro', timeSec: 0 },
+    { title: 'Opening Credits', timeSec: 30 },
+    { title: 'Part 1', timeSec: 120 },
+    { title: 'Credits', timeSec: 5000 }
+  ], 5400)).toEqual({
+    intro: { startSec: 0, endSec: 30 },
+    credits: { startSec: 5000, endSec: 5400 }
+  })
+  expect(detectChapterSegments([
+    { title: 'Credits', timeSec: 0 },
+    { title: 'Part 1', timeSec: 120 }
+  ], 5400)).toEqual({})
+})
