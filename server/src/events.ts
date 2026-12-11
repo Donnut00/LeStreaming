@@ -3,9 +3,20 @@ import type { FastifyInstance } from 'fastify'
 import { userSession } from './auth'
 import { HttpError, type Deps } from './http'
 
+export type EventPublish = ((userId: string, sessionId: string, cursor: number) => void) & {
+  emit(userId: string, event: string, payload: unknown): void
+  publishSync(userId: string, sessionId: string, cursor: number, opts?: { fromRpc?: boolean }): void
+  onInvalidate(cb: (userId: string) => void): () => void
+  invalidate(userId: string): void
+}
+
+const MAX_QUEUED_EVENTS = 256
+
 // shortcut: in-memory pub/sub, single instance; use a shared bus before scaling out.
-export function registerEvents(app: FastifyInstance, deps: Deps) {
-  const users = new Map<string, Set<{ sessionId: string; send: (cursor: number) => void; close: () => void }>>()
+export function registerEvents(app: FastifyInstance, deps: Deps): EventPublish {
+  const users = new Map<string, Set<{ sessionId: string; sendSync: (cursor: number) => void; sendEvent: (event: string, data: unknown) => void; close: () => void }>>()
+  const invalidators = new Set<(userId: string) => void>()
+
   app.get('/api/events', { exposeHeadRoute: false }, async (request, reply) => {
     const { user, id, client } = await userSession(deps, request, reply)
     if (client !== 'web') throw new HttpError(403)
@@ -18,20 +29,41 @@ export function registerEvents(app: FastifyInstance, deps: Deps) {
     }
     let pending = false
     let cursor = 0
-    async function flush() {
+    const queue: Array<{ event: string; data: unknown }> = []
+    async function flush(keepAlive = false) {
       if (pending || connection.destroyed) return
+      if (!keepAlive && !cursor && !queue.length) return
       pending = true
       try {
         const active = await deps.db.query(`SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
           WHERE s.id=$1 AND s.user_id=$2 AND s.expires_at>now() AND NOT u.disabled`, [id, user.id])
         if (!active.rowCount) return close()
-        const frame = cursor ? `event: sync:changed\ndata: ${JSON.stringify({ cursor })}\n\n` : ': keep-alive\n\n'
-        cursor = 0
-        if (!stream.write(frame)) close()
+        while (!connection.destroyed && (cursor || queue.length || keepAlive)) {
+          if (cursor) {
+            const c = cursor
+            cursor = 0
+            if (!stream.write(`event: sync:changed\ndata: ${JSON.stringify({ cursor: c })}\n\n`)) return close()
+          } else if (queue.length) {
+            const next = queue.shift()!
+            if (!stream.write(`event: ${next.event}\ndata: ${JSON.stringify(next.data)}\n\n`)) return close()
+          } else if (keepAlive) {
+            keepAlive = false
+            if (!stream.write(': keep-alive\n\n')) return close()
+          }
+        }
       } catch { close() } finally { pending = false }
     }
-    const socket = { sessionId: id, send: (value: number) => { cursor = Math.max(cursor, value); void flush() }, close }
-    const timer = setInterval(() => { void flush() }, 15_000)
+    const socket = {
+      sessionId: id,
+      sendSync: (value: number) => { cursor = Math.max(cursor, value); void flush() },
+      sendEvent: (event: string, data: unknown) => {
+        if (queue.length >= MAX_QUEUED_EVENTS) return close()
+        queue.push({ event, data })
+        void flush()
+      },
+      close
+    }
+    const timer = setInterval(() => { void flush(true) }, 15_000)
     sockets.add(socket)
     connection.once('close', () => {
       clearInterval(timer)
@@ -46,7 +78,25 @@ export function registerEvents(app: FastifyInstance, deps: Deps) {
   app.addHook('preClose', async () => {
     for (const sockets of users.values()) for (const socket of sockets) socket.close()
   })
-  return (userId: string, sessionId: string, cursor: number) => {
-    for (const socket of users.get(userId) ?? []) if (socket.sessionId !== sessionId) socket.send(cursor)
+
+  const invalidate = (userId: string) => {
+    for (const cb of invalidators) cb(userId)
   }
+  const publishSync = (userId: string, sessionId: string, cursor: number, opts?: { fromRpc?: boolean }) => {
+    if (!opts?.fromRpc) invalidate(userId)
+    for (const socket of users.get(userId) ?? []) if (socket.sessionId !== sessionId) socket.sendSync(cursor)
+  }
+  const publish = ((userId: string, sessionId: string, cursor: number) => {
+    publishSync(userId, sessionId, cursor)
+  }) as EventPublish
+  publish.emit = (userId: string, event: string, payload: unknown) => {
+    for (const socket of users.get(userId) ?? []) socket.sendEvent(event, payload)
+  }
+  publish.publishSync = publishSync
+  publish.onInvalidate = (cb: (userId: string) => void) => {
+    invalidators.add(cb)
+    return () => { invalidators.delete(cb) }
+  }
+  publish.invalidate = invalidate
+  return publish
 }
