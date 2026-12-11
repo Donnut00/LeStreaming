@@ -33,6 +33,8 @@ import type {
   Watched,
   WatchLaterItem
 } from './types'
+import type { AuthState, FirstLoginChoice, LoginInput, LoginResult, LogoutResult } from './account'
+import type { SecretMasked, SyncStatus } from './sync'
 
 /**
  * Complete typed invoke-style IPC API between renderer and main process.
@@ -167,6 +169,26 @@ export interface LeApi {
   /** Owner: WP3. Current session (used by the overlay route at mount), or null. */
   playerGetSession(): Promise<PlayRequest | null>
 
+  // --- Account & sync (accounts-web). Desktop: main process talks to the server; web: same calls over HTTP. ---
+  /** Current login state (desktop: restored from the safeStorage session even when offline). */
+  authGetState(): Promise<AuthState>
+  /** Log in against the server. Desktop stores a revocable session token with safeStorage. */
+  authLogin(input: LoginInput): Promise<LoginResult>
+  /** Desktop only, after the first login on a PC that has local data. */
+  authFirstLoginChoice(choice: FirstLoginChoice): Promise<void>
+  /** Invalidate the session on the server and wipe the local copy. Refuses when changes are pending unless force. */
+  authLogout(force?: boolean): Promise<LogoutResult>
+  /** Discreet online/offline/pending indicator. */
+  syncGetStatus(): Promise<SyncStatus>
+  /** Try to sync now (also runs periodically with backoff, at startup and on resume). */
+  syncNow(): Promise<SyncStatus>
+  /** Masked secrets as stored on the account (never plain). */
+  secretsListMasked(): Promise<SecretMasked[]>
+  /** Same as addonsProvisionAioStreams but with the parsed JSON (web upload; no file path). */
+  addonsProvisionAioStreamsJson(config: unknown): Promise<AioStreamsState>
+  /** Same as addonsImportKeysFromAioMetadata but with the parsed JSON. */
+  addonsImportKeysFromAioMetadataJson(config: unknown): Promise<AioImportResult>
+
   // --- Dialogs (WP0) ---
   /** Owner: WP0. Open a native OS file picker and return the selected file path or null. */
   dialogsOpenFile(options?: OpenFileOptions): Promise<string | null>
@@ -223,6 +245,15 @@ export const LE_API_METHODS: readonly LeApiMethod[] = [
   'playerCommand',
   'playerClose',
   'playerGetSession',
+  'authGetState',
+  'authLogin',
+  'authFirstLoginChoice',
+  'authLogout',
+  'syncGetStatus',
+  'syncNow',
+  'secretsListMasked',
+  'addonsProvisionAioStreamsJson',
+  'addonsImportKeysFromAioMetadataJson',
   'dialogsOpenFile'
 ] as const
 
@@ -258,6 +289,12 @@ export interface LeEvents {
   'library:changed': { metaId?: string }
   /** Owner: WP1/WP2. Installed addons or their configuration changed. */
   'addons:changed': Record<string, never>
+  /** accounts-web: login state changed (login, logout, session revoked by admin). */
+  'auth:changed': AuthState
+  /** accounts-web: sync indicator changed. */
+  'sync:status': SyncStatus
+  /** accounts-web: records pulled from the server changed settings (renderer reloads settings). */
+  'settings:changed': Record<string, never>
 }
 
 export type LeEventName = keyof LeEvents
@@ -267,7 +304,10 @@ export const LE_EVENT_NAMES: readonly LeEventName[] = [
   'player:state',
   'player:ended',
   'library:changed',
-  'addons:changed'
+  'addons:changed',
+  'auth:changed',
+  'sync:status',
+  'settings:changed'
 ] as const
 
 export interface WindowApi extends LeApi {
