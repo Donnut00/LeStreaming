@@ -12,6 +12,7 @@ export function deepMerge<T>(base: T, patch: DeepPartial<T> | Partial<T>): T {
   const patchRecord = patch as Record<string, unknown>
   const result: Record<string, unknown> = { ...base }
   for (const key of Object.keys(patchRecord)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue
     const patchVal = patchRecord[key]
     if (patchVal === undefined) continue
     const baseVal = result[key]

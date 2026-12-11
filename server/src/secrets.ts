@@ -11,7 +11,7 @@ const secretBody = z.object({ value: text(32 * 1024) })
 interface SecretRow extends ReturnType<typeof encrypt> { name: string; last4: string; updated_at: Date }
 const aad = (userId: string, name: string) => `${userId}|${name}`
 
-export function registerSecrets(app: FastifyInstance, deps: Deps) {
+export function registerSecrets(app: FastifyInstance, deps: Deps, onChange?: (userId: string) => void) {
   const { db, config } = deps
   app.get('/api/secrets', async (request, reply): Promise<SecretMasked[]> => {
     const { user } = await userSession(deps, request, reply)
@@ -36,6 +36,7 @@ export function registerSecrets(app: FastifyInstance, deps: Deps) {
     await db.query(`INSERT INTO secrets (user_id,name,ciphertext,iv,tag,last4) VALUES ($1,$2,$3,$4,$5,$6)
       ON CONFLICT (user_id,name) DO UPDATE SET ciphertext=excluded.ciphertext,iv=excluded.iv,tag=excluded.tag,last4=excluded.last4,updated_at=now()`,
     [user.id, name, ciphertext, iv, tag, last4])
+    onChange?.(user.id)
     return reply.code(204).send()
   })
 
@@ -43,6 +44,7 @@ export function registerSecrets(app: FastifyInstance, deps: Deps) {
     const { user } = await userSession(deps, request, reply)
     const { name } = parse(nameParams, request.params)
     await db.query('DELETE FROM secrets WHERE user_id=$1 AND name=$2', [user.id, name])
+    onChange?.(user.id)
     return reply.code(204).send()
   })
 }

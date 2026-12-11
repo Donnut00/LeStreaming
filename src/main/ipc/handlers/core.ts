@@ -1,4 +1,5 @@
 import { dialog } from 'electron'
+import { createSettingsSecretHandlers } from '@core/compose'
 import type { SecretStore } from '@core/store/secrets'
 import type { SettingsStore } from '@core/store/settings'
 import type { PartialLeApiHandlers } from '../registry'
@@ -10,11 +11,7 @@ export interface CoreHandlerDeps {
 
 export function createCoreHandlers(deps: CoreHandlerDeps): PartialLeApiHandlers {
   return {
-    settingsGet: async () => deps.settings.get(),
-    settingsUpdate: async (patch) => deps.settings.update(patch),
-    secretsSet: async (key, value) => deps.secrets.set(key, value),
-    secretsHas: async (key) => deps.secrets.has(key),
-    secretsClear: async (key) => deps.secrets.clear(key),
+    ...createSettingsSecretHandlers(deps),
     dialogsOpenFile: async (options) => {
       const result = await dialog.showOpenDialog({
         title: options?.title,
