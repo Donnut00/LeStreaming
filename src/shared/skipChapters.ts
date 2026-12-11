@@ -11,12 +11,16 @@ export function detectChapterSegments(chapters: Chapter[], durationSec: number):
   const result: SkipSegments = {}
   for (const [index, chapter] of sorted.entries()) {
     const startSec = Math.max(0, chapter.timeSec)
-    const next = sorted[index + 1]?.timeSec ?? durationSec
-    const endSec = durationSec > 0 ? Math.min(next, durationSec) : next
-    if (!Number.isFinite(endSec) || endSec <= startSec) continue
+    const nextChapter = sorted[index + 1]?.timeSec
     for (const kind of ['recap', 'intro', 'credits'] as const) {
       if (!result[kind] && patterns[kind].test(chapter.title)) {
-        result[kind] = { startSec, endSec }
+        // Intro/recap need a following chapter boundary so a single 'Introduction' chapter never skips to EOF.
+        const rawEnd = kind === 'credits' ? (nextChapter ?? durationSec) : nextChapter
+        if (rawEnd === undefined) break
+        const endSec = durationSec > 0 ? Math.min(rawEnd, durationSec) : rawEnd
+        if (Number.isFinite(endSec) && endSec > startSec) {
+          result[kind] = { startSec, endSec }
+        }
         break
       }
     }
