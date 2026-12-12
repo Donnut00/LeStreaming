@@ -6,5 +6,5 @@ export default defineConfig({
     '@shared': fileURLToPath(new URL('../src/shared', import.meta.url)),
     '@core': fileURLToPath(new URL('../src/core', import.meta.url))
   } },
-  test: { include: ['test/**/*.test.ts'], globalSetup: './test/postgres.ts' }
+  test: { fileParallelism: false, include: ['test/**/*.test.ts'], globalSetup: './test/postgres.ts' }
 })

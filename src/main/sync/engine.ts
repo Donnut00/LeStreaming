@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
-import type { AccountUser, AuthState, FirstLoginChoice, LoginInput, LoginResult, LogoutResult } from '@shared/account'
+import { passwordChangeError, type AccountActionResult, type AccountUser, type AuthState, FirstLoginChoice, LoginInput, LoginResult, LogoutResult } from '@shared/account'
+import { it } from '@shared/i18n/it'
 import type { LeEventName, LeEvents } from '@shared/ipc'
 import type { PullResponse, PushOp, PushResponse, SecretMasked, SyncRecord, SyncStatus } from '@shared/sync'
 import type { SecretCrypto } from '@core/store/secrets'
@@ -17,6 +18,8 @@ const POLL_INTERVAL_MS = 60_000
 const PULL_LIMIT = 500
 
 class UnauthorizedError extends Error {}
+const NEEDS_INTERNET = 'Serve la connessione a internet'
+const TOO_MANY = 'Troppi tentativi: riprova tra qualche minuto'
 
 function itemTimestamp(entry: RecordEntry, fallback: number): number {
   const v = entry.value as Record<string, unknown> | null
@@ -55,6 +58,9 @@ export interface SyncEngine {
   authLogin(input: LoginInput): Promise<DesktopLoginResult>
   authFirstLoginChoice(choice: FirstLoginChoice): Promise<void>
   authLogout(force?: boolean): Promise<LogoutResult>
+  accountSetAvatar(bytes: Uint8Array, mime: string): Promise<AccountActionResult>
+  accountRemoveAvatar(): Promise<AccountActionResult>
+  accountChangePassword(current: string, next: string, confirm: string): Promise<AccountActionResult>
   syncGetStatus(): SyncStatus
   syncNow(): Promise<SyncStatus>
   secretsListMasked(): Promise<SecretMasked[]>
@@ -134,7 +140,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const apiFetch = async (g: number, path: string, init: RequestInit = {}, auth = true): Promise<Response> => {
     checkSession(g)
     const headers = new Headers(init.headers)
-    if (init.body !== undefined) headers.set('content-type', 'application/json')
+    if (init.body !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json')
     if (auth) {
       const token = account.getToken()
       if (!token) throw new UnauthorizedError()
@@ -158,6 +164,43 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const body = await resp.json() as T
     checkSession(g)
     return body
+  }
+
+  /** Re-reads the profile; downloads the avatar only when its version changed (works across devices). */
+  const refreshProfile = async (g: number): Promise<void> => {
+    const { user } = await getJson<{ user: AccountUser }>(g, '/auth/me')
+    const before = account.getUser()
+    if (user.id !== before?.id) throw new UnauthorizedError()
+    const version = user.avatarVersion ?? 0
+    let avatar: { version: number; dataUrl: string } | undefined
+    if (version && version !== account.getAvatarVersion()) {
+      const resp = await apiFetch(g, '/account/avatar')
+      if (resp.ok) avatar = { version, dataUrl: `data:image/webp;base64,${Buffer.from(await resp.arrayBuffer()).toString('base64')}` }
+    }
+    checkSession(g)
+    await account.setUser(user)
+    if (avatar || (!version && account.getAvatarVersion())) await account.setAvatar(avatar)
+    checkSession(g)
+    const next = account.getUser()
+    if (JSON.stringify(before) !== JSON.stringify(next)) emit('auth:changed', authState(next!, false))
+  }
+
+  /** Online-only account call: maps failures to Italian messages, never queues. */
+  const accountCall = async (path: string, init: RequestInit, errors: Record<string, string>, refresh: boolean): Promise<AccountActionResult> => {
+    const g = generation
+    if (!account.getToken() || changingAccount) return { ok: false, error: NEEDS_INTERNET }
+    try {
+      const resp = await apiFetch(g, path, init)
+      if (!resp.ok) {
+        const code = ((await resp.json().catch(() => ({}))) as { error?: string }).error ?? ''
+        return { ok: false, error: errors[code] ?? errors[`http-${resp.status}`] ?? 'Operazione non riuscita. Riprova tra poco.' }
+      }
+      if (refresh) await refreshProfile(g).catch(() => undefined)
+      return { ok: true }
+    } catch (err) {
+      if (err instanceof UnauthorizedError) { await handleUnauthorized(g); return { ok: false, error: it.account.sessionEnded } }
+      return { ok: false, error: NEEDS_INTERNET }
+    }
   }
 
   const handleUnauthorized = async (g: number): Promise<void> => {
@@ -355,6 +398,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       checkSession(g)
       if (!outbox.count()) await pullRemote(g, report)
       checkSession(g)
+      await refreshProfile(g).catch((err) => { if (err instanceof UnauthorizedError) throw err })
+      checkSession(g)
       sessionVerified = true
       backoffAttempt = 0
       const at = now()
@@ -405,13 +450,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (!account.getToken() || !user || changingAccount) return { status: 'logged-out' }
       if (sessionVerified) return authState(user, status.phase === 'offline')
       try {
-        const data = await getJson<{ user: AccountUser }>(g, '/auth/me')
-        checkSession(g)
-        if (data.user.id !== user.id) throw new UnauthorizedError()
-        await account.setUser(data.user)
-        checkSession(g)
+        await refreshProfile(g)
         sessionVerified = true
-        return authState(data.user, false)
+        return authState(account.getUser()!, false)
       } catch (err) {
         if (g !== generation) {
           const active = account.getUser()
@@ -530,6 +571,16 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       } finally { changingAccount = false }
       await revoke
       return { ok: true }
+    },
+
+    accountSetAvatar: (bytes, mime) => accountCall('/account/avatar', { method: 'PUT', body: bytes as BodyInit, headers: { 'content-type': mime } },
+      { 'http-413': 'L’immagine è troppo grande (massimo 5 MB)', 'http-415': 'Scegli un’immagine JPG, PNG o WebP', 'http-400': 'Questa immagine non si può usare', 'http-429': TOO_MANY }, true),
+    accountRemoveAvatar: () => accountCall('/account/avatar', { method: 'DELETE' }, {}, true),
+    async accountChangePassword(current, next, confirm) {
+      const invalid = passwordChangeError(current, next, confirm)
+      if (invalid) return { ok: false, error: invalid }
+      return accountCall('/auth/password', { method: 'POST', body: JSON.stringify({ currentPassword: current, newPassword: next }) },
+        { 'current-password-wrong': 'Password attuale errata', 'same-password': 'La nuova password deve essere diversa da quella attuale', 'http-429': TOO_MANY }, false)
     },
 
     syncGetStatus: () => ({ ...status, pending: outbox.count() }),
