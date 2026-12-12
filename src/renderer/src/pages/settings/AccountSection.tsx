@@ -101,7 +101,7 @@ function PasswordForm(): JSX.Element {
   }
   const type = show ? 'text' : 'password'
   return (
-    <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-4 rounded-xl border border-line bg-panel px-5 py-4">
+    <form onSubmit={(e) => void submit(e)} className="flex max-w-xl flex-col gap-4 rounded-xl border border-line bg-panel px-5 py-4">
       <h3 className="text-lg font-semibold text-ink-primary">{t.passwordTitle}</h3>
       {([['current', t.passwordCurrent, 'current-password'], ['next', t.passwordNew, 'new-password'], ['confirm', t.passwordConfirm, 'new-password']] as const).map(([k, label, ac]) => (
         <label key={k} className="flex flex-col gap-1.5 text-base font-medium text-ink-primary">

@@ -511,6 +511,7 @@ export const it = {
     menuLabel: (name: string) => `Account di ${name}`,
     settings: 'Impostazioni',
     settingsAccount: 'Impostazioni account',
+    settingsTab: 'Il mio profilo',
     settingsAccountIntro: 'Immagine del profilo e password del tuo account.',
     avatarTitle: 'Immagine del profilo',
     avatarHelp: 'Scegli una foto (JPG, PNG o WebP, massimo 5 MB). Viene mostrata al centro, in un cerchio.',

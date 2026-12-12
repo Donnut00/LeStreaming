@@ -20,7 +20,7 @@ const MENU = [
   { to: 'languages', label: it.settings.languages, icon: Languages },
   { to: 'debrid', label: it.settings.debrid, icon: WalletCards },
   { to: 'addons', label: it.settings.addons, icon: Puzzle },
-  { to: 'account', label: it.account.settingsAccount, icon: UserRound },
+  { to: 'account', label: it.account.settingsTab, icon: UserRound },
   { to: 'about', label: it.settings.about, icon: Info }
 ] as const
 
