@@ -686,6 +686,13 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     })
   }
 
+  // A newly selected embedded track has no packets in the demuxer cache; mpv's own refresh
+  // re-reads from far back (slow on a 4K remux over the network), so seek in place to read fresh data now.
+  const reloadAtCurrentPosition = async (ipc: MpvIpcClient): Promise<void> => {
+    const pos = await ipc.getProperty<number>('time-pos').catch(() => null)
+    if (typeof pos === 'number' && Number.isFinite(pos)) await ipc.command(['seek', pos, 'absolute+exact'])
+  }
+
   const command = async (cmd: PlayerCommand): Promise<void> => {
     switch (cmd.type) {
       case 'toggleFullscreen': {
@@ -745,9 +752,11 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
         break
       case 'setAudioTrack':
         await ipc.setProperty('aid', cmd.aid === null ? 'no' : cmd.aid)
+        if (cmd.aid !== null) await reloadAtCurrentPosition(ipc)
         break
       case 'setSubTrack':
         await ipc.setProperty('sid', cmd.sid === null ? 'no' : cmd.sid)
+        if (cmd.sid !== null) await reloadAtCurrentPosition(ipc)
         break
       case 'addExternalSub': {
         if (!isHttpUrl(cmd.url)) {
