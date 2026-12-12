@@ -1,4 +1,4 @@
-# LeStreaming accounts, web version and admin panel — architecture (contract)
+# LeStreaming accounts and admin panel — architecture (contract)
 
 Branch `feature/accounts-web`. This file is the contract every work package follows. Types: `src/shared/account.ts`, `src/shared/sync.ts`, `src/shared/ipc.ts` (LeApi additions under "Account & sync").
 
@@ -25,7 +25,7 @@ Rule: src/core must not import `electron`. Stores/secrets/fetch are injected (th
 
 ## Data model (Postgres)
 - `users(id uuid pk, username citext unique, display_name, password_hash argon2id, disabled bool, created_at, updated_at)`
-- `sessions(id uuid pk, user_id fk, token_hash bytea unique /*sha256 of random 32B*/, client 'web'|'desktop', device_name, created_at, last_seen_at, expires_at, ip, user_agent)`
+- `sessions(id uuid pk, user_id fk, token_hash bytea unique /*sha256 of random 32B*/, client 'web'|'desktop' /* legacy schema; new sessions are desktop only */, device_name, created_at, last_seen_at, expires_at, ip, user_agent)`
 - `records(user_id fk, collection text, key text, value jsonb, deleted bool, version bigint /*global sequence*/, client_updated_at bigint, updated_at timestamptz, pk(user_id, collection, key))` + index (user_id, version)
 - `record_conflicts(id, user_id, collection, key, losing_value jsonb, losing_client_updated_at, created_at)` — kept 30 days
 - `applied_ops(user_id, op_id, pk(user_id, op_id), created_at)` — idempotent push, kept 30 days
@@ -34,7 +34,7 @@ Rule: src/core must not import `electron`. Stores/secrets/fetch are injected (th
 - `access_log(id, at, actor_kind 'user'|'admin', username_attempted, ip, action, success)` — kept 90 days
 - Migrations: plain numbered SQL files in `server/migrations`, applied at startup in a transaction.
 
-## Sync protocol (desktop and web)
+## Sync protocol (desktop)
 - Records = (collection, key) -> value; see `SYNC_COLLECTIONS` for key formats. Settings are one record per leaf field, so "last write wins per field". Library items are one record each, so additions from two devices merge naturally.
 - Push `POST /api/sync/push {ops}`: per op, if `opId` already applied -> `duplicate`. Else compare with the stored record: higher `clientUpdatedAt` wins (tie -> server). Loser goes to `record_conflicts`. Winner gets a new global `version`. Response: per-op result + cursor.
 - Pull `GET /api/sync/pull?since=<cursor>&limit=500` -> records with version > cursor (tombstones included).
@@ -46,17 +46,14 @@ Rule: src/core must not import `electron`. Stores/secrets/fetch are injected (th
 
 ## Secrets
 - Kinds as today (`SecretKey`: debrid keys, TMDB, Trakt tokens, OpenSubtitles, AIOStreams uuid/password, addon manifest URLs that embed keys).
-- Server: encrypted at rest; any client gets masked values (`••••1234`) from `GET /api/secrets`. Plain values: `GET /api/secrets/plain` only for `client='desktop'` sessions, consumed by the desktop main process (stored locally with safeStorage). Web never receives plain secrets: the server uses them itself when running LeApi methods.
+- Server: encrypted at rest; desktop gets masked values (`••••1234`) from `GET /api/secrets`. Plain values from `GET /api/secrets/plain` are consumed by the desktop main process (stored locally with safeStorage).
 - Never logged; redaction as today (redact.ts) on server logs too.
 
 ## HTTP API (`https://bunker.arsenale.uk/api`)
-- `POST /auth/login {username,password,client,deviceName}` -> web: Set-Cookie `__Host-ls_session` (HttpOnly, Secure, SameSite=Strict, Path=/); desktop: `{token}`. Generic error. Rate limit: 10/min per IP, lock user 15 min after 5 failures (in-memory + access_log; `// shortcut: in-memory limiter, single instance`).
+- `POST /auth/login {username,password,client:'desktop',deviceName}` -> `{token}`. Generic credential errors. Rate limit: 10/min per IP, lock user 15 min after 5 failures (in-memory + access_log; `// shortcut: in-memory limiter, single instance`).
 - `POST /auth/logout`, `GET /auth/me`
 - `GET /sync/pull`, `POST /sync/push`, `GET /secrets`, `PUT /secrets/:name`, `DELETE /secrets/:name`, `GET /secrets/plain` (desktop)
-- `POST /rpc/:method {args: unknown[]}` (web sessions): runs the LeApi method server-side for that user with per-user stores (records-backed) and the user's secrets. Allowed list = LE_API_METHODS minus player*, dialogsOpenFile, auth*, sync*, addonsOpenTorrentioConfigurator, addonsProvisionAioStreams/addonsImportKeysFromAioMetadata (path versions), addonsFindAioStreamsExport, secretsListMasked. Web uses the *Json variants.
-- `GET /events` (SSE, web): library:changed, addons:changed, settings:changed, auth:changed, streams:partial. Desktop uses 60 s polling instead of SSE (`// shortcut: desktop polls every 60 s instead of maintaining an SSE connection; upgrade to SSE if sub-minute desktop sync is needed`).
-- `GET /stream-check?url=` not needed: the browser plays debrid links directly.
-- Auth: cookie (web) or `Authorization: Bearer <token>` (desktop). CSRF: SameSite=Strict + `Origin` must equal the site origin for cookie requests + header `X-LeStreaming: 1` on non-GET.
+- Auth: desktop user requests use an `Authorization: Bearer` token. Admin cookie mutations require the exact admin `Origin` and `X-LeStreaming: 1`.
 - Headers on every response: CSP (`default-src 'self'; img-src 'self' https: data:; media-src https: blob:; connect-src 'self'; frame-ancestors 'none'`), HSTS (1 year), X-Content-Type-Options, Referrer-Policy no-referrer.
 
 ## Admin (`https://admin.arsenale.uk`, same server, Host-based routing)

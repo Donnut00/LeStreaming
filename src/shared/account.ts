@@ -1,4 +1,4 @@
-/** Account/auth contract shared by desktop, web renderer and server. See docs/ARCHITECTURE-accounts.md. */
+/** Account/auth contract shared by desktop and server. See docs/ARCHITECTURE-accounts.md. */
 
 export interface AccountUser {
   id: string

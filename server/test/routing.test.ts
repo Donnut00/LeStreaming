@@ -47,12 +47,12 @@ test('isolates hosts and sets security headers even on rejected requests', async
   }
 })
 
-test('rejects cookie mutations without both exact origin and marker', async () => {
+test('rejects old user cookie mutations regardless of origin and marker', async () => {
   const app = createApp(db, cfg)
   try {
     for (const headers of [{ origin: 'https://evil.test', 'x-lestreaming': '1' }, { origin: 'https://app.test' }]) {
       const reply = await app.inject({ method: 'POST', url: '/api/auth/logout', headers: { host: 'app.test', ...headers }, cookies: { '__Host-ls_session': 'fake' } })
-      expect(reply.statusCode).toBe(403)
+      expect(reply.statusCode).toBe(401)
     }
   } finally { await app.close() }
 })

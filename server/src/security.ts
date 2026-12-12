@@ -4,9 +4,7 @@ import { Algorithm, hash, verify } from '@node-rs/argon2'
 import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
 
-export const WEB_COOKIE = '__Host-ls_session'
 export const ADMIN_COOKIE = '__Host-ls_admin'
-export const WEB_AGE = 30 * 24 * 60 * 60
 export const ADMIN_IDLE = 30 * 60
 export const cookieFlags = { httpOnly: true, secure: true, sameSite: 'strict', path: '/' } as const
 

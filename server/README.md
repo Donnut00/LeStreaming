@@ -2,7 +2,7 @@
 
 Public host (`PUBLIC_ORIGIN`):
 
-- `POST /api/auth/login` takes `{ username, password, client, deviceName? }`; returns `{ user, accountIsEmpty }` plus `token` for desktop only. Desktop sends that token as `Authorization: Bearer …`; web gets an HttpOnly cookie. `GET /api/auth/me` returns `{ user }`; `POST /api/auth/logout` returns 204.
+- `POST /api/auth/login` takes `{ username, password, client: 'desktop', deviceName? }`; returns `{ user, accountIsEmpty, token }`. Desktop sends the token in the `Authorization: Bearer` header. `GET /api/auth/me` returns `{ user }`; `POST /api/auth/logout` returns 204.
 - `PUT /api/secrets/:name` takes `{ value: string }`; `PUT` and `DELETE` return 204. `GET /api/secrets` returns `SecretMasked[]`; `GET /api/secrets/plain` returns a `{ [name]: value }` object for desktop sessions only. URI-encode names in paths.
 - Push/pull use `src/shared/sync.ts`. Push accepts up to 16 MiB per HTTP request; split larger batches. Retries must keep each op's ID and target together.
 
@@ -21,4 +21,4 @@ Admin host (`ADMIN_ORIGIN`): all paths below use `/admin-api`.
 | `GET /users/:id/sessions`, `DELETE /users/:id/sessions/:sessionId` | Array of active session metadata, or 204 |
 | `GET /access-log?limit=100` | Most recent entries first; `limit` is capped at 500 |
 
-Usernames are case-insensitive ASCII letters, digits, `.`, `_` or `-` (1–64 characters). Browser mutations with cookies and admin login require the exact matching `Origin` and `X-LeStreaming: 1`.
+Usernames are case-insensitive ASCII letters, digits, `.`, `_` or `-` (1–64 characters). Admin cookie mutations and admin login require the exact matching `Origin` and `X-LeStreaming: 1`.
