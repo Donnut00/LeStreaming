@@ -120,6 +120,10 @@ function isDangerousHeader(name: string, exact: ReadonlySet<string>): boolean {
   return exact.has(lower) || STRIPPED_OUTBOUND_PREFIXES.some((p) => lower.startsWith(p))
 }
 
+function hasControlChar(s: string): boolean {
+  return s.includes('\r') || s.includes('\n') || s.includes('\0')
+}
+
 export function sanitizeAddonHeaders(headers?: HeadersInit): Record<string, string> {
   const clean: Record<string, string> = {}
   if (!headers) return clean
@@ -129,7 +133,7 @@ export function sanitizeAddonHeaders(headers?: HeadersInit): Record<string, stri
       ? headers
       : Object.entries(headers)
   for (const [key, value] of entries) {
-    if (typeof value !== 'string' || /[\x0d\x0a\x00]/.test(key) || /[\x0d\x0a\x00]/.test(value)) continue
+    if (typeof value !== 'string' || hasControlChar(key) || hasControlChar(value)) continue
     if (isDangerousHeader(key, STRIPPED_ADDON_EXACT)) continue
     clean[key] = value
   }
@@ -145,7 +149,7 @@ function stripTransportHeaders(headers?: HeadersInit, exact: ReadonlySet<string>
       ? headers
       : Object.entries(headers)
   for (const [key, value] of entries) {
-    if (typeof value !== 'string' || /[\x0d\x0a\x00]/.test(key) || /[\x0d\x0a\x00]/.test(value)) continue
+    if (typeof value !== 'string' || hasControlChar(key) || hasControlChar(value)) continue
     if (isDangerousHeader(key, exact)) continue
     out[key] = value
   }

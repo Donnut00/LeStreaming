@@ -272,7 +272,7 @@ test('migrates ElfHosted install with skipped Torrentio, deletes old user best-e
     })
 
     test('rejects non-allow-listed instance origins when allowedOrigins is configured (sec#2)', async () => {
-    let settings = structuredClone(DEFAULT_SETTINGS)
+    const settings = structuredClone(DEFAULT_SETTINGS)
     settings.aiostreams.instance = 'https://evil-aio.test'
     const fetcher = vi.fn(async () => new Response('should-not-run'))
     const aio = createAioStreams({
