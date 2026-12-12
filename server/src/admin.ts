@@ -95,51 +95,56 @@ export function registerAdmin(app: FastifyInstance, { db, config }: Deps, dummyH
     return { user: managed(row) }
   })
   app.post('/admin-api/users', async (request, reply) => {
-    await session(request, reply)
+    const current = await session(request, reply)
     const { username, displayName } = parse(userFields, request.body)
     const password = temporaryPassword()
     const hash = await hashPassword(password)
     const { rows: [row] } = await db.query<ManagedUser>(`INSERT INTO users (username,display_name,password_hash)
       VALUES ($1,$2,$3) ON CONFLICT (username) DO NOTHING RETURNING ${userColumns}`, [username, displayName, hash])
     if (!row) throw new HttpError(409)
+    await access(db, request, 'admin', current.username, 'user:create', true, config.trustedProxyCidrs)
     return reply.code(201).send({ user: managed(row), temporaryPassword: password })
   })
   app.patch('/admin-api/users/:id', async (request, reply) => {
-    await session(request, reply)
+    const current = await session(request, reply)
     const { id } = parse(userParams, request.params)
     const { username, displayName } = parse(userPatch, request.body)
     const { rows: [row] } = await db.query<ManagedUser>(`UPDATE users SET username=coalesce($2,username),
       display_name=coalesce($3,display_name),updated_at=now() WHERE id=$1 RETURNING ${userColumns}`, [id, username, displayName])
     if (!row) throw new HttpError(404)
+    await access(db, request, 'admin', current.username, 'user:update', true, config.trustedProxyCidrs)
     return { user: managed(row) }
   })
   app.post('/admin-api/users/:id/reset-password', async (request, reply) => {
-    await session(request, reply)
+    const current = await session(request, reply)
     const { id } = parse(userParams, request.params)
     const password = temporaryPassword()
     const hash = await hashPassword(password)
     await transaction(db, async tx => {
       if (!(await tx.query('UPDATE users SET password_hash=$2,updated_at=now() WHERE id=$1', [id, hash])).rowCount) throw new HttpError(404)
       await tx.query('DELETE FROM sessions WHERE user_id=$1', [id])
+      await access(tx, request, 'admin', current.username, 'user:reset-password', true, config.trustedProxyCidrs)
     })
     return { temporaryPassword: password }
   })
   for (const action of ['disable', 'enable'] as const) {
     app.post(`/admin-api/users/:id/${action}`, async (request, reply) => {
-      await session(request, reply)
+      const current = await session(request, reply)
       const { id } = parse(userParams, request.params)
       await transaction(db, async tx => {
         if (!(await tx.query('UPDATE users SET disabled=$2,updated_at=now() WHERE id=$1', [id, action === 'disable'])).rowCount) throw new HttpError(404)
         if (action === 'disable') await tx.query('DELETE FROM sessions WHERE user_id=$1', [id])
+        await access(tx, request, 'admin', current.username, `user:${action}`, true, config.trustedProxyCidrs)
       })
       return reply.code(204).send()
     })
   }
   app.delete('/admin-api/users/:id', async (request, reply) => {
-    await session(request, reply)
+    const current = await session(request, reply)
     const { id } = parse(userParams, request.params)
     const { confirm } = parse(z.object({ confirm: usernameSchema }), request.body)
     if (!(await db.query('DELETE FROM users WHERE id=$1 AND username::text=$2', [id, confirm])).rowCount) throw new HttpError(404)
+    await access(db, request, 'admin', current.username, 'user:delete', true, config.trustedProxyCidrs)
     return reply.code(204).send()
   })
   app.get('/admin-api/users/:id/sessions', async (request, reply) => {
@@ -151,9 +156,10 @@ export function registerAdmin(app: FastifyInstance, { db, config }: Deps, dummyH
     return rows
   })
   app.delete('/admin-api/users/:id/sessions/:sessionId', async (request, reply) => {
-    await session(request, reply)
+    const current = await session(request, reply)
     const { id, sessionId } = parse(sessionParams, request.params)
     if (!(await db.query('DELETE FROM sessions WHERE user_id=$1 AND id=$2', [id, sessionId])).rowCount) throw new HttpError(404)
+    await access(db, request, 'admin', current.username, 'session:revoke', true, config.trustedProxyCidrs)
     return reply.code(204).send()
   })
   app.get('/admin-api/access-log', async (request, reply) => {

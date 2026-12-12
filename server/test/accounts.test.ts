@@ -210,7 +210,11 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     expect((await admin('DELETE', base, { confirm: 'wrong' }, cookie)).statusCode).toBe(404)
     expect((await admin('DELETE', base, { confirm: 'new' }, cookie)).statusCode).toBe(204)
     const log = (await admin('GET', '/admin-api/access-log', undefined, cookie)).json()
-    expect(log).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'login', actorKind: 'admin', success: false })]))
+    expect(log).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'login', actorKind: 'admin', success: false }),
+      ...['user:create', 'user:update', 'session:revoke', 'user:disable', 'user:enable', 'user:reset-password', 'user:delete']
+        .map(action => expect.objectContaining({ action, actorKind: 'admin', usernameAttempted: 'owner', success: true }))
+    ]))
   })
 
   test('pushes both LWW directions, preserves the server on ties, saves losers and deduplicates tombstones', async () => {
