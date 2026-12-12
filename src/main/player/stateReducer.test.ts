@@ -53,14 +53,23 @@ describe('player stateReducer', () => {
           lang: 'ita',
           title: 'Italiano',
           external: false
+        },
+        {
+          id: 3,
+          type: 'sub',
+          lang: 'eng',
+          title: 'OpenSubtitles',
+          external: true,
+          'external-filename': 'https://subs.example/en.srt'
         }
       ],
       { hdrEnabled: true }
     )
     expect(state.audioTracks).toHaveLength(1)
     expect(state.audioTracks[0].channels).toBe(6)
-    expect(state.subTracks).toHaveLength(1)
+    expect(state.subTracks).toHaveLength(2)
     expect(state.subTracks[0].external).toBe(false)
+    expect(state.subTracks[1].externalFilename).toBe('https://subs.example/en.srt')
 
     state = reduceMpvProperty(state, 'aid', 1, { hdrEnabled: true })
     state = reduceMpvProperty(state, 'sid', false, { hdrEnabled: true })

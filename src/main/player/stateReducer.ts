@@ -39,6 +39,7 @@ interface RawMpvTrack {
   title?: unknown
   codec?: unknown
   external?: unknown
+  'external-filename'?: unknown
   default?: unknown
   forced?: unknown
   'demux-channel-count'?: unknown
@@ -71,6 +72,10 @@ function parseTrackList(raw: unknown): { audioTracks: MediaTrack[]; subTracks: M
       codec: typeof t.codec === 'string' && t.codec ? t.codec : undefined,
       channels,
       external: t.external === true,
+      externalFilename:
+        typeof t['external-filename'] === 'string' && t['external-filename']
+          ? t['external-filename']
+          : undefined,
       default: t.default === true,
       forced: t.forced === true
     }

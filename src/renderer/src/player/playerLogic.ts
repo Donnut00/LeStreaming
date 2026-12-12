@@ -7,7 +7,7 @@ import type {
   StreamCandidate,
   SubtitleCandidate
 } from '@shared/types'
-import { playerStrings } from './strings'
+import { getLanguageNameIt, playerStrings } from './strings'
 
 const LANG_EQUIV: Record<string, string> = {
   ita: 'ita',
@@ -209,6 +209,134 @@ export function getNextSubTrackId(
   const idx = subTracks.findIndex((t) => t.id === selectedSid)
   if (idx === -1 || idx === subTracks.length - 1) return null
   return subTracks[idx + 1].id
+}
+
+export interface SubtitleOption {
+  key: string
+  kind: 'embedded' | 'external-track' | 'external-candidate'
+  lang?: string
+  langName: string
+  label: string
+  detail?: string
+  badges: string[]
+  selected: boolean
+  track?: MediaTrack
+  candidate?: SubtitleCandidate
+}
+
+export interface GroupedSubtitleOptions {
+  embedded: SubtitleOption[]
+  downloaded: SubtitleOption[]
+}
+
+const FORCED_RE = /\b(forced|forzat[io])\b/i
+const SDH_RE = /\b(sdh|hi|cc|hearing[\s._-]*impaired|non[\s._-]*udenti)\b/i
+
+function detectSubBadges(title?: string, forced?: boolean): string[] {
+  const badges: string[] = []
+  if (forced || (title && FORCED_RE.test(title))) badges.push(playerStrings.forcedBadge)
+  if (title && SDH_RE.test(title)) badges.push(playerStrings.sdhBadge)
+  return badges
+}
+
+function formatSubLabel(langName: string, title?: string): string {
+  const clean = title?.trim()
+  if (!clean || clean.toLowerCase() === langName.toLowerCase()) return langName
+  return `${langName}: ${clean}`
+}
+
+export function sortSubtitleOptions(
+  subTracks: MediaTrack[],
+  externalSubs: SubtitleCandidate[],
+  preferredSubs: string[],
+  selectedSid: number | null
+): GroupedSubtitleOptions {
+  const prefOrder: string[] = []
+  for (const raw of preferredSubs) {
+    const canon = canonicalLang(raw)
+    if (canon && !prefOrder.includes(canon)) prefOrder.push(canon)
+  }
+
+  const compare = (a: SubtitleOption, b: SubtitleOption): number => {
+    const aCanon = canonicalLang(a.lang)
+    const bCanon = canonicalLang(b.lang)
+    const aIdx = aCanon ? prefOrder.indexOf(aCanon) : -1
+    const bIdx = bCanon ? prefOrder.indexOf(bCanon) : -1
+    const aRank = aIdx >= 0 ? aIdx : prefOrder.length
+    const bRank = bIdx >= 0 ? bIdx : prefOrder.length
+    if (aRank !== bRank) return aRank - bRank
+    if (Boolean(aCanon) !== Boolean(bCanon)) return aCanon ? -1 : 1
+    const langCmp = a.langName.localeCompare(b.langName, 'it', { sensitivity: 'base' })
+    if (langCmp !== 0) return langCmp
+    // Within the same language in 'Scaricati', keep already-loaded mpv tracks before candidates.
+    if (a.kind !== b.kind) return a.kind === 'external-track' ? -1 : 1
+    if (a.candidate && b.candidate && Boolean(a.candidate.isHashMatch) !== Boolean(b.candidate.isHashMatch)) {
+      return a.candidate.isHashMatch ? -1 : 1
+    }
+    return 0
+  }
+
+  const embedded: SubtitleOption[] = []
+  const downloaded: SubtitleOption[] = []
+  const seenUrls = new Set<string>()
+  const seenExtKeys = new Set<string>()
+
+  for (const track of subTracks) {
+    const langName = getLanguageNameIt(track.lang)
+    const option: SubtitleOption = {
+      key: `track:${track.id}`,
+      kind: track.external ? 'external-track' : 'embedded',
+      lang: track.lang,
+      langName,
+      label: formatSubLabel(langName, track.title),
+      badges: detectSubBadges(track.title, track.forced),
+      selected: track.id === selectedSid,
+      track
+    }
+    if (track.external) {
+      const url = track.externalFilename?.trim()
+      if (url) seenUrls.add(url)
+      const release = (track.title ?? '').trim().toLowerCase()
+      if (release) seenExtKeys.add(`${canonicalLang(track.lang)}|${release}`)
+      downloaded.push(option)
+    } else {
+      embedded.push(option)
+    }
+  }
+
+  // Hash-matched candidates first so dedupe preserves the exact match over a generic duplicate.
+  const orderedCandidates = [...externalSubs].sort(
+    (a, b) => Number(Boolean(b.isHashMatch)) - Number(Boolean(a.isHashMatch))
+  )
+  for (const sub of orderedCandidates) {
+    const url = sub.url.trim()
+    if (url && seenUrls.has(url)) continue
+    const releaseRaw = sub.label || sub.filename
+    const release = (releaseRaw ?? '').trim().toLowerCase()
+    const dedupeKey = release ? `${canonicalLang(sub.lang)}|${release}` : ''
+    if (dedupeKey && seenExtKeys.has(dedupeKey)) continue
+    if (url) seenUrls.add(url)
+    if (dedupeKey) seenExtKeys.add(dedupeKey)
+    const langName = getLanguageNameIt(sub.lang)
+    const detail = [sub.addonName, sub.isHashMatch && playerStrings.exactSubtitleMatch]
+      .filter(Boolean)
+      .join(' · ')
+    downloaded.push({
+      key: `ext:${sub.id}`,
+      kind: 'external-candidate',
+      lang: sub.lang,
+      langName,
+      label: formatSubLabel(langName, releaseRaw),
+      detail: detail || undefined,
+      badges: detectSubBadges(releaseRaw),
+      selected: false,
+      candidate: sub
+    })
+  }
+
+  embedded.sort(compare)
+  downloaded.sort(compare)
+  return { embedded, downloaded }
 }
 
 export type AutoplayStep = 'idle' | 'wait' | 'tick' | 'play'
