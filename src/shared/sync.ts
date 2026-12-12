@@ -6,7 +6,7 @@
 
 /**
  * Synced collections. Key format per collection:
- * - settings:      dotted field path of Settings, e.g. "subtitles.size" (one record per leaf field; arrays are leaves)
+ * - settings:      dotted field path of Settings, e.g. "subtitles.size" (one record per leaf field; arrays like searchHistory are leaves)
  * - addons:        addon id (value: InstalledAddon without secrets; manifestUrl stays a secret -> see secrets)
  * - watched:       videoId (movie: metaId)                 value: Watched
  * - progress:      videoId                                 value: Progress
@@ -14,7 +14,6 @@
  * - ratings:       rating id (videoId or metaId)           value: Rating
  * - history:       videoId                                 value: HistoryItem
  * - meta:          metaId                                  value: library meta snapshot used to show cards offline
- * - searchHistory: "list"                                  value: string[] (last 5)
  * Local caches (idAliases, skipintro, catalog caches) are NOT synced.
  */
 export const SYNC_COLLECTIONS = [
@@ -25,8 +24,7 @@ export const SYNC_COLLECTIONS = [
   'watchLater',
   'ratings',
   'history',
-  'meta',
-  'searchHistory'
+  'meta'
 ] as const
 export type SyncCollection = (typeof SYNC_COLLECTIONS)[number]
 

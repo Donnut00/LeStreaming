@@ -33,7 +33,6 @@ export interface SyncState {
   settings: Settings
   addons: InstalledAddon[]
   library: LibraryData
-  searchHistory: string[]
 }
 
 export interface ApplyRecordsOptions {
@@ -222,26 +221,11 @@ export function applyLibraryRecords(library: LibraryData, records: readonly Inco
   return next
 }
 
-export function searchHistoryToRecords(list: readonly string[]): RecordEntry[] {
-  return [{ collection: 'searchHistory', key: 'list', value: [...list] }]
-}
-
-export function applySearchHistoryRecords(list: readonly string[], records: readonly IncomingRecord[]): string[] {
-  let next = [...list]
-  for (const rec of records) {
-    if (rec.collection !== 'searchHistory' || rec.key !== 'list') continue
-    if (isTombstone(rec)) next = []
-    else if (Array.isArray(rec.value)) next = rec.value.filter((item): item is string => typeof item === 'string')
-  }
-  return next
-}
-
 export function toRecords(state: Partial<SyncState>): RecordEntry[] {
   const out: RecordEntry[] = []
   if (state.settings !== undefined) out.push(...settingsToRecords(state.settings))
   if (state.addons !== undefined) out.push(...addonsToRecords(state.addons))
   if (state.library !== undefined) out.push(...libraryToRecords(state.library))
-  if (state.searchHistory !== undefined) out.push(...searchHistoryToRecords(state.searchHistory))
   return out
 }
 
@@ -253,8 +237,7 @@ export function applyRecords(
   return {
     settings: applySettingsRecords(state.settings, records),
     addons: applyAddonsRecords(state.addons, records, options?.resolveAddonManifestUrl),
-    library: applyLibraryRecords(state.library, records),
-    searchHistory: applySearchHistoryRecords(state.searchHistory, records)
+    library: applyLibraryRecords(state.library, records)
   }
 }
 

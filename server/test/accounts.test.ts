@@ -309,7 +309,7 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
 
   test('rejects invalid collection, key, >500 ops and oversized JSON atomically before transaction (sec#6)', async () => {
     const token = await desktop()
-    for (const bad of [{ ...op(1, 1), collection: 'unknown' }, op(1, 1, 'a'.repeat(301)), op('a'.repeat(256 * 1024), 1)]) {
+    for (const bad of [{ ...op(1, 1), collection: 'unknown' }, { ...op(['x'], 1, 'list'), collection: 'searchHistory' }, op(1, 1, 'a'.repeat(301)), op('a'.repeat(256 * 1024), 1)]) {
       expect((await send('POST', '/api/sync/push', { ops: [op(1, 1, 'valid'), bad] }, token)).statusCode).toBe(400)
     }
     const over500 = await send('POST', '/api/sync/push', { ops: Array.from({ length: 501 }, (_, i) => op(i, 1, `over-${i}`)) }, token)

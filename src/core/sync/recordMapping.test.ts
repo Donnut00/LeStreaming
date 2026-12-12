@@ -13,8 +13,7 @@ import {
 const emptyState = (): SyncState => ({
   settings: structuredClone(DEFAULT_SETTINGS),
   addons: [],
-  library: blankLibrary(),
-  searchHistory: []
+  library: blankLibrary()
 })
 
 const sampleAddon = (id: string, order: number, manifestUrl = `https://example.test/secret-${id}/manifest.json`): InstalledAddon => ({
@@ -135,11 +134,14 @@ describe('recordMapping', () => {
     expect(restored.library.idAliases).toEqual({ 'tmdb:movie:99': 'tt99' })
   })
 
-  it('round-trips searchHistory as a single list record', () => {
-    const state: SyncState = { ...emptyState(), searchHistory: ['dune', 'breaking bad'] }
-    const records = toRecords({ searchHistory: state.searchHistory })
-    expect(records).toEqual([{ collection: 'searchHistory', key: 'list', value: ['dune', 'breaking bad'] }])
-    expect(applyRecords(emptyState(), records).searchHistory).toEqual(['dune', 'breaking bad'])
+  it('round-trips settings.searchHistory as a leaf array (sync#14)', () => {
+    const state: SyncState = {
+      ...emptyState(),
+      settings: { ...structuredClone(DEFAULT_SETTINGS), searchHistory: ['dune', 'breaking bad'] }
+    }
+    const records = toRecords({ settings: state.settings })
+    expect(records).toContainEqual({ collection: 'settings', key: 'searchHistory', value: ['dune', 'breaking bad'] })
+    expect(applyRecords(emptyState(), records).settings.searchHistory).toEqual(['dune', 'breaking bad'])
   })
 
   it('covers every SYNC_COLLECTIONS key in a full state round-trip', () => {
@@ -154,18 +156,19 @@ describe('recordMapping', () => {
         ratings: { tt1: { id: 'tt1', metaId: 'tt1', kind: 'title', score: 9, ratedAt: 3 } },
         history: [{ videoId: 'tt1', metaId: 'tt1', type: 'movie', title: 'One', watchedAt: 1 }],
         meta: { tt1: { meta: { id: 'tt1', type: 'movie', name: 'One' } } }
-      },
-      searchHistory: ['one']
+      }
     }
     const records = toRecords(full)
     const present = new Set(records.map((r) => r.collection))
     expect(present).toEqual(new Set(SYNC_COLLECTIONS))
+    expect(SYNC_COLLECTIONS).not.toContain('searchHistory')
   })
 
   it('computes add, change and delete diffs and applies them back to match after', () => {
     const before: SyncState = {
       settings: {
         ...structuredClone(DEFAULT_SETTINGS),
+        searchHistory: ['alpha'],
         keys: { traktClientId: 'old-client' },
         tutorials: { enabled: true, seen: { intro: true } }
       },
@@ -174,13 +177,13 @@ describe('recordMapping', () => {
         ...blankLibrary(),
         watched: { tt1: { metaId: 'tt1', videoId: 'tt1', watchedAt: 100 } },
         watchLater: [{ id: 'tt10', type: 'movie', name: 'Ten' }, { id: 'tt20', type: 'movie', name: 'Twenty' }]
-      },
-      searchHistory: ['alpha']
+      }
     }
 
     const after: SyncState = {
       settings: {
         ...structuredClone(DEFAULT_SETTINGS),
+        searchHistory: ['beta', 'alpha'],
         player: { ...DEFAULT_SETTINGS.player, volume: 42 },
         tutorials: { enabled: true, seen: {} }
       },
@@ -193,21 +196,20 @@ describe('recordMapping', () => {
         watched: { tt2: { metaId: 'tt2', videoId: 'tt2', watchedAt: 200 } },
         watchLater: [{ id: 'tt20', type: 'movie', name: 'Twenty' }],
         idAliases: { 'tmdb:movie:9': 'tt9' }
-      },
-      searchHistory: ['beta', 'alpha']
+      }
     }
 
     const diff = diffRecords(before, after)
     expect(diff).toContainEqual({ collection: 'settings', key: 'player.volume', value: 42 })
     expect(diff).toContainEqual({ collection: 'settings', key: 'keys.traktClientId', value: null })
     expect(diff).toContainEqual({ collection: 'settings', key: 'tutorials.seen.intro', value: null })
+    expect(diff).toContainEqual({ collection: 'settings', key: 'searchHistory', value: ['beta', 'alpha'] })
     expect(diff).toContainEqual({ collection: 'addons', key: 'drop', value: null })
     expect(diff).toContainEqual({ collection: 'addons', key: 'added', value: expect.objectContaining({ id: 'added', order: 1 }) })
     expect(diff).toContainEqual({ collection: 'watched', key: 'tt1', value: null })
     expect(diff).toContainEqual({ collection: 'watched', key: 'tt2', value: { metaId: 'tt2', videoId: 'tt2', watchedAt: 200 } })
     expect(diff).toContainEqual({ collection: 'watchLater', key: 'tt10', value: null })
     expect(diff).toContainEqual({ collection: 'watchLater', key: 'tt20', value: { id: 'tt20', type: 'movie', name: 'Twenty', order: 0 } })
-    expect(diff).toContainEqual({ collection: 'searchHistory', key: 'list', value: ['beta', 'alpha'] })
     // Local idAliases changes do not emit sync records.
     expect(JSON.stringify(diff)).not.toContain('tmdb:movie:9')
 
@@ -216,7 +218,6 @@ describe('recordMapping', () => {
     expect(applied.addons.map(({ manifestUrl: _m, ...rest }) => rest)).toEqual(after.addons.map(({ manifestUrl: _m, ...rest }) => rest))
     expect(applied.library.watched).toEqual(after.library.watched)
     expect(applied.library.watchLater).toEqual(after.library.watchLater)
-    expect(applied.searchHistory).toEqual(after.searchHistory)
   })
 
   it('never leaks secrets (manifestUrl or legacy aiostreams.uuid) into records', () => {
@@ -227,8 +228,7 @@ describe('recordMapping', () => {
     const state: SyncState = {
       settings: dirtySettings as SyncState['settings'],
       addons: [sampleAddon('tor', 0, 'https://torrentio.strem.fun/alldebrid=SECRET_DEBRID_KEY/manifest.json')],
-      library: blankLibrary(),
-      searchHistory: []
+      library: blankLibrary()
     }
     const serialized = JSON.stringify(toRecords(state))
     expect(serialized).not.toContain('SECRET_DEBRID_KEY')
