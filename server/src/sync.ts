@@ -6,6 +6,7 @@ import { transaction } from './db'
 import { HttpError, parse, type Deps } from './http'
 import { text } from './security'
 
+const MAX_CLIENT_FUTURE_MS = 5 * 60_000
 const counter = z.int().nonnegative()
 const valueSchema = z.unknown().transform((value, ctx) => {
   try {
@@ -36,6 +37,7 @@ export function registerSync(app: FastifyInstance, deps: Deps, publish: (userId:
   app.post('/api/sync/push', { bodyLimit: 4 * 1024 * 1024 }, async (request, reply): Promise<PushResponse> => {
     const { user, id } = await userSession(deps, request, reply)
     const { ops } = parse(pushBody, request.body)
+    const maxClientUpdatedAt = Date.now() + MAX_CLIENT_FUTURE_MS
     const { results, cursor, changed } = await transaction(db, async tx => {
       // Serialize all writers per account, including first writes to absent keys, so pull cursors never skip a late commit.
       const lock = await tx.query('SELECT id FROM users WHERE id=$1 AND NOT disabled FOR UPDATE', [user.id])
@@ -51,11 +53,16 @@ export function registerSync(app: FastifyInstance, deps: Deps, publish: (userId:
           results.push({ opId: op.opId, status: 'duplicate', record: record(existing) })
           continue
         }
+        let clientUpdatedAt = op.clientUpdatedAt
+        if (clientUpdatedAt > maxClientUpdatedAt) {
+          console.warn(`Clamped future clientUpdatedAt for ${op.collection}/${op.key}`)
+          clientUpdatedAt = maxClientUpdatedAt
+        }
         // shortcut: client clocks decide LWW; upgrade to hybrid logical clocks if devices with wrong clocks appear.
-        const wins = !existing || op.clientUpdatedAt > Number(existing.client_updated_at)
+        const wins = !existing || clientUpdatedAt > Number(existing.client_updated_at)
         if (existing) {
           await tx.query(`INSERT INTO record_conflicts (user_id,collection,key,losing_value,losing_client_updated_at) VALUES ($1,$2,$3,$4,$5)`,
-            [...key, wins ? JSON.stringify(existing.value) : op.value, wins ? existing.client_updated_at : op.clientUpdatedAt])
+            [...key, wins ? JSON.stringify(existing.value) : op.value, wins ? existing.client_updated_at : clientUpdatedAt])
         }
         if (!wins) {
           results.push({ opId: op.opId, status: 'superseded', record: record(existing) })
@@ -64,7 +71,7 @@ export function registerSync(app: FastifyInstance, deps: Deps, publish: (userId:
         const { rows: [updated] } = await tx.query<Row>(`INSERT INTO records (user_id,collection,key,value,deleted,client_updated_at)
           VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (user_id,collection,key) DO UPDATE SET
           value=excluded.value,deleted=excluded.deleted,version=excluded.version,client_updated_at=excluded.client_updated_at,updated_at=statement_timestamp()
-          RETURNING *`, [...key, op.value, op.value === 'null', op.clientUpdatedAt])
+          RETURNING *`, [...key, op.value, op.value === 'null', clientUpdatedAt])
         results.push({ opId: op.opId, status: 'applied', record: record(updated) })
         changed = true
       }

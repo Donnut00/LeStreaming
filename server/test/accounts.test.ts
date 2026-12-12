@@ -354,4 +354,21 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
       for (const c of opened) c.req.destroy()
     }
   })
+
+  test('clamps future clientUpdatedAt to server now + 5 min and logs a warning (sync#11)', async () => {
+    const token = await desktop()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const before = Date.now()
+      const futureTs = before + 24 * 60 * 60_000
+      const res = await push(token, op('future-val', futureTs, 'clock-key'))
+      const after = Date.now()
+      expect(res.results[0].status).toBe('applied')
+      expect(res.results[0].record.clientUpdatedAt).toBeGreaterThanOrEqual(before + 5 * 60_000)
+      expect(res.results[0].record.clientUpdatedAt).toBeLessThanOrEqual(after + 5 * 60_000)
+      expect(warn).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
+  })
 })
