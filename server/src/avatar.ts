@@ -14,20 +14,23 @@ const realType = (b: Buffer) => starts(b, [0xff, 0xd8, 0xff]) || starts(b, [0x89
 export function registerAvatar(app: FastifyInstance, deps: Deps) {
   const { db } = deps
   const limits = loginLimits(10, 1)
-  app.addContentTypeParser(TYPES, { parseAs: 'buffer', bodyLimit: MAX_BYTES }, (_request, body, done) => done(null, body))
 
-  app.put('/api/account/avatar', async (request, reply) => {
-    const session = await userSession(deps, request, reply)
-    if (limits.rateLimited(session.user.id)) throw new HttpError(429)
-    const input = request.body
-    if (!Buffer.isBuffer(input) || !realType(input)) throw new HttpError(415)
-    // sharp drops metadata (EXIF/GPS) by default; rotate() applies the orientation first.
-    const webp = await sharp(input, { limitInputPixels: 64_000_000 }).rotate()
-      .resize(256, 256, { fit: 'cover', position: 'centre' }).webp({ quality: 85 }).toBuffer().catch(() => null)
-    if (!webp) throw new HttpError(400)
-    const { rows: [row] } = await db.query<{ avatar_version: number }>(
-      'UPDATE users SET avatar=$2, avatar_version=avatar_version+1 WHERE id=$1 RETURNING avatar_version', [session.user.id, webp])
-    return { avatarVersion: row.avatar_version }
+  void app.register(async avatarApp => {
+    avatarApp.addContentTypeParser(TYPES, { parseAs: 'buffer', bodyLimit: MAX_BYTES }, (_request, body, done) => done(null, body))
+
+    avatarApp.put('/api/account/avatar', async (request, reply) => {
+      const session = await userSession(deps, request, reply)
+      if (limits.rateLimited(session.user.id)) throw new HttpError(429)
+      const input = request.body
+      if (!Buffer.isBuffer(input) || !realType(input)) throw new HttpError(415)
+      // sharp drops metadata (EXIF/GPS) by default; rotate() applies the orientation first.
+      const webp = await sharp(input, { limitInputPixels: 64_000_000 }).rotate()
+        .resize(256, 256, { fit: 'cover', position: 'centre' }).webp({ quality: 85 }).toBuffer().catch(() => null)
+      if (!webp) throw new HttpError(400)
+      const { rows: [row] } = await db.query<{ avatar_version: number }>(
+        'UPDATE users SET avatar=$2, avatar_version=avatar_version+1 WHERE id=$1 RETURNING avatar_version', [session.user.id, webp])
+      return { avatarVersion: row.avatar_version }
+    })
   })
 
   app.delete('/api/account/avatar', async (request, reply) => {

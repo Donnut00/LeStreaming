@@ -61,7 +61,23 @@ describe.skipIf(!databaseUrl)('avatar and password change with real Postgres', (
     expect((await app.inject({ method: 'GET', url: '/api/account/avatar', headers: { host: 'app.test' } })).statusCode).toBe(401)
     expect((await call('DELETE', '/api/account/avatar', alice)).statusCode).toBe(204)
     expect((await call('GET', '/api/account/avatar', alice)).statusCode).toBe(404)
-    expect((await call('GET', '/api/auth/me', alice)).json().user.avatarVersion).toBe(2)
+    expect((await call('GET', '/api/auth/me', alice)).json().user.avatarVersion).toBe(0)
+    const loginAfterDelete = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'alice', password, client: 'desktop' }, headers: { host: 'app.test' } })
+    expect(loginAfterDelete.json().user.avatarVersion).toBe(0)
+    expect((await db.query('SELECT avatar_version FROM users WHERE username=$1', ['alice'])).rows[0].avatar_version).toBe(2)
+    const reput = await call('PUT', '/api/account/avatar', alice, await photo(), 'image/png')
+    expect(reput.statusCode).toBe(200)
+    expect(reput.json()).toEqual({ avatarVersion: 3 })
+    expect((await call('GET', '/api/auth/me', alice)).json().user.avatarVersion).toBe(3)
+  })
+
+  test('scopes the image binary parser to PUT /api/account/avatar only', async () => {
+    const token = await desktop('alice')
+    const big = Buffer.alloc(5 * 1024 * 1024, 1)
+    const loginRes = await app.inject({ method: 'POST', url: '/api/auth/login', payload: big, headers: { host: 'app.test', 'content-type': 'image/png' } })
+    expect(loginRes.statusCode).toBe(415)
+    const secretRes = await call('PUT', '/api/secrets/test-key', token, Buffer.from([0x89, 0x50, 0x4e, 0x47]), 'image/png')
+    expect(secretRes.statusCode).toBe(415)
   })
 
   test('change password: wrong current, same password, validation, success revokes other sessions only', async () => {
@@ -83,9 +99,21 @@ describe.skipIf(!databaseUrl)('avatar and password change with real Postgres', (
     expect((await db.query("SELECT count(*)::int AS c FROM access_log WHERE action='password-change' AND success")).rows[0].c).toBe(1)
   })
 
-  test('change password locks after repeated wrong current passwords', async () => {
+  test('change password locks after repeated wrong current passwords even across rotating IPs', async () => {
     const token = await desktop('alice')
-    for (let i = 0; i < 5; i++) expect((await call('POST', '/api/auth/password', token, { currentPassword: 'bad-bad', newPassword: 'new-password-1' })).statusCode).toBe(400)
-    expect((await call('POST', '/api/auth/password', token, { currentPassword: password, newPassword: 'new-password-1' })).statusCode).toBe(429)
+    for (let i = 0; i < 5; i++) {
+      const res = await app.inject({
+        method: 'POST', url: '/api/auth/password', remoteAddress: '127.0.0.1',
+        payload: { currentPassword: 'bad-bad', newPassword: 'new-password-1' },
+        headers: { host: 'app.test', authorization: `Bearer ${token}`, 'cf-connecting-ip': `198.51.100.${i + 1}` }
+      })
+      expect(res.statusCode).toBe(400)
+    }
+    const locked = await app.inject({
+      method: 'POST', url: '/api/auth/password', remoteAddress: '127.0.0.1',
+      payload: { currentPassword: password, newPassword: 'new-password-1' },
+      headers: { host: 'app.test', authorization: `Bearer ${token}`, 'cf-connecting-ip': '198.51.100.99' }
+    })
+    expect(locked.statusCode).toBe(429)
   })
 })
