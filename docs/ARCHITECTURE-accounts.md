@@ -1,6 +1,6 @@
 # LeStreaming accounts and admin panel — architecture (contract)
 
-Branch `feature/accounts-web`. This file is the contract every work package follows. Types: `src/shared/account.ts`, `src/shared/sync.ts`, `src/shared/ipc.ts` (LeApi additions under "Account & sync").
+Branch `feature/account-settings`. This file is the contract every work package follows. Types: `src/shared/account.ts`, `src/shared/sync.ts`, `src/shared/ipc.ts` (LeApi additions under "Account & sync").
 
 ## Decisions (approved by the owner)
 - Database: **Postgres 16** in its own container on an internal Docker network (no published port). The existing MySQL is not touched.
@@ -24,7 +24,7 @@ deploy/          docker-compose.yml, backup script, .env.example, cloudflared in
 Rule: src/core must not import `electron`. Stores/secrets/fetch are injected (the existing services.ts DI pattern).
 
 ## Data model (Postgres)
-- `users(id uuid pk, username citext unique, display_name, password_hash argon2id, disabled bool, created_at, updated_at)`
+- `users(id uuid pk, username citext unique, display_name, password_hash argon2id, disabled bool, avatar bytea, avatar_version int not null default 0, created_at, updated_at)` (avatar added in `003_avatar.sql`; API returns `avatarVersion: 0` when `avatar IS NULL` while keeping the DB counter monotonic)
 - `sessions(id uuid pk, user_id fk, token_hash bytea unique /*sha256 of random 32B*/, client 'web'|'desktop' /* legacy schema; new sessions are desktop only */, device_name, created_at, last_seen_at, expires_at, ip, user_agent)`
 - `records(user_id fk, collection text, key text, value jsonb, deleted bool, version bigint /*global sequence*/, client_updated_at bigint, updated_at timestamptz, pk(user_id, collection, key))` + index (user_id, version)
 - `record_conflicts(id, user_id, collection, key, losing_value jsonb, losing_client_updated_at, created_at)` — kept 30 days
@@ -51,8 +51,9 @@ Rule: src/core must not import `electron`. Stores/secrets/fetch are injected (th
 
 ## HTTP API (`https://bunker.arsenale.uk/api`)
 - `POST /auth/login {username,password,client:'desktop',deviceName}` -> `{token}`. Generic credential errors. Rate limit: 10/min per IP, lock user 15 min after 5 failures (in-memory + access_log; `// shortcut: in-memory limiter, single instance`).
-- `POST /auth/logout`, `GET /auth/me`
-- `GET /sync/pull`, `POST /sync/push`, `GET /secrets`, `PUT /secrets/:name`, `DELETE /secrets/:name`, `GET /secrets/plain` (desktop)
+- `POST /auth/logout`, `GET /auth/me`, `POST /auth/password` (`{ currentPassword, newPassword }`, 204; revokes other sessions of the same user; lockout per user after 5 failures + IP rate limit)
+- `PUT /account/avatar` (`image/jpeg|png|webp`, max 5 MB, magic-byte check, resized to 256×256 WebP without EXIF -> `{ avatarVersion }`), `GET /account/avatar` (WebP bytes for the caller only, `cache-control: private, no-cache`), `DELETE /account/avatar` (204)
+- `GET /sync/pull`, `POST /sync/push` (4 MiB limit), `GET /secrets`, `PUT /secrets/:name`, `DELETE /secrets/:name`, `GET /secrets/plain` (desktop)
 - Auth: desktop user requests use an `Authorization: Bearer` token. Admin cookie mutations require the exact admin `Origin` and `X-LeStreaming: 1`.
 - Headers on every response: CSP (`default-src 'self'; img-src 'self' https: data:; media-src https: blob:; connect-src 'self'; frame-ancestors 'none'`), HSTS (1 year), X-Content-Type-Options, Referrer-Policy no-referrer.
 

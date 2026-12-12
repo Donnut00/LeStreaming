@@ -22,7 +22,7 @@ export async function userSession({ db, config }: Deps, request: FastifyRequest,
   const { rows: [row] } = await db.query<SessionRow>(`UPDATE sessions s SET last_seen_at=now(),
     expires_at=least(now()+make_interval(secs => $3), s.created_at+make_interval(secs => $4))
     FROM users u WHERE s.user_id=u.id AND s.token_hash=$1 AND s.client=$2 AND s.expires_at>now() AND s.created_at+make_interval(secs => $4)>now() AND NOT u.disabled
-    RETURNING s.id AS session_id, s.client, u.id, u.username, u.display_name, u.avatar_version`,
+    RETURNING s.id AS session_id, s.client, u.id, u.username, u.display_name, CASE WHEN u.avatar IS NULL THEN 0 ELSE u.avatar_version END AS avatar_version`,
   [tokenHash(token.data, config.sessionPepper), 'desktop', DESKTOP_AGE, DESKTOP_MAX_AGE])
   if (!row) throw new HttpError(401)
   return { id: row.session_id, client: row.client, user: accountUser(row) }
@@ -54,7 +54,7 @@ export function registerAuth(app: FastifyInstance, deps: Deps, dummyHash: Promis
     const token = randomToken()
     const account = await transaction(db, async tx => {
       // Do not issue a session against a credential that was reset or disabled during verification.
-      const { rows: [row] } = await tx.query<UserRow>('SELECT * FROM users WHERE id=$1 AND password_hash=$2 AND NOT disabled FOR UPDATE',
+      const { rows: [row] } = await tx.query<UserRow>('SELECT id, username, display_name, password_hash, disabled, CASE WHEN avatar IS NULL THEN 0 ELSE avatar_version END AS avatar_version FROM users WHERE id=$1 AND password_hash=$2 AND NOT disabled FOR UPDATE',
         [candidate.id, candidate.password_hash])
       if (!row || limits.locked(key)) return null
       await tx.query(`INSERT INTO sessions (user_id, token_hash, client, device_name, expires_at, ip, user_agent)
@@ -78,7 +78,7 @@ export function registerAuth(app: FastifyInstance, deps: Deps, dummyHash: Promis
     const session = await userSession(deps, request, reply)
     const { currentPassword, newPassword } = parse(passwordBody, request.body)
     const ip = clientIp(request, config.trustedProxyCidrs)
-    const key = `${session.user.id}|${ip}`
+    const key = session.user.id
     if (passwordLimits.rateLimited(ip) || passwordLimits.locked(key)) throw new HttpError(429)
     const { rows: [row] } = await db.query<UserRow>('SELECT * FROM users WHERE id=$1 AND NOT disabled', [session.user.id])
     if (!row) throw new HttpError(401)

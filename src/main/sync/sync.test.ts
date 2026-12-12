@@ -442,6 +442,87 @@ describe('desktop offline-first sync engine', () => {
     }
   })
 
+  it('clears cached avatar without GET when server reports avatarVersion 0', async () => {
+    const server = createFakeServer()
+    const dev = createDevice(makeDir(), server.fetch)
+    try {
+      await dev.engine.authLogin(loginInput)
+      await dev.engine.syncNow()
+      expect(await dev.engine.accountSetAvatar(new Uint8Array([9]), 'image/png')).toEqual({ ok: true })
+      expect(await dev.engine.authGetState()).toMatchObject({ user: { avatarVersion: 1, avatarDataUrl: 'data:image/webp;base64,AQID' } })
+      server.state.user = { ...server.state.user, avatarVersion: 0 }
+      let avatarGets = 0
+      dev.engine.setFetcherForTest((input, init) => {
+        if (String(input).includes('/account/avatar') && (init?.method ?? 'GET') === 'GET') avatarGets++
+        return server.fetch(input, init)
+      })
+      await dev.engine.syncNow()
+      expect(avatarGets).toBe(0)
+      expect(await dev.engine.authGetState()).toMatchObject({ user: { avatarVersion: 0 } })
+      expect(JSON.stringify(await dev.engine.authGetState())).not.toContain('avatarDataUrl')
+    } finally {
+      await dev.dispose()
+    }
+  })
+
+  it('returns distinct server error message on 5xx vs real offline', async () => {
+    const server = createFakeServer()
+    const dev = createDevice(makeDir(), server.fetch)
+    try {
+      await dev.engine.authLogin(loginInput)
+      server.state.online = false
+      expect(await dev.engine.accountChangePassword('test-password-123', 'abcdef', 'abcdef')).toEqual({ ok: false, error: 'Serve la connessione a internet' })
+      server.state.online = true
+      server.state.statusOverride = 502
+      expect(await dev.engine.accountChangePassword('test-password-123', 'abcdef', 'abcdef')).toEqual({ ok: false, error: 'Il server non risponde, riprova più tardi' })
+      expect(await dev.engine.accountSetAvatar(new Uint8Array([9]), 'image/png')).toEqual({ ok: false, error: 'Il server non risponde, riprova più tardi' })
+    } finally {
+      await dev.dispose()
+    }
+  })
+
+  it('keeps newer profile version when an older refreshProfile resolves late', async () => {
+    const server = createFakeServer()
+    server.state.user = { ...server.state.user, avatarVersion: 1 }
+    const dev = createDevice(makeDir(), server.fetch)
+    try {
+      await dev.engine.authLogin(loginInput)
+      await dev.engine.syncNow()
+      const held = holdResponse(dev, server.fetch, '/auth/me')
+      const oldSync = dev.engine.syncNow()
+      await held.received
+      await dev.engine.accountSetAvatar(new Uint8Array([9]), 'image/png')
+      expect(await dev.engine.authGetState()).toMatchObject({ user: { avatarVersion: 2 } })
+      held.release()
+      await oldSync
+      expect(await dev.engine.authGetState()).toMatchObject({ user: { avatarVersion: 2 } })
+    } finally {
+      await dev.dispose()
+    }
+  })
+
+  it('refreshes profile avatar immediately after use-account choice', async () => {
+    const first = createFakeServer()
+    const second = createFakeServer({ records: [volumeRecord(31)] })
+    second.state.user = { ...second.state.user, id: 'u-2', avatarVersion: 3 }
+    const dev = createDevice(makeDir(), first.fetch)
+    try {
+      await dev.engine.authLogin(loginInput)
+      await dev.engine.syncNow()
+      first.state.tokens.clear()
+      dev.stores.settings.update({ player: { volume: 51 } })
+      await dev.engine.syncNow()
+      dev.engine.setFetcherForTest(second.fetch)
+      expect(await dev.engine.authLogin(loginInput)).toMatchObject({ ok: true, pendingChoice: 'switch' })
+      await dev.engine.authFirstLoginChoice('use-account')
+      await vi.waitFor(async () => {
+        expect(await dev.engine.authGetState()).toMatchObject({ user: { avatarVersion: 3, avatarDataUrl: 'data:image/webp;base64,AQID' } })
+      })
+    } finally {
+      await dev.dispose()
+    }
+  })
+
   it('refuses logout when outbox has pending ops unless forced, then wipes local state', async () => {
     const server = createFakeServer()
     const dev = createDevice(makeDir(), server.fetch)
