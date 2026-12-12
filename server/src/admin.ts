@@ -96,14 +96,13 @@ export function registerAdmin(app: FastifyInstance, { db, config }: Deps, dummyH
   })
   app.post('/admin-api/users', async (request, reply) => {
     const current = await session(request, reply)
-    const { username, displayName } = parse(userFields, request.body)
-    const password = temporaryPassword()
+    const { username, displayName, password } = parse(z.object({ username: usernameSchema, password: z.string().min(6).max(256), displayName: z.union([z.literal(''), text(120)]).optional() }), request.body)
     const hash = await hashPassword(password)
     const { rows: [row] } = await db.query<ManagedUser>(`INSERT INTO users (username,display_name,password_hash)
-      VALUES ($1,$2,$3) ON CONFLICT (username) DO NOTHING RETURNING ${userColumns}`, [username, displayName, hash])
+      VALUES ($1,$2,$3) ON CONFLICT (username) DO NOTHING RETURNING ${userColumns}`, [username, displayName?.trim() || username, hash])
     if (!row) throw new HttpError(409)
     await access(db, request, 'admin', current.username, 'user:create', true, config.trustedProxyCidrs)
-    return reply.code(201).send({ user: managed(row), temporaryPassword: password })
+    return reply.code(201).send({ user: managed(row) })
   })
   app.patch('/admin-api/users/:id', async (request, reply) => {
     const current = await session(request, reply)

@@ -14,7 +14,7 @@ Admin host (`ADMIN_ORIGIN`): all paths below use `/admin-api`.
 | `POST /login` | `{ username, password, totp }`; 204 and the admin cookie |
 | `GET /me`, `POST /logout` | `{ username }`, 204 respectively |
 | `GET /users`, `GET /users/:id` | Array, or `{ user }` respectively |
-| `POST /users` | `{ username, displayName }`; 201 with `{ user, temporaryPassword }` |
+| `POST /users` | `{ username, password, displayName? }`; password 6–256 characters, blank or omitted displayName defaults to username; 201 with `{ user }` |
 | `PATCH /users/:id` | `{ username?, displayName? }`; `{ user }` |
 | `POST /users/:id/reset-password` | `{ temporaryPassword }`; revokes user sessions |
 | `POST /users/:id/disable`, `POST /users/:id/enable` | 204; disabling also revokes user sessions |
