@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { SYNC_COLLECTIONS, type PullResponse, type PushResponse, type SyncCollection, type SyncRecord } from '@shared/sync'
+import { isValidSettingsRecord } from '@core/sync/recordMapping'
 import { userSession } from './auth'
 import { transaction } from './db'
 import { HttpError, parse, type Deps } from './http'
@@ -8,19 +9,29 @@ import { text } from './security'
 
 const MAX_CLIENT_FUTURE_MS = 5 * 60_000
 const counter = z.int().nonnegative()
-const valueSchema = z.unknown().transform((value, ctx) => {
+const opSchema = z.object({
+  opId: text(300),
+  collection: z.enum(SYNC_COLLECTIONS),
+  key: text(300),
+  value: z.unknown(),
+  baseVersion: counter,
+  clientUpdatedAt: counter
+}).superRefine((op, ctx) => {
+  if (op.collection === 'settings' && !isValidSettingsRecord(op.key, op.value)) {
+    ctx.addIssue({ code: 'custom', path: ['key'], message: 'Invalid settings record' })
+  }
+}).transform((op, ctx) => {
   try {
-    const json = JSON.stringify(value, (_key, item: unknown) => {
+    const json = JSON.stringify(op.value, (_key, item: unknown) => {
       if (typeof item === 'number' && !Number.isFinite(item)) throw new Error('Non-finite JSON number')
       return item
     })
-    if (json !== undefined && Buffer.byteLength(json) <= 256 * 1024) return json
+    if (json !== undefined && Buffer.byteLength(json) <= 256 * 1024) return { ...op, value: json }
   } catch { /* Treat unrepresentable values as invalid input. */ }
-  ctx.addIssue({ code: 'custom', message: 'Invalid record value' })
+  ctx.addIssue({ code: 'custom', path: ['value'], message: 'Invalid record value' })
   return z.NEVER
 })
-const pushBody = z.object({ ops: z.array(z.object({ opId: text(300), collection: z.enum(SYNC_COLLECTIONS),
-  key: text(300), value: valueSchema, baseVersion: counter, clientUpdatedAt: counter })).max(500) })
+const pushBody = z.object({ ops: z.array(opSchema).max(500) })
 const decimal = z.string().regex(/^\d+$/).transform(Number).pipe(counter)
 const pullQuery = z.object({ since: decimal.optional(), limit: decimal.pipe(z.number().min(1).max(500)).optional() })
 interface Row {

@@ -371,4 +371,38 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
       warn.mockRestore()
     }
   })
+
+  test('rejects unknown settings paths and wrong types on push before transaction (sync#13, sync#14)', async () => {
+    const token = await desktop()
+    const badSettings: Array<[string, unknown]> = [
+      ['unknown.path', true],
+      ['subtitles.size', { a: 1 }],
+      ['aiostreams', 'not-an-object'],
+      ['aiostreams.uuid', 'secret-uuid'],
+      ['player.volume', 'loud'],
+      ['player.hdr', 'yes'],
+      ['searchHistory', 'not-array'],
+      ['searchHistory', ['ok', 123]],
+      ['tutorials.seen.home', 'true']
+    ]
+    for (const [key, value] of badSettings) {
+      const res = await send('POST', '/api/sync/push', {
+        ops: [
+          op(1, 1, 'valid-before-bad'),
+          { opId: randomUUID(), collection: 'settings', key, value, baseVersion: 0, clientUpdatedAt: 1 }
+        ]
+      }, token)
+      expect(res.statusCode, key).toBe(400)
+    }
+    expect((await pull(token)).records).toEqual([])
+
+    const okRes = await push(
+      token,
+      { opId: randomUUID(), collection: 'settings', key: 'searchHistory', value: ['dune'], baseVersion: 0, clientUpdatedAt: 1 },
+      { opId: randomUUID(), collection: 'settings', key: 'tutorials.seen.home', value: true, baseVersion: 0, clientUpdatedAt: 1 },
+      { opId: randomUUID(), collection: 'settings', key: 'player.muted', value: true, baseVersion: 0, clientUpdatedAt: 1 },
+      { opId: randomUUID(), collection: 'settings', key: 'keys.traktClientId', value: 'cid', baseVersion: 0, clientUpdatedAt: 1 }
+    )
+    expect(okRes.results.every((r) => r.status === 'applied')).toBe(true)
+  })
 })

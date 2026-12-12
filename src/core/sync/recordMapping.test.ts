@@ -262,4 +262,27 @@ describe('recordMapping', () => {
     expect(devA.library.watchLater.map((x) => x.id)).toEqual(['tt10', 'tt20', 'tt30'])
     expect(devB.library.watchLater.map((x) => x.id)).toEqual(['tt10', 'tt20', 'tt30'])
   })
+
+  it('ignores unknown settings paths, branch objects and wrong value types (sync#13, sync#14)', () => {
+    const next = applyRecords(emptyState(), [
+      { collection: 'settings', key: 'unknown.path', value: 1 },
+      { collection: 'settings', key: 'subtitles.size', value: { big: true } },
+      { collection: 'settings', key: 'aiostreams', value: 'bad-branch' },
+      { collection: 'settings', key: 'aiostreams.uuid', value: 'leaked' },
+      { collection: 'settings', key: 'player.volume', value: 'loud' },
+      { collection: 'settings', key: 'player.hdr', value: 1 },
+      { collection: 'settings', key: 'searchHistory', value: 'not-an-array' },
+      { collection: 'settings', key: 'searchHistory', value: ['ok', 42] },
+      { collection: 'settings', key: 'tutorials.seen.home', value: 'yes' },
+      { collection: 'settings', key: 'tutorials.seen.home.extra', value: true },
+      { collection: 'settings', key: 'player.muted', value: true },
+      { collection: 'settings', key: 'tutorials.seen.home', value: true }
+    ])
+    expect(next.settings).toEqual({
+      ...DEFAULT_SETTINGS,
+      player: { ...DEFAULT_SETTINGS.player, muted: true },
+      tutorials: { ...DEFAULT_SETTINGS.tutorials, seen: { home: true } }
+    })
+    expect((next.settings as unknown as Record<string, unknown>)['unknown']).toBeUndefined()
+  })
 })

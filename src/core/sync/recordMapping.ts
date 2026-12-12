@@ -1,11 +1,12 @@
 import type { SyncCollection } from '@shared/sync'
-import type {
-  HistoryItem,
-  InstalledAddon,
-  Progress,
-  Rating,
-  Settings,
-  WatchLaterItem
+import {
+  DEFAULT_SETTINGS,
+  type HistoryItem,
+  type InstalledAddon,
+  type Progress,
+  type Rating,
+  type Settings,
+  type WatchLaterItem
 } from '@shared/types'
 import type { LibraryData, Snapshot, StoredWatched } from '../library/domain'
 
@@ -51,6 +52,55 @@ const watchLaterOrder = (item: SyncedWatchLater): number =>
   typeof item.order === 'number' && Number.isFinite(item.order) ? item.order : Number.MAX_SAFE_INTEGER
 const compareIds = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
+type SettingsLeafKind = 'boolean' | 'number' | 'string' | 'string[]'
+
+const OPTIONAL_SETTINGS_LEAVES: Record<string, SettingsLeafKind> = {
+  'player.muted': 'boolean',
+  'keys.traktClientId': 'string',
+  'torrentio.limit': 'number',
+  'torrentio.minseeders': 'number',
+  'torrentio.sizefilter': 'string',
+  'aiostreams.lastSyncedAt': 'number',
+  'aiostreams.provisionedInstance': 'string',
+  'aiostreams.addonId': 'string',
+  'aiostreams.skippedPresets': 'string[]'
+}
+
+function defaultLeafAt(parts: readonly string[]): unknown {
+  let node: unknown = DEFAULT_SETTINGS
+  for (const part of parts) {
+    if (!isPlainObject(node) || !Object.hasOwn(node, part)) return undefined
+    node = node[part]
+  }
+  return node
+}
+
+function settingsLeafKind(key: string): SettingsLeafKind | null {
+  const parts = key.split('.')
+  if (!parts.length || !parts.every(isSafeKey)) return null
+  if (parts[0] === 'aiostreams' && parts[1] === 'uuid') return null
+  if (parts.length === 3 && parts[0] === 'tutorials' && parts[1] === 'seen') return 'boolean'
+  const optional = OPTIONAL_SETTINGS_LEAVES[key]
+  if (optional) return optional
+  const def = defaultLeafAt(parts)
+  if (def === undefined || isPlainObject(def)) return null
+  if (typeof def === 'boolean') return 'boolean'
+  if (typeof def === 'number') return 'number'
+  if (typeof def === 'string') return 'string'
+  if (Array.isArray(def)) return 'string[]'
+  return null
+}
+
+export function isValidSettingsRecord(key: string, value: unknown): boolean {
+  const kind = settingsLeafKind(key)
+  if (!kind) return false
+  if (value === null) return true
+  if (kind === 'boolean') return typeof value === 'boolean'
+  if (kind === 'number') return typeof value === 'number' && Number.isFinite(value)
+  if (kind === 'string') return typeof value === 'string'
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
 /**
  * Addon manifest URLs often embed private keys (e.g. AllDebrid key in Torrentio or uuid/token in AIOStreams),
  * so the `addons` sync collection strips `manifestUrl` completely. Each addon's `manifestUrl` is stored
@@ -83,17 +133,28 @@ export function applySettingsRecords(settings: Settings, records: readonly Incom
   const next = structuredClone(settings) as unknown as Record<string, unknown>
   for (const rec of records) {
     if (rec.collection !== 'settings') continue
+    const del = isTombstone(rec)
+    if (!isValidSettingsRecord(rec.key, del ? null : rec.value)) continue
     const parts = rec.key.split('.')
-    if (!parts.every(isSafeKey)) continue
-    if (parts[0] === 'aiostreams' && parts[1] === 'uuid') continue
-    if (isTombstone(rec)) {
-      let cur: Record<string, unknown> | undefined = next
-      for (let i = 0; i < parts.length - 1; i++) {
-        const child: unknown = cur[parts[i]]
-        if (!isPlainObject(child)) { cur = undefined; break }
-        cur = child
+    if (del) {
+      const def = defaultLeafAt(parts)
+      if (def !== undefined) {
+        let cur: Record<string, unknown> = next
+        for (let i = 0; i < parts.length - 1; i++) {
+          const part = parts[i]
+          if (!isPlainObject(cur[part])) cur[part] = {}
+          cur = cur[part] as Record<string, unknown>
+        }
+        cur[parts[parts.length - 1]] = structuredClone(def)
+      } else {
+        let cur: Record<string, unknown> | undefined = next
+        for (let i = 0; i < parts.length - 1; i++) {
+          const child: unknown = cur[parts[i]]
+          if (!isPlainObject(child)) { cur = undefined; break }
+          cur = child
+        }
+        if (cur) delete cur[parts[parts.length - 1]]
       }
-      if (cur) delete cur[parts[parts.length - 1]]
       continue
     }
     let cur: Record<string, unknown> = next
