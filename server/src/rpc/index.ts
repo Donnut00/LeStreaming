@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { LE_API_METHODS } from '@shared/ipc'
+import { DEFAULT_SETTINGS } from '@shared/types'
+import { AIOSTREAMS_ALLOWED_ORIGINS } from '@core/aiostreams'
 import { createCoreServices, createLeApiHandlers, type CoreLeApiHandlers, type CoreServices } from '@core/compose'
 import { userSession } from '../auth'
 import type { EventPublish } from '../events'
@@ -10,6 +12,7 @@ import { createUserStores } from './stores'
 const MAX_LRU_USERS = 50
 const IDLE_TTL_MS = 10 * 60_000
 const MAX_RPC_BODY_BYTES = 1024 * 1024
+const ALLOWED_AIOSTREAMS_ORIGINS = [...new Set([DEFAULT_SETTINGS.aiostreams.instance, ...AIOSTREAMS_ALLOWED_ORIGINS])]
 
 const EXCLUDED_METHODS = new Set<string>([
   'playerOpen', 'playerCommand', 'playerClose', 'playerGetSession',
@@ -29,6 +32,7 @@ interface UserContext {
   runWithSession: <T>(sid: string, fn: () => Promise<T>) => Promise<T>
   flushAll: () => Promise<void>
   dispose: () => void
+  isDisposed: () => boolean
 }
 
 function isInternalError(error: unknown): boolean {
@@ -69,63 +73,78 @@ export function registerRpcRoutes(app: FastifyInstance, deps: Deps, publish?: Ev
   })
 
   async function getUserContext(userId: string): Promise<UserContext> {
-    const now = Date.now()
-    const existing = cache.get(userId)
-    if (existing) {
-      if (now - existing.lastUsed <= IDLE_TTL_MS) {
-        cache.delete(userId)
-        existing.lastUsed = now
-        cache.set(userId, existing)
-        return existing.ctx
-      }
-      cache.delete(userId)
-    }
-
-    const pending = inflight.get(userId)
-    if (pending) return pending
-
-    const gen = generations.get(userId) ?? 0
-    const load = (async (): Promise<UserContext> => {
-      const stores = await createUserStores({
-        db: deps.db,
-        config: deps.config,
-        userId,
-        publish,
-        emit: (event, payload) => { publish?.emit(userId, event, payload) }
-      })
-      const services = createCoreServices({
-        settingsStore: stores.settingsStore,
-        secretStore: stores.secretStore,
-        addonsStore: stores.addonsStore,
-        libraryStore: stores.libraryStore,
-        skipIntroStore: stores.skipIntroStore,
-        emit: (event, payload) => { publish?.emit(userId, event, payload) }
-      })
-      const handlers = createLeApiHandlers(services)
-      const ctx: UserContext = {
-        services,
-        handlers,
-        runWithSession: stores.runWithSession,
-        flushAll: stores.flushAll,
-        dispose: stores.dispose
-      }
-      if ((generations.get(userId) ?? 0) === gen) {
-        const ts = Date.now()
-        pruneExpired(ts)
-        evict(userId)
-        if (cache.size >= MAX_LRU_USERS) {
-          const oldest = cache.keys().next().value
-          if (oldest !== undefined) evict(oldest)
+    for (;;) {
+      const now = Date.now()
+      const existing = cache.get(userId)
+      if (existing) {
+        if (!existing.ctx.isDisposed() && now - existing.lastUsed <= IDLE_TTL_MS) {
+          cache.delete(userId)
+          existing.lastUsed = now
+          cache.set(userId, existing)
+          return existing.ctx
         }
-        cache.set(userId, { ctx, lastUsed: ts })
-      } else {
-        ctx.dispose()
+        evict(userId)
       }
-      return ctx
-    })().finally(() => { inflight.delete(userId) })
 
-    inflight.set(userId, load)
-    return load
+      const pending = inflight.get(userId)
+      if (pending) {
+        const ctx = await pending
+        if (!ctx.isDisposed()) return ctx
+        continue
+      }
+
+      const gen = generations.get(userId) ?? 0
+      let load!: Promise<UserContext>
+      load = (async (): Promise<UserContext> => {
+        try {
+          const stores = await createUserStores({
+            db: deps.db,
+            config: deps.config,
+            userId,
+            publish,
+            emit: (event, payload) => { publish?.emit(userId, event, payload) }
+          })
+          const services = createCoreServices({
+            settingsStore: stores.settingsStore,
+            secretStore: stores.secretStore,
+            addonsStore: stores.addonsStore,
+            libraryStore: stores.libraryStore,
+            skipIntroStore: stores.skipIntroStore,
+            allowPrivateNetwork: false,
+            allowedAioStreamsOrigins: ALLOWED_AIOSTREAMS_ORIGINS,
+            emit: (event, payload) => { publish?.emit(userId, event, payload) }
+          })
+          const handlers = createLeApiHandlers(services)
+          const ctx: UserContext = {
+            services,
+            handlers,
+            runWithSession: stores.runWithSession,
+            flushAll: stores.flushAll,
+            dispose: stores.dispose,
+            isDisposed: stores.isDisposed
+          }
+          if ((generations.get(userId) ?? 0) === gen) {
+            const ts = Date.now()
+            pruneExpired(ts)
+            evict(userId)
+            if (cache.size >= MAX_LRU_USERS) {
+              const oldest = cache.keys().next().value
+              if (oldest !== undefined) evict(oldest)
+            }
+            cache.set(userId, { ctx, lastUsed: ts })
+          } else {
+            ctx.dispose()
+          }
+          return ctx
+        } finally {
+          if (inflight.get(userId) === load) inflight.delete(userId)
+        }
+      })()
+
+      inflight.set(userId, load)
+      const ctx = await load
+      if (!ctx.isDisposed()) return ctx
+    }
   }
 
   app.post<{ Params: { method: string } }>('/api/rpc/:method', { bodyLimit: MAX_RPC_BODY_BYTES }, async (request, reply) => {
@@ -150,6 +169,7 @@ export function registerRpcRoutes(app: FastifyInstance, deps: Deps, publish?: Ev
         await ctx.flushAll()
         return out
       })
+      if (typeof result === 'string') return reply.code(200).type('application/json; charset=utf-8').send(JSON.stringify(result))
       return reply.code(200).send(result === undefined ? null : result)
     } catch (error) {
       if (error instanceof HttpError) throw error

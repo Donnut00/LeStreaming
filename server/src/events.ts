@@ -11,6 +11,7 @@ export type EventPublish = ((userId: string, sessionId: string, cursor: number) 
 }
 
 const MAX_QUEUED_EVENTS = 256
+const MAX_SSE_PER_USER = 5
 
 // shortcut: in-memory pub/sub, single instance; use a shared bus before scaling out.
 export function registerEvents(app: FastifyInstance, deps: Deps): EventPublish {
@@ -35,9 +36,11 @@ export function registerEvents(app: FastifyInstance, deps: Deps): EventPublish {
       if (!keepAlive && !cursor && !queue.length) return
       pending = true
       try {
-        const active = await deps.db.query(`SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
-          WHERE s.id=$1 AND s.user_id=$2 AND s.expires_at>now() AND NOT u.disabled`, [id, user.id])
-        if (!active.rowCount) return close()
+        if (cursor || queue.length) {
+          const active = await deps.db.query(`SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
+            WHERE s.id=$1 AND s.user_id=$2 AND s.expires_at>now() AND s.created_at+interval '90 days'>now() AND NOT u.disabled`, [id, user.id])
+          if (!active.rowCount) return close()
+        }
         while (!connection.destroyed && (cursor || queue.length || keepAlive)) {
           if (cursor) {
             const c = cursor
@@ -64,6 +67,12 @@ export function registerEvents(app: FastifyInstance, deps: Deps): EventPublish {
       close
     }
     const timer = setInterval(() => { void flush(true) }, 15_000)
+    while (sockets.size >= MAX_SSE_PER_USER) {
+      const oldest = sockets.values().next().value
+      if (!oldest) break
+      sockets.delete(oldest)
+      oldest.close()
+    }
     sockets.add(socket)
     connection.once('close', () => {
       clearInterval(timer)

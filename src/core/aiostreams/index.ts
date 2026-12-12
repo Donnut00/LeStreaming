@@ -9,6 +9,7 @@ import { record, text } from '../streams/labels'
 const DEFAULT = 'https://aiostreamsfortheweebsstable.midnightignite.me'
 const ELFHOSTED = 'https://aiostreams.elfhosted.com'
 const FALLBACK = ELFHOSTED
+export const AIOSTREAMS_ALLOWED_ORIGINS = [DEFAULT, ELFHOSTED] as const
 type Config = Record<string, unknown>
 
 /** True when an existing ElfHosted install dropped Torrentio and should move to the default instance. */
@@ -84,9 +85,10 @@ export async function migrateLegacyAioUuid(settings: Pick<SettingsStore, 'peekLe
   await settings.flush()
 }
 
-export function createAioStreams(deps: { settings: SettingsStore; secrets: SecretStore; registry: Pick<AddonRegistryService, 'installFromUrl'>; fetcher?: typeof fetch }) {
+export function createAioStreams(deps: { settings: SettingsStore; secrets: SecretStore; registry: Pick<AddonRegistryService, 'installFromUrl'>; fetcher?: typeof fetch; allowedOrigins?: readonly string[] }) {
   const fail = (): Error => new Error('Impossibile sincronizzare AIOStreams. Controlla l’istanza e riprova.')
   const fetcher = deps.fetcher ?? fetch
+  const allowed = deps.allowedOrigins ? new Set(deps.allowedOrigins) : null
   let queue: Promise<unknown> = Promise.resolve()
   function serialized<T>(task: () => Promise<T>): Promise<T> {
     const next = queue.then(task)
@@ -94,11 +96,14 @@ export function createAioStreams(deps: { settings: SettingsStore; secrets: Secre
     return next
   }
   function origin(value: string): string {
+    let parsed: URL | undefined
     try {
       const url = new URL(value)
-      if (url.protocol === 'https:' && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash) return url.origin
+      if (url.protocol === 'https:' && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash) parsed = url
     } catch { /* malformed configured instance */ }
-    throw new Error('Inserisci l’indirizzo HTTPS dell’istanza AIOStreams')
+    if (!parsed) throw new Error('Inserisci l’indirizzo HTTPS dell’istanza AIOStreams')
+    if (allowed && !allowed.has(parsed.origin)) throw new Error('Istanza AIOStreams non consentita')
+    return parsed.origin
   }
   async function request(instance: string, method: 'POST' | 'PUT' | 'GET' | 'DELETE', body?: Config, auth?: string): Promise<Config | undefined> {
     let status: number | undefined
@@ -207,7 +212,7 @@ export function createAioStreams(deps: { settings: SettingsStore; secrets: Secre
       await install(instance, result.uuid, result.encrypted)
       await deps.settings.flush()
       if (migrating && uuid && oldPassword && oldInstance !== instance) {
-        await request(oldInstance, 'DELETE', undefined, basicHeader(uuid, oldPassword)).catch(() => undefined)
+        await request(origin(oldInstance), 'DELETE', undefined, basicHeader(uuid, oldPassword)).catch(() => undefined)
       }
       return state
   }

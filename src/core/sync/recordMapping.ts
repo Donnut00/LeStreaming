@@ -1,11 +1,12 @@
 import type { SyncCollection } from '@shared/sync'
-import type {
-  HistoryItem,
-  InstalledAddon,
-  Progress,
-  Rating,
-  Settings,
-  WatchLaterItem
+import {
+  DEFAULT_SETTINGS,
+  type HistoryItem,
+  type InstalledAddon,
+  type Progress,
+  type Rating,
+  type Settings,
+  type WatchLaterItem
 } from '@shared/types'
 import type { LibraryData, Snapshot, StoredWatched } from '../library/domain'
 
@@ -33,7 +34,6 @@ export interface SyncState {
   settings: Settings
   addons: InstalledAddon[]
   library: LibraryData
-  searchHistory: string[]
 }
 
 export interface ApplyRecordsOptions {
@@ -48,6 +48,58 @@ const isSafeKey = (key: string): boolean => key.length > 0 && !BANNED_KEYS.has(k
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const isTombstone = (rec: IncomingRecord): boolean => rec.deleted === true || rec.value === null
+const watchLaterOrder = (item: SyncedWatchLater): number =>
+  typeof item.order === 'number' && Number.isFinite(item.order) ? item.order : Number.MAX_SAFE_INTEGER
+const compareIds = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+
+type SettingsLeafKind = 'boolean' | 'number' | 'string' | 'string[]'
+
+const OPTIONAL_SETTINGS_LEAVES: Record<string, SettingsLeafKind> = {
+  'player.muted': 'boolean',
+  'keys.traktClientId': 'string',
+  'torrentio.limit': 'number',
+  'torrentio.minseeders': 'number',
+  'torrentio.sizefilter': 'string',
+  'aiostreams.lastSyncedAt': 'number',
+  'aiostreams.provisionedInstance': 'string',
+  'aiostreams.addonId': 'string',
+  'aiostreams.skippedPresets': 'string[]'
+}
+
+function defaultLeafAt(parts: readonly string[]): unknown {
+  let node: unknown = DEFAULT_SETTINGS
+  for (const part of parts) {
+    if (!isPlainObject(node) || !Object.hasOwn(node, part)) return undefined
+    node = node[part]
+  }
+  return node
+}
+
+function settingsLeafKind(key: string): SettingsLeafKind | null {
+  const parts = key.split('.')
+  if (!parts.length || !parts.every(isSafeKey)) return null
+  if (parts[0] === 'aiostreams' && parts[1] === 'uuid') return null
+  if (parts.length === 3 && parts[0] === 'tutorials' && parts[1] === 'seen') return 'boolean'
+  const optional = OPTIONAL_SETTINGS_LEAVES[key]
+  if (optional) return optional
+  const def = defaultLeafAt(parts)
+  if (def === undefined || isPlainObject(def)) return null
+  if (typeof def === 'boolean') return 'boolean'
+  if (typeof def === 'number') return 'number'
+  if (typeof def === 'string') return 'string'
+  if (Array.isArray(def)) return 'string[]'
+  return null
+}
+
+export function isValidSettingsRecord(key: string, value: unknown): boolean {
+  const kind = settingsLeafKind(key)
+  if (!kind) return false
+  if (value === null) return true
+  if (kind === 'boolean') return typeof value === 'boolean'
+  if (kind === 'number') return typeof value === 'number' && Number.isFinite(value)
+  if (kind === 'string') return typeof value === 'string'
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
 
 /**
  * Addon manifest URLs often embed private keys (e.g. AllDebrid key in Torrentio or uuid/token in AIOStreams),
@@ -81,17 +133,28 @@ export function applySettingsRecords(settings: Settings, records: readonly Incom
   const next = structuredClone(settings) as unknown as Record<string, unknown>
   for (const rec of records) {
     if (rec.collection !== 'settings') continue
+    const del = isTombstone(rec)
+    if (!isValidSettingsRecord(rec.key, del ? null : rec.value)) continue
     const parts = rec.key.split('.')
-    if (!parts.every(isSafeKey)) continue
-    if (parts[0] === 'aiostreams' && parts[1] === 'uuid') continue
-    if (isTombstone(rec)) {
-      let cur: Record<string, unknown> | undefined = next
-      for (let i = 0; i < parts.length - 1; i++) {
-        const child: unknown = cur[parts[i]]
-        if (!isPlainObject(child)) { cur = undefined; break }
-        cur = child
+    if (del) {
+      const def = defaultLeafAt(parts)
+      if (def !== undefined) {
+        let cur: Record<string, unknown> = next
+        for (let i = 0; i < parts.length - 1; i++) {
+          const part = parts[i]
+          if (!isPlainObject(cur[part])) cur[part] = {}
+          cur = cur[part] as Record<string, unknown>
+        }
+        cur[parts[parts.length - 1]] = structuredClone(def)
+      } else {
+        let cur: Record<string, unknown> | undefined = next
+        for (let i = 0; i < parts.length - 1; i++) {
+          const child: unknown = cur[parts[i]]
+          if (!isPlainObject(child)) { cur = undefined; break }
+          cur = child
+        }
+        if (cur) delete cur[parts[parts.length - 1]]
       }
-      if (cur) delete cur[parts[parts.length - 1]]
       continue
     }
     let cur: Record<string, unknown> = next
@@ -197,7 +260,7 @@ export function applyLibraryRecords(library: LibraryData, records: readonly Inco
       case 'watchLater':
         watchLaterChanged = true
         if (del) watchLaterMap.delete(rec.key)
-        else if (isPlainObject(rec.value)) watchLaterMap.set(rec.key, structuredClone(rec.value) as unknown as SyncedWatchLater)
+        else if (isPlainObject(rec.value)) watchLaterMap.set(rec.key, { ...structuredClone(rec.value), id: rec.key } as unknown as SyncedWatchLater)
         break
       case 'history':
         historyChanged = true
@@ -209,7 +272,7 @@ export function applyLibraryRecords(library: LibraryData, records: readonly Inco
 
   if (watchLaterChanged) {
     next.watchLater = [...watchLaterMap.values()]
-      .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.id.localeCompare(b.id))
+      .sort((a, b) => watchLaterOrder(a) - watchLaterOrder(b) || compareIds(a.id, b.id))
       .map(({ order: _order, ...item }) => item)
   }
   if (historyChanged) {
@@ -219,26 +282,11 @@ export function applyLibraryRecords(library: LibraryData, records: readonly Inco
   return next
 }
 
-export function searchHistoryToRecords(list: readonly string[]): RecordEntry[] {
-  return [{ collection: 'searchHistory', key: 'list', value: [...list] }]
-}
-
-export function applySearchHistoryRecords(list: readonly string[], records: readonly IncomingRecord[]): string[] {
-  let next = [...list]
-  for (const rec of records) {
-    if (rec.collection !== 'searchHistory' || rec.key !== 'list') continue
-    if (isTombstone(rec)) next = []
-    else if (Array.isArray(rec.value)) next = rec.value.filter((item): item is string => typeof item === 'string')
-  }
-  return next
-}
-
 export function toRecords(state: Partial<SyncState>): RecordEntry[] {
   const out: RecordEntry[] = []
   if (state.settings !== undefined) out.push(...settingsToRecords(state.settings))
   if (state.addons !== undefined) out.push(...addonsToRecords(state.addons))
   if (state.library !== undefined) out.push(...libraryToRecords(state.library))
-  if (state.searchHistory !== undefined) out.push(...searchHistoryToRecords(state.searchHistory))
   return out
 }
 
@@ -250,8 +298,7 @@ export function applyRecords(
   return {
     settings: applySettingsRecords(state.settings, records),
     addons: applyAddonsRecords(state.addons, records, options?.resolveAddonManifestUrl),
-    library: applyLibraryRecords(state.library, records),
-    searchHistory: applySearchHistoryRecords(state.searchHistory, records)
+    library: applyLibraryRecords(state.library, records)
   }
 }
 

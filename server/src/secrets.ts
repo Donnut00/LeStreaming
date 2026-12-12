@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { userSession } from './auth'
+import { transaction } from './db'
 import { HttpError, parse, type Deps } from './http'
 import { decrypt, encrypt, text } from './security'
 import type { SecretMasked } from '../../src/shared/sync'
@@ -33,9 +34,13 @@ export function registerSecrets(app: FastifyInstance, deps: Deps, onChange?: (us
     const { ciphertext, iv, tag } = encrypt(config.secretsKey, aad(user.id, name), value)
     const chars = Array.from(value)
     const last4 = chars.length > 4 ? chars.slice(-4).join('') : ''
-    await db.query(`INSERT INTO secrets (user_id,name,ciphertext,iv,tag,last4) VALUES ($1,$2,$3,$4,$5,$6)
-      ON CONFLICT (user_id,name) DO UPDATE SET ciphertext=excluded.ciphertext,iv=excluded.iv,tag=excluded.tag,last4=excluded.last4,updated_at=now()`,
-    [user.id, name, ciphertext, iv, tag, last4])
+    await transaction(db, async (tx) => {
+      const lock = await tx.query('SELECT id FROM users WHERE id=$1 AND NOT disabled FOR UPDATE', [user.id])
+      if (!lock.rowCount) throw new HttpError(401)
+      await tx.query(`INSERT INTO secrets (user_id,name,ciphertext,iv,tag,last4) VALUES ($1,$2,$3,$4,$5,$6)
+        ON CONFLICT (user_id,name) DO UPDATE SET ciphertext=excluded.ciphertext,iv=excluded.iv,tag=excluded.tag,last4=excluded.last4,updated_at=now()`,
+      [user.id, name, ciphertext, iv, tag, last4])
+    })
     onChange?.(user.id)
     return reply.code(204).send()
   })
@@ -43,7 +48,11 @@ export function registerSecrets(app: FastifyInstance, deps: Deps, onChange?: (us
   app.delete('/api/secrets/:name', async (request, reply) => {
     const { user } = await userSession(deps, request, reply)
     const { name } = parse(nameParams, request.params)
-    await db.query('DELETE FROM secrets WHERE user_id=$1 AND name=$2', [user.id, name])
+    await transaction(db, async (tx) => {
+      const lock = await tx.query('SELECT id FROM users WHERE id=$1 AND NOT disabled FOR UPDATE', [user.id])
+      if (!lock.rowCount) throw new HttpError(401)
+      await tx.query('DELETE FROM secrets WHERE user_id=$1 AND name=$2', [user.id, name])
+    })
     onChange?.(user.id)
     return reply.code(204).send()
   })

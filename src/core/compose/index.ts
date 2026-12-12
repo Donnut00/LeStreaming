@@ -7,6 +7,7 @@ import { createTrakt as createNativeTrakt } from '../addons/native/trakt'
 import { createAddonRegistry } from '../addons/registry'
 import { createAioStreams } from '../aiostreams'
 import { verifyAllDebrid } from '../debrid/verify'
+import { createSafeFetch } from '../http/safeFetch'
 import { createLibrary } from '../library'
 import type { LibraryData } from '../library/domain'
 import { createMeta } from '../meta/aggregate'
@@ -19,7 +20,7 @@ import type { SecretStore } from '../store/secrets'
 import type { SettingsStore } from '../store/settings'
 import { createStreamsFinder } from '../streams/find'
 import { record, text } from '../streams/labels'
-import { createSubtitlesFinder } from '../subtitles/find'
+import { createSubtitlesFinder, createSubtitlesTextFetcher } from '../subtitles/find'
 import { buildTorrentioManifestUrl, TORRENTIO_ID } from '../torrentio/config'
 import { refreshTorrentioIfInstalled, seedTorrentioOnce } from '../torrentio/seed'
 import { createTrakt } from '../trakt'
@@ -54,6 +55,8 @@ export interface CoreServiceDeps {
   libraryStore: JsonStore<LibraryData>
   skipIntroStore: JsonStore<SkipIntroCache>
   fetcher?: typeof fetch
+  allowPrivateNetwork?: boolean
+  allowedAioStreamsOrigins?: readonly string[]
   emit: CoreEmit
   traktToken?: () => Promise<string | null>
 }
@@ -77,6 +80,8 @@ export interface ActionServiceDeps {
   skipIntroStore: JsonStore<SkipIntroCache>
   emit: <E extends 'streams:partial'>(event: E, payload: LeEvents[E]) => void
   fetcher?: typeof fetch
+  allowPrivateNetwork?: boolean
+  allowedAioStreamsOrigins?: readonly string[]
   redactor?: Redactor
 }
 
@@ -126,7 +131,7 @@ export function createCatalogServices({ addonsStore, libraryStore, settings, sec
 
 export function createActionServices(deps: ActionServiceDeps) {
   const { registry, settings, secrets, fetcher = fetch } = deps
-  const aio = createAioStreams({ settings, secrets, registry, fetcher })
+  const aio = createAioStreams({ settings, secrets, registry, fetcher, allowedOrigins: deps.allowedAioStreamsOrigins })
   const trakt = createTrakt({ settings, secrets, meta: deps.meta, fetcher })
   const installTorrentio: LeApi['addonsSaveTorrentioConfig'] = async (config) => {
     const url = buildTorrentioManifestUrl(config, secrets.get('debrid:alldebrid'), {
@@ -162,6 +167,7 @@ export function createActionServices(deps: ActionServiceDeps) {
     seedTorrentio,
     streamsFind: createStreamsFinder(deps),
     subtitlesFind: createSubtitlesFinder(deps),
+    subtitlesFetchText: createSubtitlesTextFetcher({ fetcher, allowPrivate: deps.allowPrivateNetwork }),
     skipIntroGet: createSkipIntroGetter(deps.skipIntroStore, fetcher),
     settings,
     secrets,
@@ -170,7 +176,7 @@ export function createActionServices(deps: ActionServiceDeps) {
 }
 
 export function createCoreServices(deps: CoreServiceDeps) {
-  const fetcher = deps.fetcher ?? fetch
+  const fetcher = createSafeFetch({ allowPrivate: deps.allowPrivateNetwork ?? true, fetcher: deps.fetcher })
   let getTraktToken: () => Promise<string | null> = async () => deps.secretStore.get('trakt:accessToken')
   const catalog = createCatalogServices({
     addonsStore: deps.addonsStore,
@@ -190,21 +196,42 @@ export function createCoreServices(deps: CoreServiceDeps) {
     skipIntroStore: deps.skipIntroStore,
     emit: deps.emit,
     fetcher,
+    allowPrivateNetwork: deps.allowPrivateNetwork,
+    allowedAioStreamsOrigins: deps.allowedAioStreamsOrigins,
     redactor: catalog.redactor
   })
   getTraktToken = () => actions.trakt.getAccessToken()
-  return { ...catalog, ...actions, settings: deps.settingsStore, secrets: deps.secretStore }
+  return { ...catalog, ...actions, settings: deps.settingsStore, secrets: deps.secretStore, allowedAioStreamsOrigins: deps.allowedAioStreamsOrigins }
 }
 
 export type CoreServices = ReturnType<typeof createCoreServices>
 
-export function createSettingsSecretHandlers(deps: { settings: SettingsStore; secrets: SecretStore }): Pick<
+export function createSettingsSecretHandlers(deps: { settings: SettingsStore; secrets: SecretStore; allowedAioStreamsOrigins?: readonly string[] }): Pick<
   CoreLeApiHandlers,
   'settingsGet' | 'settingsUpdate' | 'secretsSet' | 'secretsHas' | 'secretsClear'
 > {
+  const allowedAio = deps.allowedAioStreamsOrigins ? new Set(deps.allowedAioStreamsOrigins) : null
   return {
     settingsGet: async () => deps.settings.get(),
     settingsUpdate: async (patch) => {
+      if (allowedAio && patch && typeof patch === 'object' && !Array.isArray(patch) && 'aiostreams' in patch) {
+        const aio = (patch as { aiostreams?: unknown }).aiostreams
+        if (aio !== undefined) {
+          if (!aio || typeof aio !== 'object' || Array.isArray(aio)) throw new Error('Istanza AIOStreams non consentita')
+          const aioObj = aio as Record<string, unknown>
+          if (aioObj.provisionedInstance !== undefined) throw new Error('Istanza AIOStreams non consentita')
+          if (aioObj.instance !== undefined) {
+            let ok = false
+            if (typeof aioObj.instance === 'string') {
+              try {
+                const u = new URL(aioObj.instance)
+                ok = u.protocol === 'https:' && !u.username && !u.password && u.pathname === '/' && !u.search && !u.hash && allowedAio.has(u.origin)
+              } catch { /* invalid url */ }
+            }
+            if (!ok) throw new Error('Istanza AIOStreams non consentita')
+          }
+        }
+      }
       const next = deps.settings.update(patch)
       await deps.settings.flush()
       return next
@@ -294,6 +321,7 @@ export function createActionHandlers(services: ReturnType<typeof createActionSer
     addonsVerifyDebrid: (key?: string) => verifyAllDebrid(key ?? secrets.get('debrid:alldebrid'), fetcher),
     streamsFind: services.streamsFind,
     subtitlesFind: services.subtitlesFind,
+    subtitlesFetchText: services.subtitlesFetchText,
     skipIntroGet: services.skipIntroGet,
     traktDeviceLoginStart: trakt.start,
     traktDeviceLoginPoll: trakt.poll,

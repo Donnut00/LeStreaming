@@ -67,6 +67,8 @@ export function createAddonRegistry(deps: RegistryDeps): AddonRegistryService & 
     await store.flush()
     changed()
   })
+  // Seed hydration runs in the background; callers still observe rejections via `await ready`.
+  ready.catch(() => undefined)
 
   const commit = async (update: (addons: InstalledAddon[]) => InstalledAddon[]): Promise<InstalledAddon[]> => {
     await ready

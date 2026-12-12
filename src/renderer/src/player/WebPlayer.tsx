@@ -45,9 +45,7 @@ export function WebPlayer(): JSX.Element {
     if (!item) return
     let cancelled = false
     let objectUrl = ''
-    const isVtt = /\.vtt(?:$|[?#])/i.test(item.filename ?? item.url)
-    if (isVtt && delay === 0) setTrack(item.url)
-    else void fetch(item.url).then((res) => { if (!res.ok) throw new Error('subtitle'); return res.text() }).then((text) => {
+    void window.api.subtitlesFetchText(item.url).then((text) => {
       if (!cancelled) { objectUrl = URL.createObjectURL(new Blob([srtToVtt(text, delay)], { type: 'text/vtt' })); setTrack(objectUrl) }
     }).catch(() => { if (!cancelled) setSubError(true) })
     return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl) }

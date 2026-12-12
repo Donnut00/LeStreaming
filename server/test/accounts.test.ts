@@ -3,7 +3,7 @@ import { get, type IncomingMessage } from 'node:http'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { generateSecret, generateSync } from 'otplib'
 import { Pool } from 'pg'
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, test, vi } from 'vitest'
 import type { FastifyInstance, InjectOptions } from 'fastify'
 import { createApp } from '../src/app'
 import { housekeeping, migrate } from '../src/db'
@@ -89,11 +89,16 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     expect((await db.query('SELECT count(*)::int AS count FROM access_log WHERE NOT success')).rows[0].count).toBe(8)
   })
 
-  test('limits login by socket IP and trusts the CF IP only on loopback', async () => {
+  test('limits login by socket IP and trusts CF-Connecting-IP only on loopback or trusted proxy CIDRs (sec#3)', async () => {
     const request = (i: number, remoteAddress: string) => app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress, headers: { host: 'app.test', 'cf-connecting-ip': `198.51.100.${i}` }, payload: { username: 'nobody', password: 'bad', client: 'desktop' } })
     for (let i = 1; i <= 10; i++) expect((await request(i, '192.0.2.2')).statusCode).toBe(401)
     expect((await request(11, '192.0.2.2')).statusCode).toBe(429)
+    expect((await db.query("SELECT count(*)::int AS c FROM access_log WHERE ip='192.0.2.2'")).rows[0].c).toBe(10)
     expect((await request(11, '127.0.0.1')).statusCode).toBe(401)
+    for (let i = 20; i <= 31; i++) expect((await request(i, '172.17.0.1')).statusCode).toBe(401)
+    for (let i = 1; i <= 5; i++) expect((await admin('POST', '/admin-api/login', { username: 'owner', password: 'bad' }, undefined, '192.0.2.99')).statusCode).toBe(401)
+    expect((await admin('POST', '/admin-api/login', { username: 'owner', password: 'bad' }, undefined, '192.0.2.99')).statusCode).toBe(429)
+    expect((await db.query("SELECT count(*)::int AS c FROM access_log WHERE ip='192.0.2.99'")).rows[0].c).toBe(5)
   })
 
   test('sets and renews strict web cookies, requires CSRF and revokes on logout', async () => {
@@ -115,6 +120,24 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     const token = await desktop()
     await db.query("UPDATE sessions SET expires_at=now()-interval '1 second'")
     expect((await send('GET', '/api/auth/me', undefined, token)).statusCode).toBe(401)
+  })
+
+  test('caps user session sliding expiry at 90d web and 365d desktop (sec#8)', async () => {
+    const web = await login('alice', password, 'web')
+    const cookie = String(web.headers['set-cookie']).split(';')[0]
+    const desktopToken = await desktop('bob')
+    await db.query("UPDATE sessions SET created_at=now()-interval '89 days' WHERE client='web'")
+    const webMe = await app.inject({ url: '/api/auth/me', headers: { host: 'app.test', cookie } })
+    expect(webMe.statusCode).toBe(200)
+    expect(String(webMe.headers['set-cookie'])).not.toContain('Max-Age=2592000')
+    expect((await db.query("SELECT expires_at<=created_at+interval '90 days' AS capped FROM sessions WHERE client='web'")).rows[0].capped).toBe(true)
+    await db.query("UPDATE sessions SET created_at=now()-interval '90 days 1 second', expires_at=now()+interval '1 day' WHERE client='web'")
+    expect((await app.inject({ url: '/api/auth/me', headers: { host: 'app.test', cookie } })).statusCode).toBe(401)
+    await db.query("UPDATE sessions SET created_at=now()-interval '364 days' WHERE client='desktop'")
+    expect((await send('GET', '/api/auth/me', undefined, desktopToken)).statusCode).toBe(200)
+    expect((await db.query("SELECT expires_at<=created_at+interval '365 days' AS capped FROM sessions WHERE client='desktop'")).rows[0].capped).toBe(true)
+    await db.query("UPDATE sessions SET created_at=now()-interval '365 days 1 second', expires_at=now()+interval '1 day' WHERE client='desktop'")
+    expect((await send('GET', '/api/auth/me', undefined, desktopToken)).statusCode).toBe(401)
   })
 
   test('secrets round trip encrypted, mask on either client and never return plain on web', async () => {
@@ -162,6 +185,7 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     expect((await admin('POST', '/admin-api/login', { ...credentials, totp: wrong })).statusCode).toBe(401)
     const signedIn = await admin('POST', '/admin-api/login', { ...credentials, totp: correct })
     expect(signedIn.statusCode).toBe(204)
+    expect((await admin('POST', '/admin-api/login', { ...credentials, totp: correct })).statusCode).toBe(401)
     const cookie = String(signedIn.headers['set-cookie']).split(';')[0]
     expect(cookie).toMatch(/^__Host-ls_admin=/)
     expect((await app.inject({ url: '/api/auth/me', headers: { host: 'app.test', cookie } })).statusCode).toBe(401)
@@ -186,7 +210,11 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     expect((await admin('DELETE', base, { confirm: 'wrong' }, cookie)).statusCode).toBe(404)
     expect((await admin('DELETE', base, { confirm: 'new' }, cookie)).statusCode).toBe(204)
     const log = (await admin('GET', '/admin-api/access-log', undefined, cookie)).json()
-    expect(log).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'login', actorKind: 'admin', success: false })]))
+    expect(log).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'login', actorKind: 'admin', success: false }),
+      ...['user:create', 'user:update', 'session:revoke', 'user:disable', 'user:enable', 'user:reset-password', 'user:delete']
+        .map(action => expect.objectContaining({ action, actorKind: 'admin', usernameAttempted: 'owner', success: true }))
+    ]))
   })
 
   test('pushes both LWW directions, preserves the server on ties, saves losers and deduplicates tombstones', async () => {
@@ -205,7 +233,8 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
 
   test('paginates with no holes, including a 500-record page', async () => {
     const token = await desktop()
-    await push(token, ...Array.from({ length: 501 }, (_, i) => op(i, 1, `item-${i}`)))
+    await push(token, ...Array.from({ length: 500 }, (_, i) => op(i, 1, `item-${i}`)))
+    await push(token, op(500, 1, 'item-500'))
     const page = await pull(token)
     expect(page.records).toHaveLength(500)
     expect(page.more).toBe(true)
@@ -278,11 +307,102 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     expect(count.rows[0]).toEqual({ applied: 0, conflicts: 0, access: 1 })
   })
 
-  test('rejects invalid collection, key and oversized JSON atomically', async () => {
+  test('rejects invalid collection, key, >500 ops and oversized JSON atomically before transaction (sec#6)', async () => {
     const token = await desktop()
-    for (const bad of [{ ...op(1, 1), collection: 'unknown' }, op(1, 1, 'a'.repeat(301)), op('a'.repeat(256 * 1024), 1)]) {
+    for (const bad of [{ ...op(1, 1), collection: 'unknown' }, { ...op(['x'], 1, 'list'), collection: 'searchHistory' }, op(1, 1, 'a'.repeat(301)), op('a'.repeat(256 * 1024), 1)]) {
       expect((await send('POST', '/api/sync/push', { ops: [op(1, 1, 'valid'), bad] }, token)).statusCode).toBe(400)
     }
+    const over500 = await send('POST', '/api/sync/push', { ops: Array.from({ length: 501 }, (_, i) => op(i, 1, `over-${i}`)) }, token)
+    expect(over500.statusCode).toBe(400)
     expect((await pull(token)).records).toEqual([])
+  })
+
+  test('caps SSE connections at 5 per user (closing oldest) and sends keep-alive without DB queries (sec#5)', async () => {
+    const browser = await login('alice', password, 'web')
+    const cookie = String(browser.headers['set-cookie']).split(';')[0]
+    const desktopAlice = await desktop()
+    const address = await app.listen({ port: 0, host: '127.0.0.1' })
+    const opened: Array<{ req: ReturnType<typeof get>; res: IncomingMessage; closed: boolean; data: string }> = []
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      for (let i = 0; i < 6; i++) {
+        const conn = await new Promise<{ req: ReturnType<typeof get>; res: IncomingMessage; closed: boolean; data: string }>((resolve, reject) => {
+          const req = get(`${address}/api/events`, { headers: { host: 'app.test', cookie }, signal: AbortSignal.timeout(3000) }, (res) => {
+            const item = { req, res, closed: false, data: '' }
+            res.on('data', (c) => { item.data += c.toString() })
+            res.on('close', () => { item.closed = true })
+            res.on('error', () => { item.closed = true })
+            resolve(item)
+          })
+          req.on('error', reject)
+        })
+        opened.push(conn)
+      }
+      await expect.poll(() => opened[0].closed).toBe(true)
+      expect(opened.slice(1).every((c) => !c.closed)).toBe(true)
+
+      const querySpy = vi.spyOn(db, 'query')
+      vi.advanceTimersByTime(15_000)
+      await expect.poll(() => opened[1].data).toContain(': keep-alive')
+      expect(querySpy).not.toHaveBeenCalled()
+      querySpy.mockRestore()
+
+      const { cursor } = await push(desktopAlice, op('sse-5', 10))
+      await expect.poll(() => opened[5].data).toContain(`{"cursor":${cursor}}`)
+    } finally {
+      vi.useRealTimers()
+      for (const c of opened) c.req.destroy()
+    }
+  })
+
+  test('clamps future clientUpdatedAt to server now + 5 min and logs a warning (sync#11)', async () => {
+    const token = await desktop()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const before = Date.now()
+      const futureTs = before + 24 * 60 * 60_000
+      const res = await push(token, op('future-val', futureTs, 'clock-key'))
+      const after = Date.now()
+      expect(res.results[0].status).toBe('applied')
+      expect(res.results[0].record.clientUpdatedAt).toBeGreaterThanOrEqual(before + 5 * 60_000)
+      expect(res.results[0].record.clientUpdatedAt).toBeLessThanOrEqual(after + 5 * 60_000)
+      expect(warn).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test('rejects unknown settings paths and wrong types on push before transaction (sync#13, sync#14)', async () => {
+    const token = await desktop()
+    const badSettings: Array<[string, unknown]> = [
+      ['unknown.path', true],
+      ['subtitles.size', { a: 1 }],
+      ['aiostreams', 'not-an-object'],
+      ['aiostreams.uuid', 'secret-uuid'],
+      ['player.volume', 'loud'],
+      ['player.hdr', 'yes'],
+      ['searchHistory', 'not-array'],
+      ['searchHistory', ['ok', 123]],
+      ['tutorials.seen.home', 'true']
+    ]
+    for (const [key, value] of badSettings) {
+      const res = await send('POST', '/api/sync/push', {
+        ops: [
+          op(1, 1, 'valid-before-bad'),
+          { opId: randomUUID(), collection: 'settings', key, value, baseVersion: 0, clientUpdatedAt: 1 }
+        ]
+      }, token)
+      expect(res.statusCode, key).toBe(400)
+    }
+    expect((await pull(token)).records).toEqual([])
+
+    const okRes = await push(
+      token,
+      { opId: randomUUID(), collection: 'settings', key: 'searchHistory', value: ['dune'], baseVersion: 0, clientUpdatedAt: 1 },
+      { opId: randomUUID(), collection: 'settings', key: 'tutorials.seen.home', value: true, baseVersion: 0, clientUpdatedAt: 1 },
+      { opId: randomUUID(), collection: 'settings', key: 'player.muted', value: true, baseVersion: 0, clientUpdatedAt: 1 },
+      { opId: randomUUID(), collection: 'settings', key: 'keys.traktClientId', value: 'cid', baseVersion: 0, clientUpdatedAt: 1 }
+    )
+    expect(okRes.results.every((r) => r.status === 'applied')).toBe(true)
   })
 })

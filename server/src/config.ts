@@ -1,8 +1,11 @@
+import { parseTrustedProxyCidrs } from './security'
+
 export interface Config {
   publicOrigin: string
   adminOrigin: string
   secretsKey: Buffer
   sessionPepper: string
+  trustedProxyCidrs?: string[]
 }
 
 export function env(name: string) {
@@ -31,5 +34,11 @@ export function configFromEnv(): Config {
   const publicOrigin = origin('PUBLIC_ORIGIN')
   const adminOrigin = origin('ADMIN_ORIGIN')
   if (publicOrigin === adminOrigin) throw new Error('PUBLIC_ORIGIN and ADMIN_ORIGIN must differ')
-  return { publicOrigin, adminOrigin, secretsKey: secretsKey(), sessionPepper: env('SESSION_PEPPER') }
+  return {
+    publicOrigin,
+    adminOrigin,
+    secretsKey: secretsKey(),
+    sessionPepper: env('SESSION_PEPPER'),
+    trustedProxyCidrs: parseTrustedProxyCidrs(process.env.TRUSTED_PROXY_CIDRS)
+  }
 }
