@@ -9,7 +9,7 @@ import type { Config } from './config'
 import { housekeeping } from './db'
 import { csrf, HttpError } from './http'
 import { registerSecrets } from './secrets'
-import { hashPassword, randomToken, WEB_COOKIE, ADMIN_COOKIE } from './security'
+import { hashPassword, randomToken, ADMIN_COOKIE } from './security'
 import { registerSync } from './sync'
 
 const headers = {
@@ -47,7 +47,6 @@ export function createApp(db: Pool, config: Config) {
   void app.register(async publicApp => {
     publicApp.addHook('onRequest', async request => {
       if (request.headers.host?.toLowerCase() !== publicHost) throw new HttpError(404)
-      if (request.cookies[WEB_COOKIE]) csrf(request, config.publicOrigin)
     })
     const prune = registerAuth(publicApp, deps, dummyHash)
     pruneEachMinute(publicApp, registerAvatar(publicApp, deps))

@@ -99,19 +99,12 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     expect((await db.query("SELECT count(*)::int AS c FROM access_log WHERE ip='192.0.2.99'")).rows[0].c).toBe(5)
   })
 
-  test('sets and renews strict web cookies, requires CSRF and revokes on logout', async () => {
-    const reply = await login('alice', password, 'web')
-    expect(reply.statusCode).toBe(200)
-    expect(reply.json().token).toBeUndefined()
-    const set = String(reply.headers['set-cookie'])
-    for (const flag of ['__Host-ls_session=', 'HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/', 'Max-Age=2592000']) expect(set).toContain(flag)
-    expect(set).not.toContain('Domain=')
-    const cookie = set.split(';')[0]
-    const headers = { host: 'app.test', cookie }
-    expect((await app.inject({ url: '/api/auth/me', headers })).headers['set-cookie']).toBeTruthy()
-    expect((await app.inject({ method: 'POST', url: '/api/auth/logout', headers })).statusCode).toBe(403)
-    expect((await app.inject({ method: 'POST', url: '/api/auth/logout', headers: { ...headers, origin: config.publicOrigin, 'x-lestreaming': '1' } })).statusCode).toBe(204)
-    expect((await app.inject({ url: '/api/auth/me', headers })).statusCode).toBe(401)
+  test('rejects web login and existing web sessions', async () => {
+    expect((await login('alice', password, 'web')).statusCode).toBe(400)
+    const token = await desktop()
+    await db.query("UPDATE sessions SET client='web' WHERE token_hash=$1", [tokenHash(token, config.sessionPepper)])
+    expect((await app.inject({ url: '/api/auth/me', headers: { host: 'app.test', cookie: `__Host-ls_session=${token}` } })).statusCode).toBe(401)
+    expect((await send('GET', '/api/auth/me', undefined, token)).statusCode).toBe(401)
   })
 
   test('rejects expired sessions', async () => {
@@ -120,17 +113,8 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     expect((await send('GET', '/api/auth/me', undefined, token)).statusCode).toBe(401)
   })
 
-  test('caps user session sliding expiry at 90d web and 365d desktop (sec#8)', async () => {
-    const web = await login('alice', password, 'web')
-    const cookie = String(web.headers['set-cookie']).split(';')[0]
+  test('caps desktop session sliding expiry at 365 days (sec#8)', async () => {
     const desktopToken = await desktop('bob')
-    await db.query("UPDATE sessions SET created_at=now()-interval '89 days' WHERE client='web'")
-    const webMe = await app.inject({ url: '/api/auth/me', headers: { host: 'app.test', cookie } })
-    expect(webMe.statusCode).toBe(200)
-    expect(String(webMe.headers['set-cookie'])).not.toContain('Max-Age=2592000')
-    expect((await db.query("SELECT expires_at<=created_at+interval '90 days' AS capped FROM sessions WHERE client='web'")).rows[0].capped).toBe(true)
-    await db.query("UPDATE sessions SET created_at=now()-interval '90 days 1 second', expires_at=now()+interval '1 day' WHERE client='web'")
-    expect((await app.inject({ url: '/api/auth/me', headers: { host: 'app.test', cookie } })).statusCode).toBe(401)
     await db.query("UPDATE sessions SET created_at=now()-interval '364 days' WHERE client='desktop'")
     expect((await send('GET', '/api/auth/me', undefined, desktopToken)).statusCode).toBe(200)
     expect((await db.query("SELECT expires_at<=created_at+interval '365 days' AS capped FROM sessions WHERE client='desktop'")).rows[0].capped).toBe(true)
@@ -138,7 +122,7 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     expect((await send('GET', '/api/auth/me', undefined, desktopToken)).statusCode).toBe(401)
   })
 
-  test('secrets round trip encrypted, mask on either client and never return plain on web', async () => {
+  test('secrets round trip encrypted and masked', async () => {
     const token = await desktop()
     const path = '/api/secrets/aiostreams:password'
     expect((await send('PUT', path, { value: 'fake-secret-1234' }, token)).statusCode).toBe(204)
@@ -148,10 +132,7 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     await send('PUT', path, { value: 'fake-secret-1234' }, token)
     expect((await db.query('SELECT iv FROM secrets')).rows[0].iv.equals(stored.iv)).toBe(false)
     expect((await send('GET', '/api/secrets/plain', undefined, token)).json()).toEqual({ 'aiostreams:password': 'fake-secret-1234' })
-    const web = await login('alice', password, 'web')
-    const headers = { host: 'app.test', cookie: String(web.headers['set-cookie']).split(';')[0] }
-    expect((await app.inject({ url: '/api/secrets', headers })).json()).toEqual([{ name: 'aiostreams:password', masked: '••••1234', updatedAt: expect.any(Number) }])
-    expect((await app.inject({ url: '/api/secrets/plain', headers })).statusCode).toBe(403)
+    expect((await send('GET', '/api/secrets', undefined, token)).json()).toEqual([{ name: 'aiostreams:password', masked: '••••1234', updatedAt: expect.any(Number) }])
     expect((await send('DELETE', path, undefined, token)).statusCode).toBe(204)
     expect((await send('GET', '/api/secrets', undefined, token)).json()).toEqual([])
   })
