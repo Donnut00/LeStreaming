@@ -12,6 +12,7 @@ export interface AccountStoreData {
   cursor: number
   versions: Record<string, number>
   lastSyncAt: number | null
+  pendingChoice?: 'first' | 'switch'
 }
 
 const DEFAULT_ACCOUNT: AccountStoreData = {
@@ -24,24 +25,15 @@ const DEFAULT_ACCOUNT: AccountStoreData = {
 
 export const versionKey = (collection: SyncCollection, key: string): string => `${collection}\0${key}`
 
-export interface AccountStore {
-  getApiUrl(): string
-  getToken(): string | null
-  getUser(): AccountUser | null
-  getBoundUserId(): string | null
-  getCursor(): number
-  getVersion(collection: SyncCollection, key: string): number
-  getLastSyncAt(): number | null
-  setSession(token: string, user: AccountUser): Promise<void>
-  setUser(user: AccountUser): Promise<void>
-  setCursor(cursor: number): Promise<void>
-  setVersions(updates: ReadonlyArray<{ collection: SyncCollection; key: string; version: number }>): Promise<void>
-  setLastSyncAt(at: number): Promise<void>
-  /** Clears token+user on 401 revocation while preserving boundUserId/cursor/versions and local data. */
-  clearToken(): Promise<void>
-  /** Full reset on explicit logout (preserves custom apiUrl). */
-  resetAccount(): Promise<void>
-  flush(): Promise<void>
+type Versions = ReadonlyArray<{ collection: SyncCollection; key: string; version: number }>
+
+function updatedVersions(previous: Record<string, number>, updates: Versions): Record<string, number> {
+  const versions = { ...previous }
+  for (const u of updates) {
+    const id = versionKey(u.collection, u.key)
+    versions[id] = Math.max(versions[id] ?? 0, u.version)
+  }
+  return versions
 }
 
 export interface AccountStoreOptions {
@@ -50,7 +42,7 @@ export interface AccountStoreOptions {
   apiUrl?: string
 }
 
-export function createAccountStore(options: AccountStoreOptions): AccountStore {
+export function createAccountStore(options: AccountStoreOptions) {
   const store = createJsonStore<AccountStoreData>({
     filePath: join(options.userDataDir, 'account.json'),
     schemaVersion: 1,
@@ -77,39 +69,41 @@ export function createAccountStore(options: AccountStoreOptions): AccountStore {
     getUser: () => store.get().user,
     getBoundUserId: () => store.get().boundUserId,
     getCursor: () => store.get().cursor,
-    getVersion: (collection, key) => store.get().versions[versionKey(collection, key)] ?? 0,
+    getVersion: (collection: SyncCollection, key: string) => store.get().versions[versionKey(collection, key)] ?? 0,
     getLastSyncAt: () => store.get().lastSyncAt,
+    getPendingChoice: () => store.get().pendingChoice,
 
-    async setSession(token, user): Promise<void> {
+    async setSession(token: string, user: AccountUser, pendingChoice: AccountStoreData['pendingChoice']): Promise<void> {
       if (!options.crypto.isAvailable()) {
         throw new Error('Archivio sicuro del sistema operativo non disponibile')
       }
       const encryptedToken = options.crypto.encrypt(token)
-      store.update((cur) => ({ ...cur, encryptedToken, user, boundUserId: user.id }))
+      store.update((cur) => ({ ...cur, encryptedToken, user, pendingChoice, boundUserId: pendingChoice ? cur.boundUserId : user.id }))
       await store.flush()
     },
 
-    async setUser(user): Promise<void> {
+    async setUser(user: AccountUser): Promise<void> {
       store.update((cur) => ({ ...cur, user }))
       await store.flush()
     },
 
-    async setCursor(cursor): Promise<void> {
-      store.update((cur) => ({ ...cur, cursor }))
+    async finishChoice(userId: string, cursor?: number, records: Versions = []): Promise<void> {
+      store.update((cur) => ({
+        ...cur,
+        boundUserId: userId,
+        pendingChoice: undefined,
+        ...(cursor === undefined ? {} : { cursor, versions: updatedVersions({}, records), lastSyncAt: null })
+      }))
       await store.flush()
     },
 
-    async setVersions(updates): Promise<void> {
-      if (updates.length === 0) return
-      store.update((cur) => {
-        const versions = { ...cur.versions }
-        for (const u of updates) versions[versionKey(u.collection, u.key)] = u.version
-        return { ...cur, versions }
-      })
+    async rememberRecords(updates: Versions, cursor?: number): Promise<void> {
+      if (!updates.length && cursor === undefined) return
+      store.update((cur) => ({ ...cur, cursor: cursor ?? cur.cursor, versions: updatedVersions(cur.versions, updates) }))
       await store.flush()
     },
 
-    async setLastSyncAt(at): Promise<void> {
+    async setLastSyncAt(at: number): Promise<void> {
       store.update((cur) => ({ ...cur, lastSyncAt: at }))
       await store.flush()
     },

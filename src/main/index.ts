@@ -46,8 +46,7 @@ app.whenReady().then(() => {
     userDataDir,
     crypto,
     shouldEnqueue: () => syncEngine?.shouldEnqueue() ?? false,
-    onRecordDiffs: (diffs) => syncEngine?.enqueueRecordDiffs(diffs),
-    onSecretChange: (name, action, value) => syncEngine?.enqueueSecretChange(name, action, value)
+    onLocalChange: (diffs, secrets) => syncEngine?.enqueueLocalChange(diffs, secrets)
   })
   syncEngine = createSyncEngine({
     userDataDir,

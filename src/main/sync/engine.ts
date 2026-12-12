@@ -4,10 +4,10 @@ import type { AccountUser, AuthState, FirstLoginChoice, LoginInput, LoginResult,
 import type { LeEventName, LeEvents } from '@shared/ipc'
 import type { PullResponse, PushOp, PushResponse, SecretMasked, SyncRecord, SyncStatus } from '@shared/sync'
 import type { SecretCrypto } from '@core/store/secrets'
-import type { RecordDiffEntry, RecordEntry } from '@core/sync/recordMapping'
-import { createAccountStore } from './accountStore'
-import { createOutboxStore, type OutboxItem } from './outbox'
-import type { AppliedCollections, SyncedStores } from './stores'
+import { addonManifestSecretName, type RecordDiffEntry, type RecordEntry } from '@core/sync/recordMapping'
+import { createAccountStore, versionKey } from './accountStore'
+import { createOutboxStore, outboxItemId, type OutboxItem, type SecretChange } from './outbox'
+import { parseAddonManifestSecret, type AppliedCollections, type SyncedStores } from './stores'
 
 const PUSH_DEBOUNCE_MS = 300
 const PUSH_BATCH_SIZE = 100
@@ -16,17 +16,7 @@ const BACKOFF_MAX_MS = 5 * 60_000
 const POLL_INTERVAL_MS = 60_000
 const PULL_LIMIT = 500
 
-class UnauthorizedError extends Error {
-  constructor() {
-    super('unauthorized')
-  }
-}
-
-class RetryableError extends Error {
-  constructor(message: string) {
-    super(message)
-  }
-}
+class UnauthorizedError extends Error {}
 
 function itemTimestamp(entry: RecordEntry, fallback: number): number {
   const v = entry.value as Record<string, unknown> | null
@@ -56,17 +46,20 @@ export interface SyncEngineOptions {
   random?: () => number
 }
 
+type Choice = 'first' | 'switch'
+type DesktopAuthState = AuthState & { pendingChoice?: Choice }
+type DesktopLoginResult = LoginResult & { pendingChoice?: Choice }
+
 export interface SyncEngine {
-  authGetState(): Promise<AuthState>
-  authLogin(input: LoginInput): Promise<LoginResult>
+  authGetState(): Promise<DesktopAuthState>
+  authLogin(input: LoginInput): Promise<DesktopLoginResult>
   authFirstLoginChoice(choice: FirstLoginChoice): Promise<void>
   authLogout(force?: boolean): Promise<LogoutResult>
   syncGetStatus(): SyncStatus
   syncNow(): Promise<SyncStatus>
   secretsListMasked(): Promise<SecretMasked[]>
   shouldEnqueue(): boolean
-  enqueueRecordDiffs(diffs: RecordDiffEntry[]): void
-  enqueueSecretChange(name: string, action: 'put' | 'delete', plainValue?: string): void
+  enqueueLocalChange(diffs: RecordDiffEntry[], secrets?: SecretChange[]): void
   start(): void
   stop(): void
   flush(): Promise<void>
@@ -79,7 +72,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const random = options.random ?? Math.random
   const deviceName = options.deviceName ?? hostname()
   let fetcher: typeof fetch = options.fetcher ?? fetch
-
   const account = createAccountStore({ userDataDir, crypto, apiUrl: options.apiUrl })
   const outbox = createOutboxStore(userDataDir, crypto)
 
@@ -89,21 +81,21 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     lastSyncAt: account.getLastSyncAt()
   }
   let sessionVerified = false
-  let pendingFirstLoginChoice = false
-  let cachedServerSecretNames: Set<string> | null = null
+  let generation = 0
+  let requests = new AbortController()
+  let changingAccount = false
+  let choosing = false
   let backoffAttempt = 0
   let syncChain: Promise<SyncStatus> | null = null
   let debounceTimer: NodeJS.Timeout | null = null
   let backoffTimer: NodeJS.Timeout | null = null
   let pollTimer: NodeJS.Timeout | null = null
   let stopped = false
+  let recoveryNeeded = outbox.count() > 0
+  let recovery: Promise<AppliedCollections> | undefined
 
   const setStatus = (patch: Partial<SyncStatus>): SyncStatus => {
-    status = {
-      ...status,
-      ...patch,
-      pending: outbox.count()
-    }
+    status = { ...status, ...patch, pending: outbox.count() }
     emit('sync:status', status)
     return status
   }
@@ -114,17 +106,35 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
   }
 
+  const invalidateSession = (): number => {
+    requests.abort()
+    requests = new AbortController()
+    clearTimers()
+    backoffAttempt = 0
+    sessionVerified = false
+    syncChain = null
+    return ++generation
+  }
+
+  const checkSession = (g: number): void => {
+    if (g !== generation) throw new Error('session-changed')
+  }
+
   const emitCollections = (changed: AppliedCollections): void => {
     if (changed.settings) emit('settings:changed', {})
     if (changed.addons) emit('addons:changed', {})
     if (changed.library) emit('library:changed', {})
   }
 
-  const apiFetch = async (path: string, init: RequestInit = {}, auth = true): Promise<Response> => {
+  const authState = (user: AccountUser, offline: boolean): DesktopAuthState => {
+    const pendingChoice = account.getPendingChoice()
+    return { status: 'logged-in', user, offline, ...(pendingChoice ? { pendingChoice } : {}) }
+  }
+
+  const apiFetch = async (g: number, path: string, init: RequestInit = {}, auth = true): Promise<Response> => {
+    checkSession(g)
     const headers = new Headers(init.headers)
-    if (init.body !== undefined && !headers.has('content-type')) {
-      headers.set('content-type', 'application/json')
-    }
+    if (init.body !== undefined) headers.set('content-type', 'application/json')
     if (auth) {
       const token = account.getToken()
       if (!token) throw new UnauthorizedError()
@@ -132,27 +142,37 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
     let resp: Response
     try {
-      resp = await fetcher(`${account.getApiUrl()}${path}`, { ...init, headers })
+      resp = await fetcher(`${account.getApiUrl()}${path}`, { ...init, headers, signal: requests.signal })
     } catch {
-      throw new RetryableError('server-unreachable')
+      throw new Error('server-unreachable')
     }
+    checkSession(g)
     if (resp.status === 401 && auth) throw new UnauthorizedError()
-    if (resp.status >= 500) throw new RetryableError(`http-${resp.status}`)
+    if (resp.status >= 500) throw new Error(`http-${resp.status}`)
     return resp
   }
 
-  const handleUnauthorized = async (): Promise<void> => {
-    clearTimers()
-    backoffAttempt = 0
-    sessionVerified = false
-    pendingFirstLoginChoice = false
+  const getJson = async <T>(g: number, path: string, init?: RequestInit): Promise<T> => {
+    const resp = await apiFetch(g, path, init)
+    if (!resp.ok) throw new Error(`http-${resp.status}`)
+    const body = await resp.json() as T
+    checkSession(g)
+    return body
+  }
+
+  const handleUnauthorized = async (g: number): Promise<void> => {
+    if (g !== generation) return
+    const revoked = invalidateSession()
     await account.clearToken()
+    if (revoked !== generation) return
     setStatus({ phase: 'local-only', lastError: undefined })
     emit('auth:changed', { status: 'logged-out' })
   }
 
+  const canSync = (): boolean => !stopped && !changingAccount && !!account.getToken() && !account.getPendingChoice()
+
   const scheduleBackoff = (): void => {
-    if (stopped || backoffTimer || !account.getToken() || pendingFirstLoginChoice) return
+    if (backoffTimer || !canSync()) return
     backoffAttempt++
     const base = Math.min(BACKOFF_MIN_MS * 2 ** (backoffAttempt - 1), BACKOFF_MAX_MS)
     // ±15% jitter capped at 5 min so retries never exceed the contract ceiling.
@@ -165,17 +185,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   const ensurePolling = (): void => {
-    if (stopped || pollTimer || !account.getToken() || pendingFirstLoginChoice) return
-    // shortcut: 60 s polling while online instead of desktop SSE; upgrade to fetch-based SSE stream if sub-minute cross-device latency is needed.
-    pollTimer = setInterval(() => {
-      if (!stopped && account.getToken() && !pendingFirstLoginChoice && status.phase !== 'syncing') {
-        void syncNow()
-      }
-    }, POLL_INTERVAL_MS)
+    if (pollTimer || !canSync()) return
+    // shortcut: 60 s polling while online instead of desktop SSE; upgrade if sub-minute sync is needed.
+    pollTimer = setInterval(() => { void syncNow() }, POLL_INTERVAL_MS)
   }
 
   const scheduleDebouncedPush = (): void => {
-    if (stopped || !account.getToken() || pendingFirstLoginChoice) return
+    if (!canSync()) return
     if (debounceTimer) clearTimeout(debounceTimer)
     debounceTimer = setTimeout(() => {
       debounceTimer = null
@@ -183,331 +199,336 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }, PUSH_DEBOUNCE_MS)
   }
 
-  const fetchAndApplyPlainSecrets = async (): Promise<Record<string, string>> => {
-    const resp = await apiFetch('/secrets/plain')
-    if (!resp.ok) throw new RetryableError(`http-${resp.status}`)
-    const plain = (await resp.json()) as Record<string, string>
-    const addonsUpdated = await stores.applyRemoteSecrets(plain)
-    if (addonsUpdated) emit('addons:changed', {})
-    return plain
+  const recover = (): Promise<AppliedCollections> | undefined => {
+    if (!recoveryNeeded || account.getPendingChoice() || !account.getBoundUserId()) return
+    recovery ??= (async () => {
+      const records: PushOp[] = []
+      const secrets = new Map<string, string | null>()
+      for (const item of outbox.list()) {
+        if (item.kind === 'record') records.push(item.op)
+        else {
+          const { name, value } = outbox.readSecret(item)
+          secrets.set(name, value)
+        }
+      }
+      const changed = await stores.applyRemoteRecords(records, secrets)
+      recoveryNeeded = false
+      return changed
+    })().finally(() => { recovery = undefined })
+    return recovery
   }
 
-  const pushOutbox = async (): Promise<AppliedCollections> => {
-    const superseded: SyncRecord[] = []
-    while (true) {
-      const items = outbox.list()
-      if (items.length === 0) break
-
-      const first = items[0]
-      if (first.kind === 'secret') {
-        outbox.markInFlight([first.id])
-        try {
-          const encoded = encodeURIComponent(first.name)
-          if (first.action === 'put') {
-            const plain = outbox.decryptSecret(first)
-            if (plain === null) {
-              await outbox.removeByIds(new Set([first.id]))
-              continue
-            }
-            const resp = await apiFetch(`/secrets/${encoded}`, {
-              method: 'PUT',
-              body: JSON.stringify({ value: plain })
-            })
-            if (!resp.ok) throw new RetryableError(`http-${resp.status}`)
-          } else {
-            const resp = await apiFetch(`/secrets/${encoded}`, { method: 'DELETE' })
-            if (!resp.ok && resp.status !== 404) throw new RetryableError(`http-${resp.status}`)
-          }
-          await outbox.removeByIds(new Set([first.id]))
-        } finally {
-          outbox.clearInFlight()
-        }
-        continue
+  const protections = (acknowledging?: ReadonlySet<string>) => {
+    const records = new Set<string>()
+    const secrets = new Set<string>()
+    for (const item of outbox.list()) {
+      if (acknowledging?.has(outboxItemId(item))) continue
+      if (item.kind === 'secret') secrets.add(item.name)
+      else records.add(versionKey(item.op.collection, item.op.key))
+    }
+    return {
+      record: (r: SyncRecord) => records.has(versionKey(r.collection, r.key)) ||
+        (r.collection === 'addons' && secrets.has(addonManifestSecretName(r.key))),
+      secret(name: string) {
+        const addonId = parseAddonManifestSecret(name)
+        return secrets.has(name) || (addonId !== null && records.has(versionKey('addons', addonId)))
       }
+    }
+  }
 
-      // Collect consecutive record ops up to PUSH_BATCH_SIZE to preserve strict order with secrets.
+  type ReportChanges = (changed: AppliedCollections) => void
+
+  const pushOutbox = async (g: number, report: ReportChanges): Promise<void> => {
+    while (outbox.count()) {
+      const items = outbox.list()
+      const first = items[0]
       const batch: Extract<OutboxItem, { kind: 'record' }>[] = []
       for (const item of items) {
         if (item.kind !== 'record' || batch.length >= PUSH_BATCH_SIZE) break
         batch.push(item)
       }
-      const batchIds = batch.map((b) => b.op.opId)
-      outbox.markInFlight(batchIds)
+      const ids = new Set(first.kind === 'secret' ? [first.id] : batch.map(({ op }) => op.opId))
+      outbox.markInFlight(ids)
       try {
-        const resp = await apiFetch('/sync/push', {
-          method: 'POST',
-          body: JSON.stringify({ ops: batch.map((b) => b.op) })
-        })
-        if (!resp.ok) throw new RetryableError(`http-${resp.status}`)
-        const data = (await resp.json()) as PushResponse
-        const versionUpdates = data.results.map((r) => ({
-          collection: r.record.collection,
-          key: r.record.key,
-          version: r.record.version
-        }))
-        await account.setVersions(versionUpdates)
-        for (const r of data.results) {
-          if (r.status === 'superseded') superseded.push(r.record)
+        // Never acknowledge the journal before the corresponding local store writes are durable.
+        await stores.flush()
+        checkSession(g)
+        if (first.kind === 'secret') {
+          const { name, value } = outbox.readSecret(first)
+          const resp = await apiFetch(g, `/secrets/${encodeURIComponent(name)}`, value === null
+            ? { method: 'DELETE' }
+            : { method: 'PUT', body: JSON.stringify({ value }) })
+          checkSession(g)
+          if (!resp.ok && !(value === null && resp.status === 404)) throw new Error(`http-${resp.status}`)
+        } else {
+          const data = await getJson<PushResponse>(g, '/sync/push', {
+            method: 'POST', body: JSON.stringify({ ops: batch.map(({ op }) => op) })
+          })
+          checkSession(g)
+          const byId = new Map(data.results.map((r) => [r.opId, r]))
+          const latest = new Map<string, PushResponse['results'][number]>()
+          for (const { op } of batch) {
+            const result = byId.get(op.opId)
+            if (!result || result.record.collection !== op.collection || result.record.key !== op.key) throw new Error('invalid-push-response')
+            latest.set(versionKey(op.collection, op.key), result)
+          }
+          const protectedKeys = protections(ids)
+          const winners = [...latest.values()].filter((r) => r.status !== 'applied' && !protectedKeys.record(r.record))
+          if (winners.length) {
+            const changed = await stores.applyRemoteRecords(winners.map((r) => r.record))
+            checkSession(g)
+            report(changed)
+          }
+          await account.rememberRecords([...latest.values()].map((r) => r.record))
+          checkSession(g)
         }
-        await outbox.removeByIds(new Set(batchIds))
+        outbox.removeByIds(ids)
       } finally {
-        outbox.clearInFlight()
+        outbox.release(ids)
       }
     }
-
-    if (superseded.length > 0) {
-      return stores.applyRemoteRecords(superseded)
-    }
-    return { settings: false, addons: false, library: false }
   }
 
-  const pullRemote = async (): Promise<AppliedCollections> => {
+  const plainSecrets = async (g: number): Promise<Map<string, string | null>> => {
+    const data = await getJson<unknown>(g, '/secrets/plain')
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('invalid-secrets-response')
+    const entries = Object.entries(data)
+    if (entries.some(([, value]) => typeof value !== 'string')) throw new Error('invalid-secrets-response')
+    return new Map(entries as [string, string][])
+  }
+
+  const pullPage = async (g: number, cursor: number): Promise<PullResponse> => {
+    const page = await getJson<PullResponse>(g, `/sync/pull?since=${cursor}&limit=${PULL_LIMIT}`)
+    if (!page || !Array.isArray(page.records) || !Number.isSafeInteger(page.cursor) || page.cursor < cursor ||
+        typeof page.more !== 'boolean' || (page.more && page.cursor === cursor) ||
+        page.records.some((r) => !r || typeof r.collection !== 'string' || typeof r.key !== 'string' ||
+          typeof r.deleted !== 'boolean' || !Number.isSafeInteger(r.version) || r.version <= cursor || r.version > page.cursor)) {
+      throw new Error('invalid-pull-response')
+    }
+    return page
+  }
+
+  const pullRemote = async (g: number, report: ReportChanges): Promise<void> => {
     let cursor = account.getCursor()
+    const plain = await plainSecrets(g)
     let more = true
-    const combined: AppliedCollections = { settings: false, addons: false, library: false }
-
     while (more) {
-      const resp = await apiFetch(`/sync/pull?since=${cursor}&limit=${PULL_LIMIT}`)
-      if (!resp.ok) throw new RetryableError(`http-${resp.status}`)
-      const data = (await resp.json()) as PullResponse
-      if (data.records.length > 0) {
-        let remoteSecrets: Record<string, string> | undefined
-        if (data.records.some((r) => r.collection === 'addons' && !r.deleted)) {
-          remoteSecrets = await fetchAndApplyPlainSecrets()
-        }
-        const applied = await stores.applyRemoteRecords(data.records, remoteSecrets)
-        combined.settings ||= applied.settings
-        combined.addons ||= applied.addons
-        combined.library ||= applied.library
-        await account.setVersions(
-          data.records.map((r) => ({ collection: r.collection, key: r.key, version: r.version }))
-        )
+      const page = await pullPage(g, cursor)
+      checkSession(g)
+      const protectedKeys = protections()
+      const records = page.records.filter((r) => !protectedKeys.record(r))
+      const names = new Set(plain.keys())
+      const remoteAddonIds = new Set(records.filter((r) => r.collection === 'addons').map((r) => r.key))
+      for (const name of Object.keys(stores.snapshotSecrets())) {
+        const addonId = parseAddonManifestSecret(name)
+        if (!addonId || remoteAddonIds.has(addonId) || account.getVersion('addons', addonId)) names.add(name)
       }
-      cursor = data.cursor
-      await account.setCursor(cursor)
-      more = data.more
+      const changes = new Map([...names].filter((name) => !protectedKeys.secret(name)).map((name) => [name, plain.get(name) ?? null]))
+      const changed = await stores.applyRemoteRecords(records, changes)
+      checkSession(g)
+      report(changed)
+      // A skipped record may have no corresponding record push (e.g. an addon URL edit).
+      if (records.length !== page.records.length) return
+      cursor = page.cursor
+      await account.rememberRecords(records, cursor)
+      more = page.more
     }
-    return combined
   }
 
-  const runSync = async (): Promise<SyncStatus> => {
-    if (!account.getToken() || pendingFirstLoginChoice) {
-      return setStatus({ phase: account.getToken() ? 'online' : 'local-only' })
-    }
+  const runSync = async (g: number): Promise<SyncStatus> => {
+    if (!canSync()) return status
     if (backoffTimer) { clearTimeout(backoffTimer); backoffTimer = null }
     setStatus({ phase: 'syncing', lastError: undefined })
+    const combined: AppliedCollections = { settings: false, addons: false, library: false }
+    const report: ReportChanges = (changed) => {
+      combined.settings ||= changed.settings
+      combined.addons ||= changed.addons
+      combined.library ||= changed.library
+    }
     try {
-      const pushedChanges = await pushOutbox()
-      const pulledChanges = outbox.count() === 0
-        ? await pullRemote()
-        : { settings: false, addons: false, library: false }
-      emitCollections({
-        settings: pushedChanges.settings || pulledChanges.settings,
-        addons: pushedChanges.addons || pulledChanges.addons,
-        library: pushedChanges.library || pulledChanges.library
-      })
+      const replaying = recover()
+      if (replaying) {
+        report(await replaying)
+        checkSession(g)
+      }
+      await pushOutbox(g, report)
+      checkSession(g)
+      if (!outbox.count()) await pullRemote(g, report)
+      checkSession(g)
       sessionVerified = true
       backoffAttempt = 0
       const at = now()
       await account.setLastSyncAt(at)
+      checkSession(g)
       ensurePolling()
+      if (outbox.count()) scheduleDebouncedPush()
       return setStatus({ phase: 'online', lastSyncAt: at, lastError: undefined })
     } catch (err) {
+      if (g !== generation) return status
       if (err instanceof UnauthorizedError) {
-        await handleUnauthorized()
+        await handleUnauthorized(g)
         return status
       }
       if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
-      const msg = err instanceof Error ? err.message : 'sync-failed'
-      setStatus({ phase: 'offline', lastError: msg })
+      setStatus({ phase: 'offline', lastError: err instanceof Error ? err.message : 'sync-failed' })
       scheduleBackoff()
       return status
+    } finally {
+      if (g === generation) emitCollections(combined)
     }
   }
 
-  const syncNow = (): Promise<SyncStatus> => {
-    if (syncChain) return syncChain
-    syncChain = runSync().finally(() => {
-      syncChain = null
-    })
+  function syncNow(): Promise<SyncStatus> {
+    if (!syncChain) {
+      const g = generation
+      syncChain = runSync(g).finally(() => { if (g === generation) syncChain = null })
+    }
     return syncChain
   }
 
-  const shouldEnqueue = (): boolean => Boolean(account.getToken()) && !pendingFirstLoginChoice
-
-  const enqueueRecordDiffs = (diffs: RecordDiffEntry[]): void => {
-    if (!shouldEnqueue() || diffs.length === 0) return
-    const ts = Math.floor(now())
-    for (const diff of diffs) {
-      const op: PushOp = {
-        opId: randomUUID(),
-        collection: diff.collection,
-        key: diff.key,
-        value: diff.value,
-        baseVersion: account.getVersion(diff.collection, diff.key),
-        clientUpdatedAt: ts
-      }
-      outbox.enqueueRecord(op, { coalesce: diff.collection === 'progress' })
-    }
-    setStatus({})
-    scheduleDebouncedPush()
+  const shouldEnqueue = (): boolean => {
+    if (changingAccount) throw new Error('Cambio account in corso')
+    return !!account.getBoundUserId()
   }
 
-  const enqueueSecretChange = (name: string, action: 'put' | 'delete', plainValue?: string): void => {
-    if (!shouldEnqueue()) return
-    outbox.enqueueSecret(name, action, plainValue)
-    setStatus({})
-    scheduleDebouncedPush()
-  }
+  const makeOp = (entry: RecordEntry, timestamp: number): PushOp => ({
+    opId: randomUUID(), collection: entry.collection, key: entry.key, value: entry.value,
+    baseVersion: account.getVersion(entry.collection, entry.key), clientUpdatedAt: timestamp
+  })
+
+  void recover()?.catch(() => undefined)
 
   return {
-    async authGetState(): Promise<AuthState> {
-      const token = account.getToken()
+    async authGetState(): Promise<DesktopAuthState> {
+      const g = generation
       const user = account.getUser()
-      if (!token || !user) return { status: 'logged-out' }
-      if (sessionVerified) {
-        return { status: 'logged-in', user, offline: status.phase === 'offline' }
-      }
+      if (!account.getToken() || !user || changingAccount) return { status: 'logged-out' }
+      if (sessionVerified) return authState(user, status.phase === 'offline')
       try {
-        const resp = await apiFetch('/auth/me')
-        if (!resp.ok) throw new RetryableError(`http-${resp.status}`)
-        const data = (await resp.json()) as { user: AccountUser }
-        sessionVerified = true
+        const data = await getJson<{ user: AccountUser }>(g, '/auth/me')
+        checkSession(g)
+        if (data.user.id !== user.id) throw new UnauthorizedError()
         await account.setUser(data.user)
-        return { status: 'logged-in', user: data.user, offline: false }
+        checkSession(g)
+        sessionVerified = true
+        return authState(data.user, false)
       } catch (err) {
+        if (g !== generation) {
+          const active = account.getUser()
+          return active && account.getToken() && !changingAccount ? authState(active, status.phase === 'offline') : { status: 'logged-out' }
+        }
         if (err instanceof UnauthorizedError) {
-          await handleUnauthorized()
+          await handleUnauthorized(g)
           return { status: 'logged-out' }
         }
         setStatus({ phase: 'offline', lastError: 'server-unreachable' })
         scheduleBackoff()
-        return { status: 'logged-in', user, offline: true }
+        return authState(user, true)
       }
     },
 
-    async authLogin(input: LoginInput): Promise<LoginResult> {
-      let resp: Response
+    async authLogin(input: LoginInput): Promise<DesktopLoginResult> {
+      const g = generation
+      const failed = { ok: false, error: 'server-unreachable' } as const
+      if (changingAccount) return failed
+      let data: { user: AccountUser; accountIsEmpty: boolean; token?: string }
       try {
-        resp = await apiFetch(
-          '/auth/login',
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              username: input.username,
-              password: input.password,
-              client: 'desktop',
-              deviceName
-            })
-          },
-          false
-        )
-      } catch {
-        return { ok: false, error: 'server-unreachable' }
-      }
-      if (resp.status === 429) return { ok: false, error: 'locked' }
-      if (resp.status === 403) return { ok: false, error: 'disabled' }
-      if (resp.status === 401 || resp.status === 400) return { ok: false, error: 'invalid-credentials' }
-      if (!resp.ok) return { ok: false, error: 'server-unreachable' }
-
-      const data = (await resp.json()) as { user: AccountUser; accountIsEmpty: boolean; token?: string }
-      if (!data.token) return { ok: false, error: 'server-unreachable' }
-
-      const previousBoundUserId = account.getBoundUserId()
-      const hasLocalData = previousBoundUserId === null && stores.hasLocalUserData()
-
-      if (previousBoundUserId !== null && previousBoundUserId !== data.user.id) {
-        // Different account on this PC: clear previous account's local state.
-        await outbox.clear()
-        await account.resetAccount()
-        await stores.resetToDefaults()
-      }
-
-      await account.setSession(data.token, data.user)
+        const resp = await apiFetch(g, '/auth/login', {
+          method: 'POST', body: JSON.stringify({ username: input.username, password: input.password, client: 'desktop', deviceName })
+        }, false)
+        if (resp.status === 429) return { ok: false, error: 'locked' }
+        if (resp.status === 403) return { ok: false, error: 'disabled' }
+        if (resp.status === 401 || resp.status === 400) return { ok: false, error: 'invalid-credentials' }
+        if (!resp.ok) return failed
+        data = await resp.json() as typeof data
+        checkSession(g)
+      } catch { return failed }
+      if (!data.token || changingAccount) return failed
+      const bound = account.getBoundUserId()
+      const pendingChoice = bound === null
+        ? account.getPendingChoice() === 'first' || stores.hasLocalUserData() ? 'first' : undefined
+        : bound !== data.user.id ? 'switch' : undefined
+      invalidateSession()
+      changingAccount = true
+      try {
+        await account.setSession(data.token, data.user, pendingChoice)
+      } finally { changingAccount = false }
       sessionVerified = true
-      pendingFirstLoginChoice = hasLocalData
-
-      const plainSecrets = await fetchAndApplyPlainSecrets().catch(() => ({}))
-      cachedServerSecretNames = new Set(Object.keys(plainSecrets))
-
-      emit('auth:changed', { status: 'logged-in', user: data.user, offline: false })
+      emit('auth:changed', authState(data.user, false))
       setStatus({ phase: 'online', lastError: undefined })
-
-      if (!hasLocalData) {
-        void syncNow()
-      }
-
-      return {
-        ok: true,
-        user: data.user,
-        hasLocalData,
-        accountIsEmpty: Boolean(data.accountIsEmpty)
-      }
+      if (!pendingChoice) void syncNow()
+      return { ok: true, user: data.user, hasLocalData: !!pendingChoice, accountIsEmpty: Boolean(data.accountIsEmpty),
+        ...(pendingChoice ? { pendingChoice } : {}) }
     },
 
     async authFirstLoginChoice(choice: FirstLoginChoice): Promise<void> {
-      pendingFirstLoginChoice = false
-      if (choice === 'upload-local') {
-        const fallbackTs = Math.floor(now())
-        const localRecords = stores.snapshotRecords()
-        for (const rec of localRecords) {
-          outbox.enqueueRecord({
-            opId: randomUUID(),
-            collection: rec.collection,
-            key: rec.key,
-            value: rec.value,
-            baseVersion: account.getVersion(rec.collection, rec.key),
-            clientUpdatedAt: itemTimestamp(rec, fallbackTs)
-          })
+      const pending = account.getPendingChoice()
+      const user = account.getUser()
+      if (!user || !account.getToken() || !pending || choosing || changingAccount ||
+          (choice !== 'use-account' && (choice !== 'upload-local' || pending !== 'first'))) throw new Error('Scelta non disponibile')
+      let g = generation
+      choosing = true
+      try {
+        if (choice === 'upload-local') {
+          const ts = Math.floor(now())
+          outbox.enqueue(stores.snapshotRecords().map((rec) => makeOp(rec, itemTimestamp(rec, ts))),
+            Object.entries(stores.snapshotSecrets()).map(([name, value]) => ({ name, value })))
+          await account.finishChoice(user.id)
+          checkSession(g)
+          await syncNow()
+        } else {
+          const records: SyncRecord[] = []
+          let cursor = 0
+          let page: PullResponse
+          do {
+            page = await pullPage(g, cursor)
+            records.push(...page.records)
+            cursor = page.cursor
+          } while (page.more)
+          const secrets = await plainSecrets(g)
+          checkSession(g)
+          if (changingAccount) throw new Error('Cambio account in corso')
+          g = invalidateSession()
+          changingAccount = true
+          try {
+            const changed = await stores.applyRemoteRecords(records, secrets, true)
+            checkSession(g)
+            outbox.clear()
+            recoveryNeeded = false
+            await account.finishChoice(user.id, cursor, records)
+            checkSession(g)
+            sessionVerified = true
+            emitCollections(changed)
+          } finally { changingAccount = false }
+          ensurePolling()
+          setStatus({ phase: 'online', lastSyncAt: account.getLastSyncAt(), lastError: undefined })
         }
-        const serverSecretNames =
-          cachedServerSecretNames ??
-          new Set(Object.keys(await fetchAndApplyPlainSecrets().catch(() => ({}))))
-        const localSecrets = stores.snapshotSecrets()
-        for (const [name, value] of Object.entries(localSecrets)) {
-          if (!serverSecretNames.has(name) && value) {
-            outbox.enqueueSecret(name, 'put', value)
-          }
-        }
-        cachedServerSecretNames = null
-        await outbox.flush()
-        await syncNow()
-        return
-      }
-
-      // 'use-account': wipe local stores and pull everything from the server.
-      cachedServerSecretNames = null
-      await outbox.clear()
-      await account.setCursor(0)
-      await stores.resetToDefaults()
-      await fetchAndApplyPlainSecrets().catch(() => undefined)
-      await syncNow()
-      emit('settings:changed', {})
-      emit('addons:changed', {})
-      emit('library:changed', {})
+        checkSession(g)
+      } catch (err) {
+        if (err instanceof UnauthorizedError) await handleUnauthorized(g)
+        throw err
+      } finally { choosing = false }
     },
 
     async authLogout(force = false): Promise<LogoutResult> {
       const pending = outbox.count()
-      if (pending > 0 && !force) return { ok: false, pending }
-
-      clearTimers()
-      backoffAttempt = 0
-      sessionVerified = false
-      pendingFirstLoginChoice = false
-      cachedServerSecretNames = null
-
-      if (account.getToken()) {
-        await apiFetch('/auth/logout', { method: 'POST' }).catch(() => undefined)
-      }
-      await outbox.clear()
-      await account.resetAccount()
-      await stores.resetToDefaults()
-      setStatus({ phase: 'local-only', lastSyncAt: null, lastError: undefined })
-      emit('auth:changed', { status: 'logged-out' })
-      emit('settings:changed', {})
-      emit('addons:changed', {})
-      emit('library:changed', {})
+      if (changingAccount || (pending > 0 && !force)) return { ok: false, pending }
+      const token = account.getToken()
+      const g = invalidateSession()
+      const revoke = token ? apiFetch(g, '/auth/logout', {
+        method: 'POST', headers: { authorization: `Bearer ${token}` }
+      }, false).catch(() => undefined) : undefined
+      changingAccount = true
+      try {
+        const changed = await stores.applyRemoteRecords([], undefined, true)
+        outbox.clear()
+        recoveryNeeded = false
+        await account.resetAccount()
+        setStatus({ phase: 'local-only', lastSyncAt: null, lastError: undefined })
+        emit('auth:changed', { status: 'logged-out' })
+        emitCollections(changed)
+      } finally { changingAccount = false }
+      await revoke
       return { ok: true }
     },
 
@@ -515,13 +536,16 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     syncNow,
 
     async secretsListMasked(): Promise<SecretMasked[]> {
-      if (account.getToken()) {
+      const g = generation
+      if (account.getToken() && !account.getPendingChoice() && !changingAccount) {
         try {
-          const resp = await apiFetch('/secrets')
-          if (resp.ok) return (await resp.json()) as SecretMasked[]
+          const masked = await getJson<SecretMasked[]>(g, '/secrets')
+          checkSession(g)
+          return masked
         } catch (err) {
+          if (g !== generation) return []
           if (err instanceof UnauthorizedError) {
-            await handleUnauthorized()
+            await handleUnauthorized(g)
             return []
           }
         }
@@ -530,22 +554,25 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     },
 
     shouldEnqueue,
-    enqueueRecordDiffs,
-    enqueueSecretChange,
+    enqueueLocalChange(diffs, secrets = []) {
+      if (!diffs.length && !secrets.length) return
+      const ts = Math.floor(now())
+      outbox.enqueue(diffs.map((diff) => makeOp(diff, ts)), secrets)
+      setStatus({})
+      scheduleDebouncedPush()
+    },
 
     start() {
       stopped = false
-      if (account.getToken()) void syncNow()
+      if (canSync()) void syncNow()
     },
 
     stop() {
       stopped = true
-      clearTimers()
+      invalidateSession()
     },
 
-    async flush() {
-      await Promise.all([outbox.flush(), account.flush()])
-    },
+    flush: () => account.flush(),
 
     setFetcherForTest(fn) {
       fetcher = fn

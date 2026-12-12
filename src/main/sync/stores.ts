@@ -5,7 +5,8 @@ import { TORRENTIO_ID } from '@core/torrentio/config'
 import { blankLibrary, type LibraryData } from '@core/library/domain'
 import { createJsonStore, type JsonStore } from '@core/store/jsonStore'
 import { createSecretStore, maskSecret, type SecretCrypto, type SecretStore } from '@core/store/secrets'
-import { createSettingsStore, type SettingsStore } from '@core/store/settings'
+import { createSettingsStore, deepMerge, type SettingsStore } from '@core/store/settings'
+import type { SecretChange } from './outbox'
 import {
   addonManifestSecretName,
   applyAddonsRecords,
@@ -31,8 +32,7 @@ export const SECRET_KEYS: readonly SecretKey[] = [
   'trakt:tokenExpiresAt'
 ] as const
 
-const SECRET_KEY_SET = new Set<string>(SECRET_KEYS)
-const DEFAULT_SEED_IDS = new Set(seeds.map((s) => s.fallback.id))
+const SEED_URLS = new Map(seeds.map((s) => [s.fallback.id, s.url]))
 const ENC = 'enc:'
 const isImdbId = (id: string): boolean => /^tt\d+$/.test(id)
 
@@ -41,8 +41,7 @@ export interface SyncedStoresOptions {
   crypto: SecretCrypto
   debounceMs?: number
   shouldEnqueue(): boolean
-  onRecordDiffs(diffs: RecordDiffEntry[]): void
-  onSecretChange(name: string, action: 'put' | 'delete', plainValue?: string): void
+  onLocalChange(diffs: RecordDiffEntry[], secrets?: SecretChange[]): void
 }
 
 export interface AppliedCollections {
@@ -60,33 +59,18 @@ export interface SyncedStores {
   snapshotRecords(): RecordEntry[]
   snapshotSecrets(): Record<string, string>
   listLocalSecretsMasked(): SecretMasked[]
-  applyRemoteRecords(records: readonly IncomingRecord[], remoteSecrets?: Record<string, string>): Promise<AppliedCollections>
-  applyRemoteSecrets(plain: Record<string, string>): Promise<boolean>
-  resetToDefaults(): Promise<void>
+  applyRemoteRecords(records: readonly IncomingRecord[], secrets?: ReadonlyMap<string, string | null>, replace?: boolean): Promise<AppliedCollections>
   flush(): Promise<void>
 }
 
-function parseAddonManifestSecret(name: string): string | null {
+export function parseAddonManifestSecret(name: string): string | null {
   if (!name.startsWith('addon:') || !name.endsWith(':manifestUrl')) return null
   const id = name.slice('addon:'.length, -':manifestUrl'.length)
   return id || null
 }
 
 export function createSyncedStores(options: SyncedStoresOptions): SyncedStores {
-  const { userDataDir, crypto, debounceMs, shouldEnqueue, onRecordDiffs, onSecretChange } = options
-  let applyingRemote = false
-  const remoteAddonManifests = new Map<string, string>()
-
-  const withRemoteGuard = async <T>(fn: () => Promise<T> | T): Promise<T> => {
-    applyingRemote = true
-    try {
-      return await fn()
-    } finally {
-      applyingRemote = false
-    }
-  }
-
-  const canEnqueue = (): boolean => !applyingRemote && shouldEnqueue()
+  const { userDataDir, crypto, debounceMs, shouldEnqueue, onLocalChange } = options
 
   // --- Settings ---
   const rawSettingsStore = createJsonStore<Partial<Settings>>({
@@ -103,13 +87,11 @@ export function createSyncedStores(options: SyncedStoresOptions): SyncedStores {
   const settings: SettingsStore = {
     get: () => innerSettings.get(),
     update(patch) {
-      const before = innerSettings.get()
-      const after = innerSettings.update(patch)
-      if (canEnqueue()) {
-        const diffs = diffRecords({ settings: before }, { settings: after })
-        if (diffs.length) onRecordDiffs(diffs)
+      if (shouldEnqueue()) {
+        const before = innerSettings.get()
+        onLocalChange(diffRecords({ settings: before }, { settings: deepMerge(before, patch) }))
       }
-      return after
+      return innerSettings.update(patch)
     },
     flush: () => innerSettings.flush(),
     peekLegacyAioUuid: () => innerSettings.peekLegacyAioUuid(),
@@ -121,25 +103,21 @@ export function createSyncedStores(options: SyncedStoresOptions): SyncedStores {
   const innerSecrets = createSecretStore({ filePath: join(userDataDir, 'secrets.json'), crypto })
   const secrets: SecretStore = {
     async set(key, value) {
-      const status = await innerSecrets.set(key, value)
-      if (canEnqueue()) {
-        const trimmed = value.trim()
-        if (trimmed) onSecretChange(key, 'put', trimmed)
-        else onSecretChange(key, 'delete')
-      }
-      return status
+      if (!crypto.isAvailable()) throw new Error('Archivio sicuro del sistema operativo non disponibile')
+      if (shouldEnqueue()) onLocalChange([], [{ name: key, value: value.trim() || null }])
+      return innerSecrets.set(key, value)
     },
     get: (key) => innerSecrets.get(key),
     has: (key) => innerSecrets.has(key),
     async clear(key) {
+      if (shouldEnqueue()) onLocalChange([], [{ name: key, value: null }])
       await innerSecrets.clear(key)
-      if (canEnqueue()) onSecretChange(key, 'delete')
     },
     flush: () => innerSecrets.flush()
   }
 
   // --- Addons ---
-  const protect = crypto.isAvailable() ? crypto : undefined
+  let protect = crypto.isAvailable() ? crypto : undefined
   const lockedAddons = new Map<string, string>()
   const rawAddonsStore = createJsonStore<InstalledAddon[] | null>({
     filePath: join(userDataDir, 'addons.json'),
@@ -154,6 +132,7 @@ export function createSyncedStores(options: SyncedStoresOptions): SyncedStores {
               const cipher = lockedAddons.get(a.id)
               return cipher ? { ...a, manifestUrl: cipher } : a
             }
+            if (!protect && crypto.isAvailable()) protect = crypto
             return protect ? { ...a, manifestUrl: ENC + protect.encrypt(a.manifestUrl) } : a
           })
         : addons,
@@ -173,40 +152,29 @@ export function createSyncedStores(options: SyncedStoresOptions): SyncedStores {
           })
   })
 
-  const emitAddonDiffs = (before: InstalledAddon[] | null, after: InstalledAddon[] | null): void => {
-    if (!canEnqueue()) return
-    const prev = before ?? []
-    const next = after ?? []
-    const diffs = diffRecords({ addons: prev }, { addons: next })
-    if (diffs.length) onRecordDiffs(diffs)
-    const prevMap = new Map(prev.map((a) => [a.id, a.manifestUrl]))
-    const nextMap = new Map(next.map((a) => [a.id, a.manifestUrl]))
-    for (const [id, url] of nextMap) {
-      if (url && url !== prevMap.get(id)) {
-        onSecretChange(addonManifestSecretName(id), 'put', url)
-      } else if (!url && prevMap.get(id)) {
-        onSecretChange(addonManifestSecretName(id), 'delete')
+  const setAddons = (before: InstalledAddon[] | null, after: InstalledAddon[] | null): void => {
+    if (shouldEnqueue()) {
+      const prev = before ?? []
+      const next = after ?? []
+      const prevMap = new Map(prev.map((a) => [a.id, a.manifestUrl]))
+      const nextMap = new Map(next.map((a) => [a.id, a.manifestUrl]))
+      const changes: SecretChange[] = []
+      for (const id of new Set([...prevMap.keys(), ...nextMap.keys()])) {
+        const value = nextMap.get(id) || null
+        if (value !== (prevMap.get(id) || null)) changes.push({ name: addonManifestSecretName(id), value })
       }
+      onLocalChange(diffRecords({ addons: prev }, { addons: next }), changes)
     }
-    for (const [id, url] of prevMap) {
-      if (!nextMap.has(id) && url) {
-        onSecretChange(addonManifestSecretName(id), 'delete')
-      }
-    }
+    rawAddonsStore.set(after)
   }
 
   const addonsStore: JsonStore<InstalledAddon[] | null> = {
     get: () => rawAddonsStore.get(),
-    set(data) {
-      const before = rawAddonsStore.get()
-      rawAddonsStore.set(data)
-      emitAddonDiffs(before, rawAddonsStore.get())
-    },
+    set: (data) => setAddons(rawAddonsStore.get(), data),
     update(updater) {
       const before = rawAddonsStore.get()
-      const next = rawAddonsStore.update(updater)
-      emitAddonDiffs(before, next)
-      return next
+      setAddons(before, updater(structuredClone(before)))
+      return rawAddonsStore.get()
     },
     flush: () => rawAddonsStore.flush()
   }
@@ -238,24 +206,18 @@ export function createSyncedStores(options: SyncedStoresOptions): SyncedStores {
     }
   })
 
-  const emitLibraryDiffs = (before: LibraryData, after: LibraryData): void => {
-    if (!canEnqueue()) return
-    const diffs = diffRecords({ library: before }, { library: after })
-    if (diffs.length) onRecordDiffs(diffs)
+  const setLibrary = (before: LibraryData, after: LibraryData): void => {
+    if (shouldEnqueue()) onLocalChange(diffRecords({ library: before }, { library: after }))
+    rawLibraryStore.set(after)
   }
 
   const libraryStore: JsonStore<LibraryData> = {
     get: () => rawLibraryStore.get(),
-    set(data) {
-      const before = rawLibraryStore.get()
-      rawLibraryStore.set(data)
-      emitLibraryDiffs(before, rawLibraryStore.get())
-    },
+    set: (data) => setLibrary(rawLibraryStore.get(), data),
     update(updater) {
       const before = rawLibraryStore.get()
-      const next = rawLibraryStore.update(updater)
-      emitLibraryDiffs(before, next)
-      return next
+      setLibrary(before, updater(structuredClone(before)))
+      return rawLibraryStore.get()
     },
     flush: () => rawLibraryStore.flush()
   }
@@ -287,7 +249,7 @@ export function createSyncedStores(options: SyncedStoresOptions): SyncedStores {
       if (settingsDiff.length > 0) return true
       const addons = rawAddonsStore.get() ?? []
       const hasCustomAddon = addons.some(
-        (a) => !DEFAULT_SEED_IDS.has(a.id) && !(a.id === TORRENTIO_ID && curSettings.torrentioSeeded)
+        (a) => !SEED_URLS.has(a.id) && !(a.id === TORRENTIO_ID && curSettings.torrentioSeeded)
       )
       return hasCustomAddon
     },
@@ -332,96 +294,56 @@ export function createSyncedStores(options: SyncedStoresOptions): SyncedStores {
       return out
     },
 
-    async applyRemoteRecords(records, remoteSecrets): Promise<AppliedCollections> {
-      if (records.length === 0) return { settings: false, addons: false, library: false }
-      if (remoteSecrets) {
-        for (const [name, value] of Object.entries(remoteSecrets)) {
-          const addonId = parseAddonManifestSecret(name)
-          if (addonId) remoteAddonManifests.set(addonId, value)
+    async applyRemoteRecords(records, secretChanges, replace = false): Promise<AppliedCollections> {
+      const changed: AppliedCollections = {
+        settings: replace || records.some((r) => r.collection === 'settings'),
+        addons: replace || records.some((r) => r.collection === 'addons'),
+        library: replace || records.some((r) =>
+          r.collection === 'watched' || r.collection === 'progress' || r.collection === 'watchLater' ||
+          r.collection === 'ratings' || r.collection === 'history' || r.collection === 'meta')
+      }
+      const addonUrls = new Map<string, string>()
+      for (const [name, url] of secretChanges ?? []) {
+        const id = parseAddonManifestSecret(name)
+        if (id) addonUrls.set(id, url ?? SEED_URLS.get(id) ?? '')
+      }
+      if (replace) lockedAddons.clear()
+      const writes: Promise<unknown>[] = []
+      // Raw setters apply the selected keys without going through the local journal.
+      if (changed.settings) {
+        const next = applySettingsRecords(replace ? DEFAULT_SETTINGS : innerSettings.get(), records)
+        const legacy = replace ? null : innerSettings.peekLegacyAioUuid()
+        rawSettingsStore.set(legacy === null ? next : { ...next, aiostreams: { ...next.aiostreams, uuid: legacy } } as Partial<Settings>)
+        writes.push(rawSettingsStore.flush())
+      }
+      if (changed.addons || addonUrls.size) {
+        const current = replace ? [] : rawAddonsStore.get() ?? []
+        const existingIds = new Set(current.map((addon) => addon.id))
+        const next = applyAddonsRecords(current, records, (id) => addonUrls.get(id) ?? (existingIds.has(id) ? undefined : SEED_URLS.get(id)))
+          .map((addon) => {
+            const url = addonUrls.get(addon.id)
+            if (url === undefined || url === addon.manifestUrl) return addon
+            changed.addons = true
+            return { ...addon, manifestUrl: url }
+          })
+        for (const id of addonUrls.keys()) lockedAddons.delete(id)
+        if (changed.addons) {
+          rawAddonsStore.set(next)
+          writes.push(rawAddonsStore.flush())
         }
       }
-      const changed: AppliedCollections = { settings: false, addons: false, library: false }
-      const hasSettings = records.some((r) => r.collection === 'settings')
-      const hasAddons = records.some((r) => r.collection === 'addons')
-      const hasLibrary = records.some(
-        (r) =>
-          r.collection === 'watched' ||
-          r.collection === 'progress' ||
-          r.collection === 'watchLater' ||
-          r.collection === 'ratings' ||
-          r.collection === 'history' ||
-          r.collection === 'meta'
-      )
-      await withRemoteGuard(async () => {
-        if (hasSettings) {
-          const next = applySettingsRecords(innerSettings.get(), records)
-          const legacy = innerSettings.peekLegacyAioUuid()
-          rawSettingsStore.set(
-            legacy === null ? next : ({ ...next, aiostreams: { ...next.aiostreams, uuid: legacy } } as Partial<Settings>)
-          )
-          await rawSettingsStore.flush()
-          changed.settings = true
-        }
-        if (hasAddons) {
-          const next = applyAddonsRecords(rawAddonsStore.get() ?? [], records, (id) => remoteAddonManifests.get(id))
-          rawAddonsStore.set(next)
-          await rawAddonsStore.flush()
-          changed.addons = true
-        }
-        if (hasLibrary) {
-          const next = applyLibraryRecords(rawLibraryStore.get(), records)
-          rawLibraryStore.set(next)
-          await rawLibraryStore.flush()
-          changed.library = true
-        }
-      })
+      if (changed.library) {
+        rawLibraryStore.set(applyLibraryRecords(replace ? blankLibrary() : rawLibraryStore.get(), records))
+        writes.push(rawLibraryStore.flush())
+      }
+      for (const key of SECRET_KEYS) {
+        if (!replace && !secretChanges?.has(key)) continue
+        const value = secretChanges?.get(key)
+        if (!value) writes.push(innerSecrets.clear(key))
+        else if (replace || value !== innerSecrets.get(key)) writes.push(innerSecrets.set(key, value))
+      }
+      await Promise.all(writes)
       return changed
-    },
-
-    async applyRemoteSecrets(plain): Promise<boolean> {
-      let addonsUpdated = false
-      await withRemoteGuard(async () => {
-        for (const [name, value] of Object.entries(plain)) {
-          if (!value) continue
-          if (SECRET_KEY_SET.has(name)) {
-            await innerSecrets.set(name as SecretKey, value)
-            continue
-          }
-          const addonId = parseAddonManifestSecret(name)
-          if (addonId) remoteAddonManifests.set(addonId, value)
-        }
-        const currentAddons = rawAddonsStore.get()
-        if (currentAddons && remoteAddonManifests.size > 0) {
-          let changed = false
-          const hydrated = currentAddons.map((addon) => {
-            const url = remoteAddonManifests.get(addon.id)
-            if (url && url !== addon.manifestUrl) {
-              changed = true
-              return { ...addon, manifestUrl: url }
-            }
-            return addon
-          })
-          if (changed) {
-            rawAddonsStore.set(hydrated)
-            await rawAddonsStore.flush()
-            addonsUpdated = true
-          }
-        }
-      })
-      return addonsUpdated
-    },
-
-    async resetToDefaults(): Promise<void> {
-      await withRemoteGuard(async () => {
-        remoteAddonManifests.clear()
-        rawSettingsStore.set(structuredClone(DEFAULT_SETTINGS))
-        rawAddonsStore.set([])
-        rawLibraryStore.set(blankLibrary())
-        for (const key of SECRET_KEYS) {
-          await innerSecrets.clear(key)
-        }
-        await Promise.all([rawSettingsStore.flush(), rawAddonsStore.flush(), rawLibraryStore.flush(), innerSecrets.flush()])
-      })
     },
 
     async flush(): Promise<void> {
