@@ -80,6 +80,11 @@ describe('core compose', () => {
     ])
     expect(keys).toEqual(LE_API_METHODS.filter((m) => !excluded.has(m)).sort())
 
+    const progress = { type: 'movie' as const, videoId: 'tt-test', metaId: 'tt-test', positionSec: 95, durationSec: 100, updatedAt: Date.now() }
+    await handlers.librarySaveProgress(progress)
+    expect(await handlers.libraryGetProgressForMeta('tt-test')).toEqual([progress])
+    expect(await handlers.libraryGetWatchedForMeta('tt-test')).toHaveLength(1)
+
     const imported = await handlers.addonsImportKeysFromAioMetadataJson({ config: { apiKeys: { tmdb: 'tmdb-secret-1234', trakt: 'trakt-client-pub' } } })
     expect(imported.importedKeys).toEqual(['tmdb', 'trakt'])
     expect(secretStore.get('tmdb:apiKey')).toBe('tmdb-secret-1234')

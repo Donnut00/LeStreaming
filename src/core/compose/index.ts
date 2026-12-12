@@ -266,6 +266,7 @@ export function createCatalogHandlers(services: ReturnType<typeof createCatalogS
     libraryGetHistory: library.getHistory,
     libraryGetStats: library.getStats,
     libraryGetProgressForMeta: library.getProgressForMeta,
+    librarySaveProgress: (progress: import('@shared/types').Progress) => library.saveProgress({ progress, meta: { id: progress.metaId, type: progress.type, name: progress.metaId } }),
     libraryGetRatings: library.getRatings,
     libraryGetTitleRatings: library.getTitleRatings,
     librarySetRating: library.setRating,

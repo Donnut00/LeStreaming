@@ -150,6 +150,7 @@ export interface LeApi {
   libraryGetStats(): Promise<Stats>
   /** Owner: WP1. All saved progress entries for a meta (per-episode progress bars). */
   libraryGetProgressForMeta(metaId: string): Promise<Progress[]>
+  librarySaveProgress(progress: Progress): Promise<void>
   /** Owner: WP1. Ratings of one title: its title rating plus its episode ratings. */
   libraryGetRatings(metaId: string): Promise<Rating[]>
   /** Owner: WP1. All title (movie/series) ratings, newest first, for the library. */
@@ -237,6 +238,7 @@ export const LE_API_METHODS: readonly LeApiMethod[] = [
   'libraryGetHistory',
   'libraryGetStats',
   'libraryGetProgressForMeta',
+  'librarySaveProgress',
   'libraryGetRatings',
   'libraryGetTitleRatings',
   'librarySetRating',
