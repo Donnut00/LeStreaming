@@ -14,6 +14,26 @@ const MAX_BYTES = 5 * 1024 * 1024
 const TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const t = it.account
 
+export async function loadAvatarPreview(
+  file: File,
+  canvas: HTMLCanvasElement,
+  isCancelled: () => boolean,
+  onInvalid: () => void
+): Promise<void> {
+  try {
+    const img = await createImageBitmap(file)
+    try {
+      if (isCancelled()) return
+      const side = Math.min(img.width, img.height)
+      canvas.getContext('2d')?.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256)
+    } finally {
+      img.close()
+    }
+  } catch {
+    if (!isCancelled()) onInvalid()
+  }
+}
+
 function AvatarPicker(): JSX.Element {
   const auth = useAsync(() => api().authGetState(), [], ['auth:changed'])
   const user = auth.data?.status === 'logged-in' ? auth.data.user : null
@@ -26,11 +46,10 @@ function AvatarPicker(): JSX.Element {
   useEffect(() => {
     if (!file || !canvas.current) return
     let cancelled = false
-    void createImageBitmap(file).then((img) => {
-      if (cancelled || !canvas.current) return
-      const side = Math.min(img.width, img.height)
-      canvas.current.getContext('2d')?.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256)
-    }, () => setError(t.avatarInvalid))
+    void loadAvatarPreview(file, canvas.current, () => cancelled, () => {
+      setFile(null)
+      setError(t.avatarInvalid)
+    })
     return () => { cancelled = true }
   }, [file])
 
