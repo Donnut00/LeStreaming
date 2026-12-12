@@ -116,8 +116,6 @@ export interface LeApi {
     videoSize?: number
     filename?: string
   }): Promise<SubtitleCandidate[]>
-  /** Owner: WP2. Fetch external subtitle text safely (2 MB, text/srt/vtt only). */
-  subtitlesFetchText(url: string): Promise<string>
   /** Owner: WP2. Fetch skip segments (intro/recap/credits) from TheIntroDB/IntroDB. */
   skipIntroGet(params: {
     imdbId?: string
@@ -152,7 +150,6 @@ export interface LeApi {
   libraryGetStats(): Promise<Stats>
   /** Owner: WP1. All saved progress entries for a meta (per-episode progress bars). */
   libraryGetProgressForMeta(metaId: string): Promise<Progress[]>
-  librarySaveProgress(progress: Progress): Promise<void>
   /** Owner: WP1. Ratings of one title: its title rating plus its episode ratings. */
   libraryGetRatings(metaId: string): Promise<Rating[]>
   /** Owner: WP1. All title (movie/series) ratings, newest first, for the library. */
@@ -227,7 +224,6 @@ export const LE_API_METHODS: readonly LeApiMethod[] = [
   'search',
   'streamsFind',
   'subtitlesFind',
-  'subtitlesFetchText',
   'skipIntroGet',
   'libraryGetContinueWatching',
   'libraryGetWatchLater',
@@ -241,7 +237,6 @@ export const LE_API_METHODS: readonly LeApiMethod[] = [
   'libraryGetHistory',
   'libraryGetStats',
   'libraryGetProgressForMeta',
-  'librarySaveProgress',
   'libraryGetRatings',
   'libraryGetTitleRatings',
   'librarySetRating',

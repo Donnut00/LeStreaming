@@ -4,8 +4,7 @@ Public host (`PUBLIC_ORIGIN`):
 
 - `POST /api/auth/login` takes `{ username, password, client, deviceName? }`; returns `{ user, accountIsEmpty }` plus `token` for desktop only. Desktop sends that token as `Authorization: Bearer …`; web gets an HttpOnly cookie. `GET /api/auth/me` returns `{ user }`; `POST /api/auth/logout` returns 204.
 - `PUT /api/secrets/:name` takes `{ value: string }`; `PUT` and `DELETE` return 204. `GET /api/secrets` returns `SecretMasked[]`; `GET /api/secrets/plain` returns a `{ [name]: value }` object for desktop sessions only. URI-encode names in paths.
-- Push/pull use `src/shared/sync.ts`. Push accepts up to 16 MiB per HTTP request; split larger batches. Retries must keep each op's ID and target together. `sync:changed` carries `{ cursor }` as a notification: pull starting from the last cursor the client actually applied, not the event cursor.
-- `GET /api/events` is SSE for web sessions. `POST /api/rpc/:method` returns 501 pending Phase 2.
+- Push/pull use `src/shared/sync.ts`. Push accepts up to 16 MiB per HTTP request; split larger batches. Retries must keep each op's ID and target together.
 
 Admin host (`ADMIN_ORIGIN`): all paths below use `/admin-api`.
 

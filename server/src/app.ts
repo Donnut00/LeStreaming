@@ -6,15 +6,13 @@ import { registerAdminStatic } from './admin-static'
 import { registerAuth } from './auth'
 import type { Config } from './config'
 import { housekeeping } from './db'
-import { registerEvents } from './events'
 import { csrf, HttpError } from './http'
-import { registerRpc, registerStaticFiles } from './phase2'
 import { registerSecrets } from './secrets'
 import { hashPassword, randomToken, WEB_COOKIE, ADMIN_COOKIE } from './security'
 import { registerSync } from './sync'
 
 const headers = {
-  'content-security-policy': "default-src 'self'; img-src 'self' https: data:; media-src https: blob:; connect-src 'self'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'self'; frame-ancestors 'none'",
   'strict-transport-security': 'max-age=31536000',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
@@ -51,11 +49,8 @@ export function createApp(db: Pool, config: Config) {
       if (request.cookies[WEB_COOKIE]) csrf(request, config.publicOrigin)
     })
     const prune = registerAuth(publicApp, deps, dummyHash)
-    const publish = registerEvents(publicApp, deps)
-    registerSync(publicApp, deps, publish)
-    registerSecrets(publicApp, deps, publish.invalidate)
-    registerRpc(publicApp, deps, publish)
-    registerStaticFiles(publicApp)
+    registerSync(publicApp, deps)
+    registerSecrets(publicApp, deps)
     pruneEachMinute(publicApp, prune)
   })
 

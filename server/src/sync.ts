@@ -43,7 +43,7 @@ function record(row: Row): SyncRecord {
     version: Number(row.version), clientUpdatedAt: Number(row.client_updated_at), updatedAt: row.updated_at.getTime() }
 }
 
-export function registerSync(app: FastifyInstance, deps: Deps, publish: (userId: string, sessionId: string, cursor: number) => void) {
+export function registerSync(app: FastifyInstance, deps: Deps, publish?: (userId: string, sessionId: string, cursor: number) => void) {
   const { db } = deps
   app.post('/api/sync/push', { bodyLimit: 4 * 1024 * 1024 }, async (request, reply): Promise<PushResponse> => {
     const { user, id } = await userSession(deps, request, reply)
@@ -89,7 +89,7 @@ export function registerSync(app: FastifyInstance, deps: Deps, publish: (userId:
       const { rows: [latest] } = await tx.query<{ version: string }>('SELECT version FROM records WHERE user_id=$1 ORDER BY version DESC LIMIT 1', [user.id])
       return { results, cursor: Number(latest?.version ?? 0), changed }
     })
-    if (changed) publish(user.id, id, cursor)
+    if (changed) publish?.(user.id, id, cursor)
     return { results, cursor }
   })
 

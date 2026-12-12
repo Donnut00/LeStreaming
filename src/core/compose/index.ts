@@ -20,7 +20,7 @@ import type { SecretStore } from '../store/secrets'
 import type { SettingsStore } from '../store/settings'
 import { createStreamsFinder } from '../streams/find'
 import { record, text } from '../streams/labels'
-import { createSubtitlesFinder, createSubtitlesTextFetcher } from '../subtitles/find'
+import { createSubtitlesFinder } from '../subtitles/find'
 import { buildTorrentioManifestUrl, TORRENTIO_ID } from '../torrentio/config'
 import { refreshTorrentioIfInstalled, seedTorrentioOnce } from '../torrentio/seed'
 import { createTrakt } from '../trakt'
@@ -167,7 +167,6 @@ export function createActionServices(deps: ActionServiceDeps) {
     seedTorrentio,
     streamsFind: createStreamsFinder(deps),
     subtitlesFind: createSubtitlesFinder(deps),
-    subtitlesFetchText: createSubtitlesTextFetcher({ fetcher, allowPrivate: deps.allowPrivateNetwork }),
     skipIntroGet: createSkipIntroGetter(deps.skipIntroStore, fetcher),
     settings,
     secrets,
@@ -293,7 +292,6 @@ export function createCatalogHandlers(services: ReturnType<typeof createCatalogS
     libraryGetHistory: library.getHistory,
     libraryGetStats: library.getStats,
     libraryGetProgressForMeta: library.getProgressForMeta,
-    librarySaveProgress: (progress: import('@shared/types').Progress) => library.saveProgress({ progress, meta: { id: progress.metaId, type: progress.type, name: progress.metaId } }),
     libraryGetRatings: library.getRatings,
     libraryGetTitleRatings: library.getTitleRatings,
     librarySetRating: library.setRating,
@@ -321,7 +319,6 @@ export function createActionHandlers(services: ReturnType<typeof createActionSer
     addonsVerifyDebrid: (key?: string) => verifyAllDebrid(key ?? secrets.get('debrid:alldebrid'), fetcher),
     streamsFind: services.streamsFind,
     subtitlesFind: services.subtitlesFind,
-    subtitlesFetchText: services.subtitlesFetchText,
     skipIntroGet: services.skipIntroGet,
     traktDeviceLoginStart: trakt.start,
     traktDeviceLoginPoll: trakt.poll,
