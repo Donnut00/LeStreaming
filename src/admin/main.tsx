@@ -42,7 +42,7 @@ function App() {
   const loadUsers = async () => setUsers(await api<User[]>('/users'))
   const loadSessions = async (id: string) => setSessions(await api<Session[]>(`/users/${encodeURIComponent(id)}/sessions`))
   useEffect(() => { void api('/me').then(() => setAuth('in')).catch(() => setAuth('out')) }, [])
-  useEffect(() => { if (auth === 'in') void run(async () => { if (page === 'users') await loadUsers(); else { setEntries(await api<Entry[]>('/access-log?limit=500')); setOffset(0) } }) }, [auth, page])
+  useEffect(() => { if (auth === 'in') void run(async () => { if (page === 'users') setUsers(await api<User[]>('/users')); else { setEntries(await api<Entry[]>('/access-log?limit=500')); setOffset(0) } }) }, [auth, page])
   const close = () => { setModal(null); setError(''); setConfirm(''); setCopied(false) }
   const submitLogin = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const data = new FormData(e.currentTarget); void run(async () => { await api('/login', 'POST', { username: data.get('username'), password: data.get('password'), totp: data.get('totp') }); setAuth('in') }, 'Accesso non riuscito') }
   const create = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const data = new FormData(e.currentTarget); void run(async () => { const result = await api<{ temporaryPassword: string }>('/users', 'POST', { username: data.get('username'), displayName: data.get('displayName') }); setModal({ kind: 'password', password: result.temporaryPassword }); await loadUsers() }) }
