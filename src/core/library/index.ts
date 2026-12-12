@@ -98,6 +98,20 @@ const expandAliases = (data: LibraryData, seedIds: Iterable<string>): Set<string
   return all
 }
 
+const removeFinished = (data: LibraryData, id: string, type: MediaType, videos: Episode[] | undefined, at: number): void => {
+  const ids = expandAliases(data, [id])
+  if (type === 'series') {
+    const released = videos?.filter((v) => v.season !== 0 && v.released && Date.parse(v.released) <= at) ?? []
+    if (!released.length || !released.every((v) => Object.values(data.watched).some((w) => {
+      if (!ids.has(w.metaId)) return false
+      if (w.videoId === v.id) return true
+      const suffix = `:${v.season}:${v.episode}`
+      return w.videoId.endsWith(suffix) && ids.has(w.videoId.slice(0, -suffix.length))
+    }))) return
+  }
+  data.watchLater = data.watchLater.filter((item) => !ids.has(item.id))
+}
+
 export function createLibraryFileStore(filePath: string): JsonStore<LibraryData> {
   let migratedRatings = false
   const store = createJsonStore<LibraryData>({
@@ -178,6 +192,7 @@ export function createLibrary(deps: LibraryDeps) {
     const baseId = canonical ?? metaId
     const cached = store.get().meta[baseId] ?? store.get().meta[metaId]
     const type = supplied?.type ?? cached?.meta.type ?? (season === undefined ? mediaType(metaId, videoIds[0]) : 'series')
+    // shortcut: unavailable metadata keeps the series in watch later; retry when another episode is marked.
     const detail = cached?.videos?.length ? null : await loadDetail(type, baseId)
     const id = (detail?.id && isImdbId(detail.id) ? detail.id : canonical) ?? detail?.id ?? metaId
     checkId(id)
@@ -192,6 +207,7 @@ export function createLibrary(deps: LibraryDeps) {
         if (season !== undefined && videos?.length && episode?.season !== season) continue
         recordWatched(data, id, videoId === metaId && type === 'movie' ? id : videoId, item, at, episode)
       }
+      removeFinished(data, id, type, videos, at)
     }, id)
   }
   const service: LibraryService = {
@@ -203,12 +219,22 @@ export function createLibrary(deps: LibraryDeps) {
         durationSec: Number.isFinite(progress.durationSec) ? Math.max(0, progress.durationSec) : 0,
         updatedAt: Number.isFinite(progress.updatedAt) ? progress.updatedAt : now()
       }
+      const watched = isWatched(p)
+      const ids = watched ? await lookupIds(p.metaId) : new Set([p.metaId])
+      const state = store.get()
+      const cachedVideos = [...ids].map((id) => state.meta[id]?.videos).find((videos) => videos?.length)
+      const needsVideos = watched && p.type === 'series' && !cachedVideos && state.watchLater.some((item) => ids.has(item.id))
+      // shortcut: unavailable metadata keeps the series in watch later; retry when another episode is marked.
+      const detail = needsVideos ? await loadDetail('series', [...ids].find(isImdbId) ?? p.metaId) : null
       await commit((data) => {
         const existing = data.meta[p.metaId]
         // WP3 supplies a lightweight placeholder preview; do not overwrite richer metadata.
-        remember(data, p.metaId, existing?.meta ?? preview)
+        remember(data, p.metaId, existing?.meta ?? preview, detail?.videos ?? cachedVideos)
         recordProgress(data, p, now())
-        if (isWatched(p)) recordWatched(data, p.metaId, p.videoId, existing?.meta ?? preview, p.updatedAt, episode)
+        if (watched) {
+          recordWatched(data, p.metaId, p.videoId, existing?.meta ?? preview, p.updatedAt, episode)
+          removeFinished(data, p.metaId, p.type, detail?.videos ?? cachedVideos, now())
+        }
       }, p.metaId)
     },
     markWatched: (metaId, videoId, item, episode) => markMany(metaId, [videoId], item, episode),
