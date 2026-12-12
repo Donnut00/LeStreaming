@@ -41,7 +41,7 @@ export function registerAuth(app: FastifyInstance, deps: Deps, dummyHash: Promis
       await access(db, request, 'user', name, 'login', false, config.trustedProxyCidrs)
       throw new HttpError(status)
     }
-    if (limits.rateLimited(ip)) return deny(429)
+    if (limits.rateLimited(ip)) throw new HttpError(429)
     if (!input || limits.locked(key)) return deny(401)
     const { rows: [candidate] } = await db.query<UserRow>('SELECT * FROM users WHERE username=$1', [name])
     const valid = await verifyPassword(candidate?.password_hash ?? await dummyHash, input.password)

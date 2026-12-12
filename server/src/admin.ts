@@ -41,7 +41,7 @@ export function registerAdmin(app: FastifyInstance, { db, config }: Deps, dummyH
       await access(db, request, 'admin', name, 'login', false, config.trustedProxyCidrs)
       throw new HttpError(status)
     }
-    if (limits.rateLimited(ip)) return deny(429)
+    if (limits.rateLimited(ip)) throw new HttpError(429)
     try { csrf(request, config.adminOrigin) } catch { return deny(403) }
     if (!input || limits.locked(key)) return deny(401)
     const { rows: [admin] } = await db.query<Admin>('SELECT * FROM admins WHERE username=$1', [name])

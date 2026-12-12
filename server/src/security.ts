@@ -97,6 +97,7 @@ export function clientIp(request: FastifyRequest, trustedCidrs: readonly string[
 export function loginLimits(ipLimit: number, lockMinutes: number) {
   const ips = new Map<string, { count: number; until: number }>()
   const accounts = new Map<string, { count: number; until: number }>()
+  const dropped = new Map<string, number>()
   const cooldown = lockMinutes * 60_000
   function increment(map: typeof ips, key: string, ms: number) {
     const now = Date.now()
@@ -106,7 +107,11 @@ export function loginLimits(ipLimit: number, lockMinutes: number) {
     return 1
   }
   return {
-    rateLimited: (ip: string) => increment(ips, ip, 60_000) > ipLimit,
+    rateLimited(ip: string) {
+      const limited = increment(ips, ip, 60_000) > ipLimit
+      if (limited) dropped.set(ip, (dropped.get(ip) ?? 0) + 1)
+      return limited
+    },
     locked(name: string) {
       const entry = accounts.get(name)
       return !!entry && entry.count >= 5 && entry.until > Date.now()
@@ -118,6 +123,8 @@ export function loginLimits(ipLimit: number, lockMinutes: number) {
     prune() {
       const now = Date.now()
       for (const map of [ips, accounts]) for (const [key, entry] of map) if (entry.until <= now) map.delete(key)
+      for (const [ip, count] of dropped) console.warn(`Rate-limited ${count} login requests from ${ip}`)
+      dropped.clear()
     }
   }
 }

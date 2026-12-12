@@ -93,8 +93,12 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     const request = (i: number, remoteAddress: string) => app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress, headers: { host: 'app.test', 'cf-connecting-ip': `198.51.100.${i}` }, payload: { username: 'nobody', password: 'bad', client: 'desktop' } })
     for (let i = 1; i <= 10; i++) expect((await request(i, '192.0.2.2')).statusCode).toBe(401)
     expect((await request(11, '192.0.2.2')).statusCode).toBe(429)
+    expect((await db.query("SELECT count(*)::int AS c FROM access_log WHERE ip='192.0.2.2'")).rows[0].c).toBe(10)
     expect((await request(11, '127.0.0.1')).statusCode).toBe(401)
     for (let i = 20; i <= 31; i++) expect((await request(i, '172.17.0.1')).statusCode).toBe(401)
+    for (let i = 1; i <= 5; i++) expect((await admin('POST', '/admin-api/login', { username: 'owner', password: 'bad' }, undefined, '192.0.2.99')).statusCode).toBe(401)
+    expect((await admin('POST', '/admin-api/login', { username: 'owner', password: 'bad' }, undefined, '192.0.2.99')).statusCode).toBe(429)
+    expect((await db.query("SELECT count(*)::int AS c FROM access_log WHERE ip='192.0.2.99'")).rows[0].c).toBe(5)
   })
 
   test('sets and renews strict web cookies, requires CSRF and revokes on logout', async () => {

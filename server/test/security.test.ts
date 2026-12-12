@@ -41,3 +41,21 @@ test('trusts CF-Connecting-IP only for loopback or TRUSTED_PROXY_CIDRS peers (se
   expect(clientIp(fakeReq('10.1.2.3', '198.51.100.9'), custom)).toBe('198.51.100.9')
   expect(clientIp(fakeReq('172.16.5.4', '198.51.100.9'), custom)).toBe('172.16.5.4')
 })
+
+test('loginLimits logs one summary line per minute per rate-limited IP on prune (sec#4)', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const limits = loginLimits(2, 15)
+    expect(limits.rateLimited('192.0.2.10')).toBe(false)
+    expect(limits.rateLimited('192.0.2.10')).toBe(false)
+    expect(limits.rateLimited('192.0.2.10')).toBe(true)
+    expect(limits.rateLimited('192.0.2.10')).toBe(true)
+    expect(limits.rateLimited('192.0.2.11')).toBe(false)
+    limits.prune()
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][0]).toContain('192.0.2.10')
+    expect(warn.mock.calls[0][0]).toContain('2')
+    limits.prune()
+    expect(warn).toHaveBeenCalledTimes(1)
+  } finally { warn.mockRestore() }
+})
