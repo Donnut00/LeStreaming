@@ -42,6 +42,7 @@ export function createApp(db: Pool, config: Config) {
     return reject(reply, errors[status] ? status : 500)
   })
   app.setNotFoundHandler((_request, reply) => reject(reply, 404))
+  app.get('/api/health', async () => ({ ok: true }))
   void app.register(cookie, { hook: 'onRequest' })
 
   void app.register(async publicApp => {
