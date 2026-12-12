@@ -101,15 +101,21 @@ export async function createUserStores(deps: {
   let persistedLibrary: LibraryData = structuredClone(libraryState)
 
   let disposed = false
+  let disposePending = false
+  let activeCount = 0
   let writeChain: Promise<void> = Promise.resolve()
   const enqueue = (task: () => Promise<void>): Promise<void> => {
-    const next = writeChain.then(() => (disposed ? undefined : task()))
+    if (disposed) return Promise.reject(new HttpError(409))
+    const next = writeChain.then(() => {
+      if (disposed) throw new HttpError(409)
+      return task()
+    })
     writeChain = next.catch(() => undefined)
     return next
   }
 
   const runWrite = async (diff: RecordDiffEntry[], extra?: (tx: PoolClient) => Promise<void>): Promise<number | null> => {
-    if (disposed) return null
+    if (disposed) throw new HttpError(409)
     let cursor: number | null = null
     await transaction(db, async (tx) => {
       const lock = await tx.query('SELECT id FROM users WHERE id=$1 AND NOT disabled FOR UPDATE', [userId])
@@ -243,12 +249,25 @@ export async function createUserStores(deps: {
     addonsStore,
     libraryStore,
     skipIntroStore,
-    runWithSession: <T>(sid: string, fn: () => Promise<T>): Promise<T> => sessionContext.run(sid, fn),
+    runWithSession: async <T>(sid: string, fn: () => Promise<T>): Promise<T> => {
+      if (disposed || disposePending) throw new HttpError(409)
+      activeCount++
+      try {
+        return await sessionContext.run(sid, fn)
+      } finally {
+        activeCount--
+        if (disposePending && activeCount === 0) disposed = true
+      }
+    },
     flushAll: async () => {
       await settingsStore.flush()
       await addonsStore.flush()
       await libraryStore.flush()
     },
-    dispose: () => { disposed = true }
+    dispose: () => {
+      disposePending = true
+      if (activeCount === 0) disposed = true
+    },
+    isDisposed: () => disposed || disposePending
   }
 }

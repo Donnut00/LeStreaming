@@ -346,4 +346,63 @@ describe.skipIf(!databaseUrl)('rpc with real Postgres', () => {
     // Allowed origins still work via settingsUpdate.
     expect((await rpc('settingsUpdate', [{ aiostreams: { instance: 'https://aiostreams.elfhosted.com' } }], webAlice)).statusCode).toBe(200)
   })
+
+  test('retries RPC context load on concurrent invalidation and never returns 200 for disposed writes (sync#8)', async () => {
+    const webAlice = await loginWeb('alice')
+    const desktopAlice = await loginDesktop('alice')
+
+    const origQuery = db.query.bind(db)
+    let releaseLoad!: () => void
+    const loadBlocked = new Promise<void>((resolve) => { releaseLoad = resolve })
+    let intercepted = false
+    let signalStarted!: () => void
+    const loadStarted = new Promise<void>((resolve) => { signalStarted = resolve })
+    const spy = vi.spyOn(db, 'query').mockImplementation((async (sql: unknown, params?: unknown) => {
+      if (!intercepted && typeof sql === 'string' && sql.includes('FROM records WHERE user_id=$1')) {
+        intercepted = true
+        signalStarted()
+        await loadBlocked
+      }
+      return origQuery(sql as never, params as never)
+    }) as typeof db.query)
+
+    try {
+      const rpcPromise = rpc('settingsGet', [], webAlice)
+      await loadStarted
+
+      // Desktop pushes while web RPC context load is in-flight -> invalidates generation.
+      const pushRes = await app.inject({
+        method: 'POST',
+        url: '/api/sync/push',
+        headers: { host: 'app.test', authorization: `Bearer ${desktopAlice}` },
+        payload: {
+          ops: [{ opId: randomUUID(), collection: 'settings', key: 'player.volume', value: 64, baseVersion: 0, clientUpdatedAt: Date.now() + 10_000 }]
+        }
+      })
+      expect(pushRes.statusCode).toBe(200)
+      releaseLoad()
+
+      const res = await rpcPromise
+      expect(res.statusCode).toBe(200)
+      expect(res.json().player.volume).toBe(64)
+
+      // Subsequent write on Alice's RPC must persist (not run on the disposed context).
+      const upd = await rpc('settingsUpdate', [{ player: { volume: 77 } }], webAlice)
+      expect(upd.statusCode).toBe(200)
+      expect(upd.json().player.volume).toBe(77)
+      const check = await app.inject({ url: '/api/sync/pull?since=0', headers: { host: 'app.test', authorization: `Bearer ${desktopAlice}` } })
+      expect(check.json().records).toContainEqual(expect.objectContaining({ collection: 'settings', key: 'player.volume', value: 77 }))
+    } finally {
+      spy.mockRestore()
+    }
+
+    // Calling flush/write on a disposed UserStores instance must reject (never silently succeed).
+    const { createUserStores } = await import('../src/rpc/stores')
+    const { rows: [u] } = await db.query<{ id: string }>('SELECT id FROM users WHERE username=$1', ['alice'])
+    const stores = await createUserStores({ db, config, userId: u.id, emit: () => {} })
+    stores.dispose()
+    stores.settingsStore.update({ player: { volume: 11 } })
+    await expect(stores.flushAll()).rejects.toThrow()
+    await expect(stores.runWithSession('sid', async () => 'ok')).rejects.toThrow()
+  })
 })
