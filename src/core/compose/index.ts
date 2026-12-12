@@ -7,6 +7,7 @@ import { createTrakt as createNativeTrakt } from '../addons/native/trakt'
 import { createAddonRegistry } from '../addons/registry'
 import { createAioStreams } from '../aiostreams'
 import { verifyAllDebrid } from '../debrid/verify'
+import { createSafeFetch } from '../http/safeFetch'
 import { createLibrary } from '../library'
 import type { LibraryData } from '../library/domain'
 import { createMeta } from '../meta/aggregate'
@@ -54,6 +55,7 @@ export interface CoreServiceDeps {
   libraryStore: JsonStore<LibraryData>
   skipIntroStore: JsonStore<SkipIntroCache>
   fetcher?: typeof fetch
+  allowPrivateNetwork?: boolean
   emit: CoreEmit
   traktToken?: () => Promise<string | null>
 }
@@ -170,7 +172,7 @@ export function createActionServices(deps: ActionServiceDeps) {
 }
 
 export function createCoreServices(deps: CoreServiceDeps) {
-  const fetcher = deps.fetcher ?? fetch
+  const fetcher = createSafeFetch({ allowPrivate: deps.allowPrivateNetwork ?? true, fetcher: deps.fetcher })
   let getTraktToken: () => Promise<string | null> = async () => deps.secretStore.get('trakt:accessToken')
   const catalog = createCatalogServices({
     addonsStore: deps.addonsStore,

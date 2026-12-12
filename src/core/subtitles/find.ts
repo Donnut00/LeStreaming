@@ -1,5 +1,6 @@
 import type { LeApi } from '@shared/ipc'
 import type { SubtitleCandidate } from '@shared/types'
+import { sanitizeAddonHeaders } from '../http/safeFetch'
 import type { AddonClientService, AddonRegistryService, MetaService, SettingsReader } from '../services'
 import { resolveVideoId } from '../streams/find'
 import { httpUrl, record, text } from '../streams/labels'
@@ -29,9 +30,10 @@ export function createSubtitlesFinder(deps: {
   registry: AddonRegistryService; client: AddonClientService; meta: MetaService; settings: SettingsReader; fetcher?: typeof fetch
 }): LeApi['subtitlesFind'] {
   return async (params) => {
+    const safeHeaders = sanitizeAddonHeaders(params.streamHeaders)
     const [id, hints] = await Promise.all([
       resolveVideoId(deps.meta, params.type, params.videoId),
-      !params.videoHash && params.streamUrl ? computeOsHash(params.streamUrl, deps.fetcher, params.streamHeaders).catch(() => undefined) : undefined
+      !params.videoHash && params.streamUrl ? computeOsHash(params.streamUrl, deps.fetcher, safeHeaders).catch(() => undefined) : undefined
     ])
     const hash = params.videoHash ?? hints?.videoHash
     const size = params.videoSize ?? hints?.videoSize

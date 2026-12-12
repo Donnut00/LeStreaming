@@ -66,3 +66,33 @@ test('computeOsHash accepts Content-Encoding: identity, reuses the redirected UR
   expect(hits.filter((url) => url === 'https://cdn.test/file')).toHaveLength(2)
   expect(seenHeaders.every((value) => value === 'UA-test')).toBe(true)
 })
+
+test('computeOsHash strips dangerous proxy, auth and hop-by-hop headers (sec#1)', async () => {
+  const bytes = Buffer.alloc(150_000, 3)
+  let captured: Headers | undefined
+  await computeOsHash(
+    'https://cdn.test/video.mp4',
+    async (_input, init) => {
+      captured = new Headers(init?.headers)
+      if (init?.method === 'HEAD') return new Response(null, { status: 200, headers: { 'Content-Length': String(bytes.length) } })
+      const [start, end] = captured.get('range')!.slice(6).split('-').map(Number)
+      return new Response(Uint8Array.from(bytes.subarray(start, end + 1)), { status: 206, headers: { 'Content-Range': `bytes ${start}-${end}/${bytes.length}` } })
+    },
+    {
+      Host: 'admin.arsenale.uk',
+      'CF-Connecting-IP': '1.2.3.4',
+      'X-Forwarded-For': '1.2.3.4',
+      Cookie: 'a=b',
+      Authorization: 'Bearer steal',
+      Connection: 'keep-alive',
+      'User-Agent': 'SafeUA'
+    }
+  )
+  expect(captured?.get('host')).toBeNull()
+  expect(captured?.get('cf-connecting-ip')).toBeNull()
+  expect(captured?.get('x-forwarded-for')).toBeNull()
+  expect(captured?.get('cookie')).toBeNull()
+  expect(captured?.get('authorization')).toBeNull()
+  expect(captured?.get('connection')).toBeNull()
+  expect(captured?.get('user-agent')).toBe('SafeUA')
+})

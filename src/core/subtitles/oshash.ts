@@ -1,3 +1,4 @@
+import { sanitizeAddonHeaders } from '../http/safeFetch'
 import { httpUrl } from '../streams/labels'
 
 const CHUNK = 65_536
@@ -11,7 +12,7 @@ const encoded = (headers: Headers): boolean => {
 export async function computeOsHash(url: string, fetcher: typeof fetch = fetch, extraHeaders: Record<string, string> = {}): Promise<{ videoHash: string; videoSize: number }> {
   if (!httpUrl(url)) throw fail()
   const signal = AbortSignal.timeout(8_000)
-  const headers = { ...extraHeaders, 'Accept-Encoding': 'identity' }
+  const headers = { ...sanitizeAddonHeaders(extraHeaders), 'Accept-Encoding': 'identity' }
   // Resolver URLs (e.g. /resolve/alldebrid/...) redirect to a CDN: probe once, then read the ranges from the final URL.
   let target = url
   const redirectedTo = (response: Response): void => { target = httpUrl(response.url) ?? target }

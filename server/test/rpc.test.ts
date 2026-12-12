@@ -7,6 +7,22 @@ import { createApp } from '../src/app'
 import { migrate } from '../src/db'
 import { hashPassword } from '../src/security'
 
+vi.mock('node:dns/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:dns/promises')>()
+  return {
+    ...actual,
+    lookup: vi.fn(async (hostname: string, options?: unknown) => {
+      if (['addon.test', 'api.alldebrid.com', 'public-redirect.test', 'v3-cinemeta.strem.io', 'opensubtitles-v3.strem.io'].includes(hostname)) {
+        return [{ address: '93.184.216.34', family: 4 }]
+      }
+      if (hostname === 'rebind.test') {
+        return [{ address: '127.0.0.1', family: 4 }]
+      }
+      return actual.lookup(hostname, options as never)
+    })
+  }
+})
+
 const databaseUrl = inject('databaseUrl')
 const config = {
   publicOrigin: 'https://app.test',
@@ -261,5 +277,37 @@ describe.skipIf(!databaseUrl)('rpc with real Postgres', () => {
     } finally {
       req?.destroy()
     }
+  })
+
+  test('blocks SSRF targets on RPC outbound requests including DNS rebinding and private redirects (sec#1)', async () => {
+    const webAlice = await loginWeb('alice')
+    // Seed default addons before asserting outbound calls for attacker-supplied URLs.
+    vi.stubGlobal('fetch', async () => Response.json({ id: 'seed', name: 'Seed', version: '1.0.0', types: ['movie'], resources: [], catalogs: [] }))
+    await rpc('addonsList', [], webAlice)
+
+    const outbound = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url === 'https://public-redirect.test/manifest.json') {
+        return new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data/' } })
+      }
+      return new Response('should-not-be-called', { status: 404 })
+    })
+    vi.stubGlobal('fetch', outbound)
+
+    expect((await rpc('addonsInstall', ['https://127.0.0.1/manifest.json'], webAlice)).statusCode).toBe(400)
+    expect((await rpc('addonsInstall', ['https://rebind.test/manifest.json'], webAlice)).statusCode).toBe(400)
+    expect(outbound).not.toHaveBeenCalled()
+
+    expect((await rpc('addonsInstall', ['https://public-redirect.test/manifest.json'], webAlice)).statusCode).toBe(400)
+    expect(outbound).toHaveBeenCalledTimes(1)
+
+    outbound.mockClear()
+    const subs = await rpc('subtitlesFind', [{ type: 'movie', videoId: 'tt0133093', streamUrl: 'http://127.0.0.1:4100/api/health', streamHeaders: { Host: 'admin.test', 'CF-Connecting-IP': '1.2.3.4' } }], webAlice)
+    expect(subs.statusCode).toBe(200)
+    expect(outbound).not.toHaveBeenCalled()
+
+    const subsRedirect = await rpc('subtitlesFind', [{ type: 'movie', videoId: 'tt0133093', streamUrl: 'https://public-redirect.test/manifest.json' }], webAlice)
+    expect(subsRedirect.statusCode).toBe(200)
+    expect(outbound.mock.calls.every(([u]) => String(u) === 'https://public-redirect.test/manifest.json')).toBe(true)
   })
 })

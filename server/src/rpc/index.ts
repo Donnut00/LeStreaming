@@ -99,6 +99,7 @@ export function registerRpcRoutes(app: FastifyInstance, deps: Deps, publish?: Ev
         addonsStore: stores.addonsStore,
         libraryStore: stores.libraryStore,
         skipIntroStore: stores.skipIntroStore,
+        allowPrivateNetwork: false,
         emit: (event, payload) => { publish?.emit(userId, event, payload) }
       })
       const handlers = createLeApiHandlers(services)
