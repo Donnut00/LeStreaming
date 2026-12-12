@@ -89,11 +89,12 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     expect((await db.query('SELECT count(*)::int AS count FROM access_log WHERE NOT success')).rows[0].count).toBe(8)
   })
 
-  test('limits login by socket IP and trusts the CF IP only on loopback', async () => {
+  test('limits login by socket IP and trusts CF-Connecting-IP only on loopback or trusted proxy CIDRs (sec#3)', async () => {
     const request = (i: number, remoteAddress: string) => app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress, headers: { host: 'app.test', 'cf-connecting-ip': `198.51.100.${i}` }, payload: { username: 'nobody', password: 'bad', client: 'desktop' } })
     for (let i = 1; i <= 10; i++) expect((await request(i, '192.0.2.2')).statusCode).toBe(401)
     expect((await request(11, '192.0.2.2')).statusCode).toBe(429)
     expect((await request(11, '127.0.0.1')).statusCode).toBe(401)
+    for (let i = 20; i <= 31; i++) expect((await request(i, '172.17.0.1')).statusCode).toBe(401)
   })
 
   test('sets and renews strict web cookies, requires CSRF and revokes on logout', async () => {

@@ -36,9 +36,9 @@ export function registerAuth(app: FastifyInstance, deps: Deps, dummyHash: Promis
     const input = parsed.data
     const name = input?.username ?? ''
     const key = name.toLowerCase()
-    const ip = clientIp(request)
+    const ip = clientIp(request, config.trustedProxyCidrs)
     const deny = async (status: number) => {
-      await access(db, request, 'user', name, 'login', false)
+      await access(db, request, 'user', name, 'login', false, config.trustedProxyCidrs)
       throw new HttpError(status)
     }
     if (limits.rateLimited(ip)) return deny(429)
@@ -59,7 +59,7 @@ export function registerAuth(app: FastifyInstance, deps: Deps, dummyHash: Promis
       await tx.query(`INSERT INTO sessions (user_id, token_hash, client, device_name, expires_at, ip, user_agent)
         VALUES ($1,$2,$3,$4,now()+make_interval(secs => $5),$6,$7)`,
       [row.id, tokenHash(token, config.sessionPepper), input.client, input.deviceName ?? '', web ? WEB_AGE : DESKTOP_AGE, ip, userAgent(request)])
-      await access(tx, request, 'user', name, 'login', true)
+      await access(tx, request, 'user', name, 'login', true, config.trustedProxyCidrs)
       const { rows: [state] } = await tx.query<{ account_is_empty: boolean }>('SELECT NOT EXISTS (SELECT 1 FROM records WHERE user_id=$1) AS account_is_empty', [row.id])
       return { user: accountUser(row), accountIsEmpty: state.account_is_empty }
     })

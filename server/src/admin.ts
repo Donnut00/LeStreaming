@@ -36,9 +36,9 @@ export function registerAdmin(app: FastifyInstance, { db, config }: Deps, dummyH
     const input = adminCredentials.safeParse(request.body).data
     const name = input?.username ?? ''
     const key = name.toLowerCase()
-    const ip = clientIp(request)
+    const ip = clientIp(request, config.trustedProxyCidrs)
     const deny = async (status: number) => {
-      await access(db, request, 'admin', name, 'login', false)
+      await access(db, request, 'admin', name, 'login', false, config.trustedProxyCidrs)
       throw new HttpError(status)
     }
     if (limits.rateLimited(ip)) return deny(429)
@@ -61,7 +61,7 @@ export function registerAdmin(app: FastifyInstance, { db, config }: Deps, dummyH
       if (!current.rowCount || limits.locked(key)) return false
       await tx.query(`INSERT INTO admin_sessions (admin_id,token_hash,expires_at,ip,user_agent)
         VALUES ($1,$2,now()+interval '30 minutes',$3,$4)`, [admin.id, tokenHash(token, config.sessionPepper), ip, userAgent(request)])
-      await access(tx, request, 'admin', name, 'login', true)
+      await access(tx, request, 'admin', name, 'login', true, config.trustedProxyCidrs)
       return true
     })
     if (!created) return deny(401)

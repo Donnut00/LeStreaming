@@ -27,7 +27,7 @@ export function userAgent(request: FastifyRequest) {
   return (request.headers['user-agent'] ?? '').slice(0, 512).replace(/\0/g, '')
 }
 
-export async function access(db: Pick<Pool, 'query'>, request: FastifyRequest, kind: 'user' | 'admin', username: string, action: string, success: boolean) {
+export async function access(db: Pick<Pool, 'query'>, request: FastifyRequest, kind: 'user' | 'admin', username: string, action: string, success: boolean, trustedCidrs?: readonly string[]) {
   await db.query('INSERT INTO access_log (actor_kind,username_attempted,ip,action,success) VALUES ($1,$2,$3,$4,$5)',
-    [kind, username, clientIp(request), action, success])
+    [kind, username, clientIp(request, trustedCidrs), action, success])
 }

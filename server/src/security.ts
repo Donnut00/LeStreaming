@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto'
-import { isIP, SocketAddress } from 'node:net'
+import { BlockList, isIP, SocketAddress } from 'node:net'
 import { Algorithm, hash, verify } from '@node-rs/argon2'
 import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
@@ -35,10 +35,60 @@ export function decrypt(key: Buffer, aad: string, data: ReturnType<typeof encryp
   return Buffer.concat([cipher.update(data.ciphertext), cipher.final()]).toString('utf8')
 }
 
-export function clientIp(request: FastifyRequest) {
+export const DEFAULT_TRUSTED_PROXY_CIDRS = ['172.16.0.0/12'] as const
+
+function normalizePeerIp(ip: string): { addr: string; family: 'ipv4' | 'ipv6' } | null {
+  const family = isIP(ip)
+  if (family === 4) return { addr: ip, family: 'ipv4' }
+  if (family === 6) {
+    const lower = ip.toLowerCase()
+    if (lower.startsWith('::ffff:') && isIP(lower.slice(7)) === 4) {
+      return { addr: lower.slice(7), family: 'ipv4' }
+    }
+    return { addr: ip, family: 'ipv6' }
+  }
+  return null
+}
+
+export function parseTrustedProxyCidrs(raw?: string): string[] {
+  if (raw === undefined) return [...DEFAULT_TRUSTED_PROXY_CIDRS]
+  const list = raw.split(',').map(s => s.trim()).filter(Boolean)
+  const probe = new BlockList()
+  for (const cidr of list) {
+    const [net, prefixStr, extra] = cidr.split('/')
+    const fam = isIP(net)
+    const prefix = prefixStr !== undefined && /^\d+$/.test(prefixStr) ? Number(prefixStr) : -1
+    if (!fam || extra !== undefined || prefix < 0 || prefix > (fam === 4 ? 32 : 128)) {
+      throw new Error(`Invalid TRUSTED_PROXY_CIDRS entry: ${cidr}`)
+    }
+    probe.addSubnet(net, prefix, fam === 4 ? 'ipv4' : 'ipv6')
+  }
+  return list
+}
+
+const trustedCache = new Map<string, BlockList>()
+function trustedList(cidrs: readonly string[]): BlockList {
+  const key = cidrs.join(',')
+  let bl = trustedCache.get(key)
+  if (bl) return bl
+  bl = new BlockList()
+  bl.addSubnet('127.0.0.0', 8, 'ipv4')
+  bl.addAddress('::1', 'ipv6')
+  for (const cidr of cidrs) {
+    const [net, prefixStr] = cidr.split('/')
+    const fam = isIP(net)
+    if (fam && prefixStr !== undefined) bl.addSubnet(net, Number(prefixStr), fam === 4 ? 'ipv4' : 'ipv6')
+  }
+  trustedCache.set(key, bl)
+  return bl
+}
+
+export function clientIp(request: FastifyRequest, trustedCidrs: readonly string[] = DEFAULT_TRUSTED_PROXY_CIDRS) {
   const ip = request.raw.socket.remoteAddress
   const cf = request.headers['cf-connecting-ip']
-  const candidate = ip === '127.0.0.1' && typeof cf === 'string' && isIP(cf) ? cf : ip
+  const peer = ip ? normalizePeerIp(ip) : null
+  const trusted = peer !== null && trustedList(trustedCidrs).check(peer.addr, peer.family)
+  const candidate = trusted && typeof cf === 'string' && isIP(cf) ? cf : ip
   if (!candidate || !isIP(candidate)) return '0.0.0.0'
   return new SocketAddress({ address: candidate, family: isIP(candidate) === 6 ? 'ipv6' : 'ipv4' }).address
 }
