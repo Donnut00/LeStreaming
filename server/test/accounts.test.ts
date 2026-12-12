@@ -3,7 +3,7 @@ import { get, type IncomingMessage } from 'node:http'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { generateSecret, generateSync } from 'otplib'
 import { Pool } from 'pg'
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, test, vi } from 'vitest'
 import type { FastifyInstance, InjectOptions } from 'fastify'
 import { createApp } from '../src/app'
 import { housekeeping, migrate } from '../src/db'
@@ -289,5 +289,43 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
       expect((await send('POST', '/api/sync/push', { ops: [op(1, 1, 'valid'), bad] }, token)).statusCode).toBe(400)
     }
     expect((await pull(token)).records).toEqual([])
+  })
+
+  test('caps SSE connections at 5 per user (closing oldest) and sends keep-alive without DB queries (sec#5)', async () => {
+    const browser = await login('alice', password, 'web')
+    const cookie = String(browser.headers['set-cookie']).split(';')[0]
+    const desktopAlice = await desktop()
+    const address = await app.listen({ port: 0, host: '127.0.0.1' })
+    const opened: Array<{ req: ReturnType<typeof get>; res: IncomingMessage; closed: boolean; data: string }> = []
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      for (let i = 0; i < 6; i++) {
+        const conn = await new Promise<{ req: ReturnType<typeof get>; res: IncomingMessage; closed: boolean; data: string }>((resolve, reject) => {
+          const req = get(`${address}/api/events`, { headers: { host: 'app.test', cookie }, signal: AbortSignal.timeout(3000) }, (res) => {
+            const item = { req, res, closed: false, data: '' }
+            res.on('data', (c) => { item.data += c.toString() })
+            res.on('close', () => { item.closed = true })
+            res.on('error', () => { item.closed = true })
+            resolve(item)
+          })
+          req.on('error', reject)
+        })
+        opened.push(conn)
+      }
+      await expect.poll(() => opened[0].closed).toBe(true)
+      expect(opened.slice(1).every((c) => !c.closed)).toBe(true)
+
+      const querySpy = vi.spyOn(db, 'query')
+      vi.advanceTimersByTime(15_000)
+      await expect.poll(() => opened[1].data).toContain(': keep-alive')
+      expect(querySpy).not.toHaveBeenCalled()
+      querySpy.mockRestore()
+
+      const { cursor } = await push(desktopAlice, op('sse-5', 10))
+      await expect.poll(() => opened[5].data).toContain(`{"cursor":${cursor}}`)
+    } finally {
+      vi.useRealTimers()
+      for (const c of opened) c.req.destroy()
+    }
   })
 })
