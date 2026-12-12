@@ -48,6 +48,9 @@ const isSafeKey = (key: string): boolean => key.length > 0 && !BANNED_KEYS.has(k
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const isTombstone = (rec: IncomingRecord): boolean => rec.deleted === true || rec.value === null
+const watchLaterOrder = (item: SyncedWatchLater): number =>
+  typeof item.order === 'number' && Number.isFinite(item.order) ? item.order : Number.MAX_SAFE_INTEGER
+const compareIds = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 /**
  * Addon manifest URLs often embed private keys (e.g. AllDebrid key in Torrentio or uuid/token in AIOStreams),
@@ -197,7 +200,7 @@ export function applyLibraryRecords(library: LibraryData, records: readonly Inco
       case 'watchLater':
         watchLaterChanged = true
         if (del) watchLaterMap.delete(rec.key)
-        else if (isPlainObject(rec.value)) watchLaterMap.set(rec.key, structuredClone(rec.value) as unknown as SyncedWatchLater)
+        else if (isPlainObject(rec.value)) watchLaterMap.set(rec.key, { ...structuredClone(rec.value), id: rec.key } as unknown as SyncedWatchLater)
         break
       case 'history':
         historyChanged = true
@@ -209,7 +212,7 @@ export function applyLibraryRecords(library: LibraryData, records: readonly Inco
 
   if (watchLaterChanged) {
     next.watchLater = [...watchLaterMap.values()]
-      .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.id.localeCompare(b.id))
+      .sort((a, b) => watchLaterOrder(a) - watchLaterOrder(b) || compareIds(a.id, b.id))
       .map(({ order: _order, ...item }) => item)
   }
   if (historyChanged) {

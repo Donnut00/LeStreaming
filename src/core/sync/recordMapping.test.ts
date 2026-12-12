@@ -244,4 +244,22 @@ describe('recordMapping', () => {
     expect(({} as Record<string, unknown>)['polluted']).toBeUndefined()
     expect(next.settings).toEqual(DEFAULT_SETTINGS)
   })
+
+  it('sorts watchLater deterministically by finite order then metaId (sync#12)', () => {
+    const item = (id: string, order?: unknown) => ({
+      collection: 'watchLater' as const,
+      key: id,
+      value: { type: 'movie', name: `Title ${id}`, ...(order === undefined ? {} : { order }) }
+    })
+    const devA = applyRecords({ ...emptyState(), library: { ...blankLibrary(), watchLater: [{ id: 'tt20', type: 'movie', name: 'Title tt20' }] } }, [
+      item('tt10', 0),
+      item('tt30', Number.NaN)
+    ])
+    const devB = applyRecords({ ...emptyState(), library: { ...blankLibrary(), watchLater: [{ id: 'tt10', type: 'movie', name: 'Title tt10' }] } }, [
+      item('tt20', 0),
+      item('tt30', Number.NaN)
+    ])
+    expect(devA.library.watchLater.map((x) => x.id)).toEqual(['tt10', 'tt20', 'tt30'])
+    expect(devB.library.watchLater.map((x) => x.id)).toEqual(['tt10', 'tt20', 'tt30'])
+  })
 })
