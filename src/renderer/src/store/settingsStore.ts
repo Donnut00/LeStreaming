@@ -2,6 +2,14 @@ import { create } from 'zustand'
 import { DEFAULT_SETTINGS, type DeepPartial, type Settings, type TextSize } from '@shared/types'
 import { api } from '../lib/api'
 import { deepMerge } from '../lib/deepMerge'
+import { parseSearchHistory, SEARCH_HISTORY_STORAGE_KEY } from '../lib/searchHistory'
+
+export async function migrateSearchHistory(current: string[], storage: Pick<Storage, 'getItem' | 'removeItem'>, update: (patch: DeepPartial<Settings>) => Promise<unknown>): Promise<void> {
+  const legacy = parseSearchHistory(storage.getItem(SEARCH_HISTORY_STORAGE_KEY))
+  if (current.length || !legacy.length) return
+  await update({ searchHistory: legacy })
+  storage.removeItem(SEARCH_HISTORY_STORAGE_KEY)
+}
 
 const TEXT_SCALE: Record<TextSize, string> = { normal: '18px', large: '21px', xlarge: '24px' }
 
@@ -24,6 +32,9 @@ export const useSettings = create<SettingsStore>((set, get) => ({
       const s = await api().settingsGet()
       applyTextSize(s.ui.textSize)
       set({ settings: s, loaded: true })
+      try {
+        if (typeof localStorage !== 'undefined') await migrateSearchHistory(s.searchHistory ?? [], localStorage, get().update)
+      } catch { /* retain local history for a later retry */ }
     } catch {
       set({ loaded: true })
     }

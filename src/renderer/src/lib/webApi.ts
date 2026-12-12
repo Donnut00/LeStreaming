@@ -15,6 +15,7 @@ export function createWebApi(): WindowApi {
   const request = async (path: string, body?: unknown): Promise<unknown> => {
     const response = await fetch(path, {
       credentials: 'same-origin',
+      keepalive: path === '/api/rpc/librarySaveProgress',
       ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LeStreaming': '1' }, body: JSON.stringify(body) })
     })
     if (response.status === 401) emit('auth:changed', { status: 'logged-out' })

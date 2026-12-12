@@ -262,6 +262,7 @@ export type AioStreamsState = {
 }
 
 export interface Settings {
+  searchHistory: string[]
   language: 'it-IT'
   preferredAudio: string[]
   preferredSubs: string[]
@@ -300,6 +301,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  searchHistory: [],
   language: 'it-IT',
   preferredAudio: ['ita', 'eng'],
   preferredSubs: ['ita'],
