@@ -2,7 +2,10 @@ import type { PlayerEndedEvent } from '@shared/ipc'
 import type { MediaType } from '@shared/types'
 
 /** Builds the detail route with `?pick=` when playback ends with an error so the user can pick another source. */
-export function pickDetailPath(ev: PlayerEndedEvent, currentPathname: string): string | null {
+export function pickDetailPath(
+  ev: Pick<PlayerEndedEvent, 'reason' | 'metaId' | 'videoId'>,
+  currentPathname: string
+): string | null {
   if (ev.reason !== 'error' || !ev.metaId) return null
   const match = currentPathname.match(new RegExp('^/detail/(movie|series)/([^/?#]+)'))
   let type: MediaType = ev.videoId !== ev.metaId ? 'series' : 'movie'

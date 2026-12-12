@@ -1,4 +1,4 @@
-import type { BaseWindow, BrowserWindow } from 'electron'
+import type { BrowserWindow } from 'electron'
 import type { LeEventName, LeEvents, PlayerEndedEvent } from '@shared/ipc'
 import type {
   MetaPreview,
@@ -7,7 +7,6 @@ import type {
   PlayRequest,
   Progress
 } from '@shared/types'
-import { sendIpcEvent } from '../ipc/registry'
 import type { LibraryService, TraktScrobbleService } from '@core/services'
 import type { SettingsStore } from '@core/store/settings'
 import { createDebouncer, createSerialQueue, withTimeout } from './async'
@@ -26,7 +25,6 @@ import {
   reduceFileLoaded,
   reduceMpvProperty
 } from './stateReducer'
-import { createPlayerWindows, type PlayerWindows } from './windows'
 
 const OBSERVED_PROPERTIES: readonly string[] = [
   'time-pos',
@@ -75,7 +73,6 @@ export interface PlayerSessionManager {
   killNow(): void
   getSession(): PlayRequest | null
   getState(): PlayerState
-  getWindows(): PlayerWindows | null
 }
 
 function deriveMetaPreview(req: PlayRequest): MetaPreview {
@@ -111,7 +108,8 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
   let sessionSeq = 0
   let closeEpoch = 0
   let currentRequest: PlayRequest | null = null
-  let windows: PlayerWindows | null = null
+  let playbackWindow: BrowserWindow | null = null
+  let initialFullscreen = false
   let mpvProcess: MpvProcess | null = null
   let mpvIpc: MpvIpcClient | null = null
   let currentPipePath: string | null = null
@@ -147,22 +145,21 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     }
   }, PREFS_DEBOUNCE_MS)
 
-  // Per-state events only go to the overlay (the main window is hidden while playing);
-  // `player:ended` is also delivered to the main window.
-  const broadcast = <E extends LeEventName>(event: E, payload: LeEvents[E]): void => {
-    if (event !== 'player:state') deps.emit(event, payload)
-    if (windows && !windows.overlayWin.isDestroyed()) {
-      sendIpcEvent(windows.overlayWin.webContents, event, payload)
-    }
-  }
-
   const emitStateNow = (): void => {
     if (throttleTimer) {
       clearTimeout(throttleTimer)
       throttleTimer = null
     }
     lastStateEmitAt = Date.now()
-    broadcast('player:state', state)
+    deps.emit('player:state', state)
+  }
+
+  const syncFullscreen = (): void => {
+    if (!playbackWindow || playbackWindow.isDestroyed()) return
+    const fullscreen = playbackWindow.isFullScreen()
+    if (fullscreen === state.fullscreen) return
+    state = { ...state, fullscreen }
+    emitStateNow()
   }
 
   const scheduleStateEmit = (immediate: boolean): void => {
@@ -190,7 +187,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
   ): void => {
     if (!req || endedEmittedForSeq === sessionSeq) return
     endedEmittedForSeq = sessionSeq
-    broadcast('player:ended', {
+    deps.emit('player:ended', {
       metaId: req.metaId,
       videoId: req.videoId,
       reason,
@@ -471,10 +468,10 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     emitEndedOnce('eof', req, snap)
   }
 
-  const spawnAndConnectMpv = async (playerWin: BaseWindow): Promise<void> => {
+  const spawnAndConnectMpv = async (host: BrowserWindow): Promise<void> => {
     cleanupMpv()
     const settings = deps.settingsStore.get()
-    const hwnd = readWindowHwnd(playerWin.getNativeWindowHandle())
+    const hwnd = readWindowHwnd(host.getNativeWindowHandle())
     const pipePath = String.raw`\\.\pipe\lestreaming-mpv-${process.pid}-${++pipeCounter}`
     currentPipePath = pipePath
 
@@ -553,9 +550,18 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     cleanupMpv()
     emitEndedOnce('stop', reqToFinalize, snapshot)
 
-    const winToDestroy = windows
-    windows = null
-    winToDestroy?.destroy()
+    const host = playbackWindow
+    playbackWindow = null
+    if (host && !host.isDestroyed()) {
+      host.removeListener('closed', onHostClosed)
+      host.removeListener('enter-full-screen', syncFullscreen)
+      host.removeListener('leave-full-screen', syncFullscreen)
+      if (!host.webContents.isDestroyed()) {
+        host.webContents.removeListener('render-process-gone', onHostClosed)
+        host.webContents.removeListener('did-finish-load', emitStateNow)
+      }
+      if (host.isFullScreen() !== initialFullscreen) host.setFullScreen(initialFullscreen)
+    }
 
     currentRequest = null
     lastVideoGamma = null
@@ -568,14 +574,6 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
       sessionSeq
     })
     state = { ...state, status: 'idle', muted: settings.player.muted === true }
-
-    if (winToDestroy) {
-      const mainWindow = deps.getMainWindow()
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.show()
-        mainWindow.focus()
-      }
-    }
     deps.emit('player:state', state)
 
     const finalize = async (): Promise<void> => {
@@ -598,12 +596,18 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     return closePromise
   }
 
+  const onHostClosed = (): void => {
+    void close()
+  }
+
   const openImpl = async (request: PlayRequest): Promise<void> => {
     if (!isHttpUrl(request.stream.url)) {
       throw new Error('Indirizzo del flusso non valido')
     }
     const settings = deps.settingsStore.get()
-    const wasOpen = windows !== null && !windows.playerWin.isDestroyed()
+    const wasOpen = playbackWindow !== null
+    const host = playbackWindow ?? deps.getMainWindow()
+    if (!host || host.isDestroyed()) throw new Error('Finestra principale non disponibile')
     // A close() that lands while this open is awaiting wins: re-check after every await.
     const epoch = closeEpoch
 
@@ -628,36 +632,26 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
       volume: wasOpen ? state.volume : settings.player.volume,
       subDelay: settings.defaultSubDelay,
       hdrEnabled: true,
-      fullscreen: wasOpen ? windows?.isFullscreen() ?? false : false,
+      fullscreen: host.isFullScreen(),
       sessionSeq
     })
     state = { ...state, muted: wasOpen ? state.muted : settings.player.muted === true }
 
     if (!wasOpen) {
-      const mainWindow = deps.getMainWindow()
-      windows = createPlayerWindows({
-        mainWindow,
-        onPlayerClosed: () => {
-          void close()
-        },
-        onOverlayReady: () => {
-          emitStateNow()
-        },
-        onFullscreenChanged: (fs) => {
-          state = { ...state, fullscreen: fs }
-          emitStateNow()
-        }
-      })
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.hide()
-      }
+      playbackWindow = host
+      initialFullscreen = host.isFullScreen()
+      host.once('closed', onHostClosed)
+      host.on('enter-full-screen', syncFullscreen)
+      host.on('leave-full-screen', syncFullscreen)
+      host.webContents.once('render-process-gone', onHostClosed)
+      host.webContents.on('did-finish-load', emitStateNow)
     }
 
     emitStateNow()
 
     try {
       if (!mpvProcess?.isRunning() || !mpvIpc?.isConnected()) {
-        await spawnAndConnectMpv(windows!.playerWin)
+        await spawnAndConnectMpv(host)
       }
       if (epoch !== closeEpoch) return
       await loadRequestIntoMpv(request)
@@ -695,26 +689,14 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
 
   const command = async (cmd: PlayerCommand): Promise<void> => {
     switch (cmd.type) {
-      case 'toggleFullscreen': {
-        if (!windows) return
-        const next = windows.setFullscreen(!windows.isFullscreen())
-        state = { ...state, fullscreen: next }
-        emitStateNow()
-        return
-      }
+      case 'toggleFullscreen':
       case 'setFullscreen': {
-        if (!windows) return
-        const next = windows.setFullscreen(cmd.enabled)
-        state = { ...state, fullscreen: next }
-        emitStateNow()
+        const host = playbackWindow
+        if (!host || host.isDestroyed()) return
+        host.setFullScreen(cmd.type === 'toggleFullscreen' ? !host.isFullScreen() : cmd.enabled)
+        syncFullscreen()
         return
       }
-      case 'moveWindowBy':
-        windows?.moveBy(cmd.dx, cmd.dy)
-        return
-      case 'resizeWindowBy':
-        windows?.resizeBy(cmd.dw, cmd.dh)
-        return
       default:
         break
     }
@@ -802,7 +784,6 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     close,
     killNow: cleanupMpv,
     getSession: () => currentRequest,
-    getState: () => state,
-    getWindows: () => windows
+    getState: () => state
   }
 }

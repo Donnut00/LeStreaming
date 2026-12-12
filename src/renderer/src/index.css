@@ -84,6 +84,12 @@
   }
 }
 
+html:has(.player-overlay),
+body:has(.player-overlay) {
+  background-color: transparent;
+  overflow: hidden;
+}
+
 @layer components {
   /* Full-width fluid layout (Netflix-like): no centred max-width column, one fluid gutter everywhere. */
   .app-container {

@@ -155,37 +155,19 @@ export function registerWp3TestHarness(deps: Wp3TestHarnessDeps): void {
 
         await snap('wp3-playing.png')
 
-        // Verify fullscreen toggle works cleanly with transparent BaseWindow + overlay
         await session.command({ type: 'toggleFullscreen' })
         await sleep(400)
-        const winsFs = session.getWindows()
-        console.log(
-          '[WP3-TEST] Fullscreen on:',
-          session.getState().fullscreen,
-          'bounds:',
-          winsFs
-            ? JSON.stringify({
-                playerContent: winsFs.playerWin.getContentBounds(),
-                overlay: winsFs.overlayWin.getBounds()
-              })
-            : null
-        )
+        console.log('[WP3-TEST] Fullscreen on:', session.getState().fullscreen, getMainWindow()?.getContentBounds())
         await session.command({ type: 'toggleFullscreen' })
         await sleep(400)
         console.log('[WP3-TEST] Fullscreen off:', session.getState().fullscreen)
 
-        const wins = session.getWindows()
-        if (wins && !wins.playerWin.isDestroyed() && !wins.overlayWin.isDestroyed()) {
-          await session.command({ type: 'moveWindowBy', dx: 80, dy: 50 })
-          await session.command({ type: 'resizeWindowBy', dw: -180, dh: -120 })
+        const win = getMainWindow()
+        if (win && !win.isDestroyed()) {
+          const bounds = win.getBounds()
+          win.setBounds({ x: bounds.x + 80, y: bounds.y + 50, width: bounds.width - 180, height: bounds.height - 120 })
           await sleep(500)
-          console.log(
-            '[WP3-TEST] Bounds after move/resize:',
-            JSON.stringify({
-              playerContent: wins.playerWin.getContentBounds(),
-              overlay: wins.overlayWin.getBounds()
-            })
-          )
+          console.log('[WP3-TEST] Bounds after move/resize:', win.getContentBounds())
           await snap('wp3-moved.png')
         }
 

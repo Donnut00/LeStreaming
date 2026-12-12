@@ -463,8 +463,6 @@ export type PlayerCommand =
   | { type: 'setHdr'; enabled: boolean }
   | { type: 'toggleFullscreen' }
   | { type: 'setFullscreen'; enabled: boolean }
-  | { type: 'moveWindowBy'; dx: number; dy: number }
-  | { type: 'resizeWindowBy'; dw: number; dh: number }
 
 export interface DebridVerifyResult {
   ok: boolean

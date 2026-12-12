@@ -46,7 +46,6 @@ export const playerStrings = {
   hdrActive: 'HDR attivo',
   hdrOn: 'HDR: Sì',
   hdrOff: 'HDR: No',
-  resizeWindow: 'Ridimensiona finestra',
   hdrEnable: 'Attiva HDR',
   hdrDisable: 'Disattiva HDR (tone-mapping SDR)',
   fullscreenEnter: 'Schermo intero',
