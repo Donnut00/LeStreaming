@@ -4,6 +4,7 @@ import type { Pool } from 'pg'
 import { registerAdmin } from './admin'
 import { registerAdminStatic } from './admin-static'
 import { registerAuth } from './auth'
+import { registerAvatar } from './avatar'
 import type { Config } from './config'
 import { housekeeping } from './db'
 import { registerEvents } from './events'
@@ -51,6 +52,7 @@ export function createApp(db: Pool, config: Config) {
       if (request.cookies[WEB_COOKIE]) csrf(request, config.publicOrigin)
     })
     const prune = registerAuth(publicApp, deps, dummyHash)
+    pruneEachMinute(publicApp, registerAvatar(publicApp, deps))
     const publish = registerEvents(publicApp, deps)
     registerSync(publicApp, deps, publish)
     registerSecrets(publicApp, deps, publish.invalidate)
