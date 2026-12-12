@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "esbuild src/index.ts src/cli/create-admin.ts --bundle --packages=external --platform=node --target=node22 --format=esm --outdir=dist"
+    "build": "esbuild src/index.ts src/cli/create-admin.ts --bundle --packages=external --alias:@shared=../src/shared --alias:@core=../src/core --platform=node --target=node22 --format=esm --outdir=dist"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.2",
