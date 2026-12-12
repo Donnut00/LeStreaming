@@ -20,7 +20,7 @@ import type { SecretStore } from '../store/secrets'
 import type { SettingsStore } from '../store/settings'
 import { createStreamsFinder } from '../streams/find'
 import { record, text } from '../streams/labels'
-import { createSubtitlesFinder } from '../subtitles/find'
+import { createSubtitlesFinder, createSubtitlesTextFetcher } from '../subtitles/find'
 import { buildTorrentioManifestUrl, TORRENTIO_ID } from '../torrentio/config'
 import { refreshTorrentioIfInstalled, seedTorrentioOnce } from '../torrentio/seed'
 import { createTrakt } from '../trakt'
@@ -80,6 +80,7 @@ export interface ActionServiceDeps {
   skipIntroStore: JsonStore<SkipIntroCache>
   emit: <E extends 'streams:partial'>(event: E, payload: LeEvents[E]) => void
   fetcher?: typeof fetch
+  allowPrivateNetwork?: boolean
   allowedAioStreamsOrigins?: readonly string[]
   redactor?: Redactor
 }
@@ -166,6 +167,7 @@ export function createActionServices(deps: ActionServiceDeps) {
     seedTorrentio,
     streamsFind: createStreamsFinder(deps),
     subtitlesFind: createSubtitlesFinder(deps),
+    subtitlesFetchText: createSubtitlesTextFetcher({ fetcher, allowPrivate: deps.allowPrivateNetwork }),
     skipIntroGet: createSkipIntroGetter(deps.skipIntroStore, fetcher),
     settings,
     secrets,
@@ -194,6 +196,7 @@ export function createCoreServices(deps: CoreServiceDeps) {
     skipIntroStore: deps.skipIntroStore,
     emit: deps.emit,
     fetcher,
+    allowPrivateNetwork: deps.allowPrivateNetwork,
     allowedAioStreamsOrigins: deps.allowedAioStreamsOrigins,
     redactor: catalog.redactor
   })
@@ -318,6 +321,7 @@ export function createActionHandlers(services: ReturnType<typeof createActionSer
     addonsVerifyDebrid: (key?: string) => verifyAllDebrid(key ?? secrets.get('debrid:alldebrid'), fetcher),
     streamsFind: services.streamsFind,
     subtitlesFind: services.subtitlesFind,
+    subtitlesFetchText: services.subtitlesFetchText,
     skipIntroGet: services.skipIntroGet,
     traktDeviceLoginStart: trakt.start,
     traktDeviceLoginPoll: trakt.poll,

@@ -468,4 +468,27 @@ describe.skipIf(!databaseUrl)('rpc with real Postgres', () => {
       req?.destroy()
     }
   })
+
+  test('subtitlesFetchText RPC fetches allowed subtitle text via safeFetch and blocks SSRF/wrong types', async () => {
+    const webAlice = await loginWeb('alice')
+    const outbound = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url === 'https://addon.test/sub.vtt') {
+        return new Response('WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nCiao', { headers: { 'Content-Type': 'text/vtt' } })
+      }
+      if (url === 'https://addon.test/page.html') {
+        return new Response('<html>nope</html>', { headers: { 'Content-Type': 'text/html' } })
+      }
+      return new Response(null, { status: 404 })
+    })
+    vi.stubGlobal('fetch', outbound)
+
+    const ok = await rpc('subtitlesFetchText', ['https://addon.test/sub.vtt'], webAlice)
+    expect(ok.statusCode).toBe(200)
+    expect(ok.json()).toContain('WEBVTT')
+    expect((await rpc('subtitlesFetchText', ['https://addon.test/page.html'], webAlice)).statusCode).toBe(400)
+    expect((await rpc('subtitlesFetchText', ['https://rebind.test/sub.srt'], webAlice)).statusCode).toBe(400)
+    expect((await rpc('subtitlesFetchText', ['http://127.0.0.1/sub.srt'], webAlice)).statusCode).toBe(400)
+    expect((await rpc('subtitlesFetchText', [123], webAlice)).statusCode).toBe(400)
+  })
 })

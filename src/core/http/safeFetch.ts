@@ -191,13 +191,19 @@ async function validateTargetUrl(raw: string | URL, allowPrivate: boolean, looku
   return url
 }
 
+const SAFE_FETCHES = new WeakSet<typeof fetch>()
+
+export function asSafeFetch(fetcher: typeof fetch = fetch, allowPrivate = true): typeof fetch {
+  return SAFE_FETCHES.has(fetcher) ? fetcher : createSafeFetch({ allowPrivate, fetcher })
+}
+
 export function createSafeFetch(options: SafeFetchOptions = {}): typeof fetch {
   const allowPrivate = options.allowPrivate ?? false
   const maxRedirects = options.maxRedirects ?? 3
   const lookup = options.lookup ?? defaultLookup
   const transport: typeof fetch = options.fetcher ?? ((input, init) => fetch(input, init))
 
-  return async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+  const safe: typeof fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     if (input instanceof Request) {
       throw new Error('Richiesta non supportata')
     }
@@ -247,4 +253,6 @@ export function createSafeFetch(options: SafeFetchOptions = {}): typeof fetch {
       currentUrl = nextUrl
     }
   }
+  SAFE_FETCHES.add(safe)
+  return safe
 }

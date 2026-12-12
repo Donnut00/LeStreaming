@@ -169,6 +169,7 @@ export function registerRpcRoutes(app: FastifyInstance, deps: Deps, publish?: Ev
         await ctx.flushAll()
         return out
       })
+      if (typeof result === 'string') return reply.code(200).type('application/json; charset=utf-8').send(JSON.stringify(result))
       return reply.code(200).send(result === undefined ? null : result)
     } catch (error) {
       if (error instanceof HttpError) throw error

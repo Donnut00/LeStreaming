@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
+import { createSafeFetch } from '../http/safeFetch'
 import { computeOsHash } from './oshash'
 import { DEFAULT_SETTINGS } from '@shared/types'
-import { createSubtitlesFinder, normalizeSubtitleLanguage, subtitleScore } from './find'
+import { createSubtitlesFinder, createSubtitlesTextFetcher, normalizeSubtitleLanguage, subtitleScore } from './find'
 
 test('hashes the original bytes with a HEAD-to-range fallback', async () => {
   const bytes = Buffer.alloc(155_357)
@@ -95,4 +96,48 @@ test('computeOsHash strips dangerous proxy, auth and hop-by-hop headers (sec#1)'
   expect(captured?.get('authorization')).toBeNull()
   expect(captured?.get('connection')).toBeNull()
   expect(captured?.get('user-agent')).toBe('SafeUA')
+})
+
+test('subtitlesFetchText allows text/srt/vtt up to 2 MB and rejects wrong types, oversize bodies and SSRF targets', async () => {
+  const fetchText = createSubtitlesTextFetcher({
+    fetcher: createSafeFetch({
+      allowPrivate: false,
+      lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      fetcher: async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url === 'https://subs.test/ok.srt') {
+        return new Response('1\n00:00:00,000 --> 00:00:01,000\nCiao', { headers: { 'Content-Type': 'application/x-subrip; charset=utf-8' } })
+      }
+      if (url === 'https://subs.test/ok.vtt') {
+        return new Response('WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nCiao', { headers: { 'Content-Type': 'text/vtt' } })
+      }
+      if (url === 'https://subs.test/html') {
+        return new Response('<html>bad</html>', { headers: { 'Content-Type': 'text/html' } })
+      }
+      if (url === 'https://subs.test/bin') {
+        return new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'application/octet-stream' } })
+      }
+      if (url === 'https://subs.test/sneaky-html') {
+        return new Response('<!doctype html><html></html>', { headers: { 'Content-Type': 'text/plain' } })
+      }
+      if (url === 'https://subs.test/big-stream') {
+        return new Response(new Uint8Array(2 * 1024 * 1024 + 1).fill(65), { headers: { 'Content-Type': 'text/plain' } })
+      }
+      if (url === 'https://subs.test/redir') {
+        return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1:4100/sub.srt' } })
+      }
+      return new Response(null, { status: 404 })
+    }
+    })
+  })
+
+  expect(await fetchText('https://subs.test/ok.srt')).toContain('Ciao')
+  expect(await fetchText('https://subs.test/ok.vtt')).toContain('WEBVTT')
+  await expect(fetchText('https://subs.test/html')).rejects.toThrow()
+  await expect(fetchText('https://subs.test/bin')).rejects.toThrow()
+  await expect(fetchText('https://subs.test/sneaky-html')).rejects.toThrow()
+  await expect(fetchText('https://subs.test/big-stream')).rejects.toThrow()
+  await expect(fetchText('https://subs.test/redir')).rejects.toThrow()
+  await expect(fetchText('file:///etc/passwd')).rejects.toThrow()
+  await expect(fetchText('http://127.0.0.1/sub.srt')).rejects.toThrow()
 })

@@ -116,6 +116,8 @@ export interface LeApi {
     videoSize?: number
     filename?: string
   }): Promise<SubtitleCandidate[]>
+  /** Owner: WP2. Fetch external subtitle text safely (2 MB, text/srt/vtt only). */
+  subtitlesFetchText(url: string): Promise<string>
   /** Owner: WP2. Fetch skip segments (intro/recap/credits) from TheIntroDB/IntroDB. */
   skipIntroGet(params: {
     imdbId?: string
@@ -225,6 +227,7 @@ export const LE_API_METHODS: readonly LeApiMethod[] = [
   'search',
   'streamsFind',
   'subtitlesFind',
+  'subtitlesFetchText',
   'skipIntroGet',
   'libraryGetContinueWatching',
   'libraryGetWatchLater',
