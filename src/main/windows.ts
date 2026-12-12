@@ -9,7 +9,11 @@ export function createMainWindow(): BrowserWindow {
     minHeight: 640,
     show: false,
     frame: true,
-    backgroundColor: '#0b0b0f',
+    // A translucent compositor lets the mpv child show through the page, without
+    // transparent:true (which disables native resize and fullscreen on Windows).
+    // shortcut: validated on Windows 11; revisit the host if older Windows needs a fallback.
+    backgroundMaterial: 'auto',
+    backgroundColor: '#00000000',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -18,6 +22,9 @@ export function createMainWindow(): BrowserWindow {
       sandbox: false
     }
   })
+
+  // Backdrop initialization clears the native maximize box; put it back for snapping.
+  if (process.platform === 'win32') win.setMaximizable(true)
 
   win.once('ready-to-show', () => {
     win.show()

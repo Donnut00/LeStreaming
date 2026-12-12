@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
   ChevronLeft,
@@ -37,6 +38,7 @@ import { EpisodesDrawer } from './components/EpisodesDrawer'
 import { ErrorOverlay } from './components/ErrorOverlay'
 import { NextEpisodeCard, PlaybackRating } from './components/NextEpisodeCard'
 import { Toaster } from '../components/ui/Toaster'
+import { pickDetailPath } from '../lib/playerPick'
 import { ratingPromptVisible, stepRatingAutoplay } from '../lib/ratings'
 import { SeekBar } from './components/SeekBar'
 import { ControlTip } from './components/ControlTip'
@@ -59,28 +61,6 @@ import {
 } from './playerLogic'
 import { playerStrings } from './strings'
 
-const INITIAL_STATE: PlayerState = {
-  status: 'loading',
-  positionSec: 0,
-  durationSec: 0,
-  paused: false,
-  volume: 100,
-  muted: false,
-  audioTracks: [],
-  subTracks: [],
-  selectedAid: null,
-  selectedSid: null,
-  subDelay: 0,
-  hdrActive: false,
-  bufferingPct: 0,
-  chapters: [],
-  bufferedSec: 0,
-  fullscreen: false,
-  hdrEnabled: true,
-  fileLoaded: false,
-  sessionSeq: 0
-}
-
 const AUTO_HIDE_DELAY_MS = 3000
 const NEXT_EPISODE_COUNTDOWN_SEC = 10
 // Slow double-clicks (elderly users) must not pause before toggling fullscreen.
@@ -90,9 +70,10 @@ const SETTINGS_SAVE_DEBOUNCE_MS = 400
 
 type OpenPanel = 'tracks' | 'episodes' | null
 
-export function PlayerOverlay(): JSX.Element {
+export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
   const [session, setSession] = useState<PlayRequest | null>(null)
-  const [state, setState] = useState<PlayerState>(INITIAL_STATE)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [openPanel, setOpenPanel] = useState<OpenPanel>(null)
@@ -152,14 +133,14 @@ export function PlayerOverlay(): JSX.Element {
 
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const lastSessionSeqRef = useRef<number>(0)
+  const lastSessionSeqRef = useRef(0)
+  lastSessionSeqRef.current = state.sessionSeq ?? 0
   const autoSubCheckedSeqRef = useRef<number>(-1)
   const subSearchTokenRef = useRef(0)
   const playEpisodeGenRef = useRef(0)
   const creditsWatchedSeqRef = useRef(-1)
   const skipFetchedKeyRef = useRef<string>('')
   const countdownRunningRef = useRef(false)
-  const windowDragRef = useRef<{ kind: 'move' | 'resize'; x: number; y: number } | null>(null)
   const latestStyleRef = useRef<SubStyle | null>(null)
   const styleLiveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const styleSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -169,72 +150,36 @@ export function PlayerOverlay(): JSX.Element {
     void window.api.playerCommand(cmd).catch(() => {})
   }, [])
 
-  // Transparent background ONLY while on /player route
-  useEffect(() => {
-    const html = document.documentElement
-    const body = document.body
-    const prevHtmlBg = html.style.backgroundColor
-    const prevBodyBg = body.style.backgroundColor
-    const prevBodyOverflow = body.style.overflow
-
-    html.style.backgroundColor = 'transparent'
-    body.style.backgroundColor = 'transparent'
-    body.style.overflow = 'hidden'
-
-    return () => {
-      html.style.backgroundColor = prevHtmlBg
-      body.style.backgroundColor = prevBodyBg
-      body.style.overflow = prevBodyOverflow
-    }
+  useLayoutEffect(() => {
+    overlayRef.current?.focus()
   }, [])
 
-  // Load initial session, settings, and subscribe to player:state
   useEffect(() => {
     let active = true
-    void window.api
-      .playerGetSession()
-      .then((req) => {
-        if (active) setSession(req)
-      })
-      .catch(() => {})
-
-    void window.api
-      .settingsGet()
-      .then((s) => {
-        if (active) setSettings(s)
-      })
-      .catch(() => {})
-
-    const unsubState = window.api.on('player:state', (nextState) => {
-      if (!active) return
-      setState(nextState)
-      const seq = nextState.sessionSeq ?? 0
-      if (seq > 0 && seq !== lastSessionSeqRef.current) {
-        lastSessionSeqRef.current = seq
-        subSearchTokenRef.current += 1
-        playEpisodeGenRef.current += 1
-        setResolvingEpisodeId(null)
-        setSearchingSubs(false)
-        setExternalSubs([])
-        setSubsSearchDone(false)
-        setRemoteSegments(null)
-        setEpisodeResolveError(null)
-        setCountdownSec(null)
-        countdownRunningRef.current = false
-        void window.api
-          .playerGetSession()
-          .then((req) => {
-            if (active) setSession(req)
-          })
-          .catch(() => {})
-      }
-    })
-
-    return () => {
-      active = false
-      unsubState()
-    }
+    void window.api.settingsGet().then((s) => {
+      if (active) setSettings(s)
+    }).catch(() => {})
+    return () => { active = false }
   }, [])
+
+  // Changing episodes replaces mpv's file without remounting the controls.
+  useEffect(() => {
+    let active = true
+    subSearchTokenRef.current += 1
+    playEpisodeGenRef.current += 1
+    setResolvingEpisodeId(null)
+    setSearchingSubs(false)
+    setExternalSubs([])
+    setSubsSearchDone(false)
+    setRemoteSegments(null)
+    setEpisodeResolveError(null)
+    setCountdownSec(null)
+    countdownRunningRef.current = false
+    void window.api.playerGetSession().then((req) => {
+      if (active) setSession(req)
+    }).catch(() => {})
+    return () => { active = false }
+  }, [state.sessionSeq])
 
   // Fetch series metadata + watched + progress when playing a series
   const sessionMetaId = session?.metaId
@@ -382,7 +327,6 @@ export function PlayerOverlay(): JSX.Element {
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
     hideTimerRef.current = setTimeout(() => {
       if (
-        !windowDragRef.current &&
         !overlayRef.current?.querySelector(
           '[data-chrome]:hover, [data-chrome] :focus-visible, [data-dragging="true"]'
         )
@@ -693,37 +637,6 @@ export function PlayerOverlay(): JSX.Element {
     }, SETTINGS_SAVE_DEBOUNCE_MS)
   }
 
-  // Frameless transparent player window: drag/resize driven from the overlay.
-  const startWindowDrag = (kind: 'move' | 'resize', e: React.PointerEvent<HTMLElement>): void => {
-    if (state.fullscreen) return
-    e.preventDefault()
-    e.stopPropagation()
-    e.currentTarget.setPointerCapture(e.pointerId)
-    windowDragRef.current = { kind, x: e.screenX, y: e.screenY }
-  }
-
-  const moveWindowDrag = (e: React.PointerEvent<HTMLElement>): void => {
-    const drag = windowDragRef.current
-    if (!drag) return
-    const dx = e.screenX - drag.x
-    const dy = e.screenY - drag.y
-    if (dx === 0 && dy === 0) return
-    windowDragRef.current = { ...drag, x: e.screenX, y: e.screenY }
-    sendCommand(
-      drag.kind === 'move'
-        ? { type: 'moveWindowBy', dx, dy }
-        : { type: 'resizeWindowBy', dw: dx, dh: dy }
-    )
-  }
-
-  const endWindowDrag = (e: React.PointerEvent<HTMLElement>): void => {
-    if (!windowDragRef.current) return
-    windowDragRef.current = null
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId)
-    }
-  }
-
   const handleVolumeWheel = (e: React.WheelEvent<HTMLDivElement>): void => {
     // React wheel listeners are passive: preventDefault() is not allowed (and not needed here).
     e.stopPropagation()
@@ -744,6 +657,7 @@ export function PlayerOverlay(): JSX.Element {
   return (
     <div
       ref={overlayRef}
+      tabIndex={-1}
       data-text-size={settings.ui.textSize}
       onMouseMove={bumpActivity}
       onFocus={bumpActivity}
@@ -751,7 +665,7 @@ export function PlayerOverlay(): JSX.Element {
       onPointerUp={bumpActivity}
       onClick={handleSurfaceClick}
       onDoubleClick={handleSurfaceDoubleClick}
-      className={`player-overlay relative h-[100dvh] w-full overflow-hidden select-none ${showUi ? 'cursor-default' : 'cursor-none'}`}
+      className={`player-overlay relative h-[100dvh] w-full overflow-hidden select-none outline-none ${showUi ? 'cursor-default' : 'cursor-none'} ${!state.fileLoaded || playbackError ? 'bg-black' : ''}`}
     >
       <div aria-hidden="true" data-hidden={!showUi} className="player-fade player-scrim player-scrim-top" />
       <div aria-hidden="true" data-hidden={!showUi} className="player-fade player-scrim player-scrim-bottom" />
@@ -762,14 +676,6 @@ export function PlayerOverlay(): JSX.Element {
           onMouseLeave={bumpActivity}
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
-          onPointerDown={(e) => {
-            // Drag the window from the empty part of the top bar (buttons keep their click).
-            if ((e.target as HTMLElement).closest('button')) return
-            startWindowDrag('move', e)
-          }}
-          onPointerMove={moveWindowDrag}
-          onPointerUp={endWindowDrag}
-          onPointerCancel={endWindowDrag}
           className="player-top player-fade"
         >
           <button type="button" className="player-button shrink-0" onClick={() => void window.api.playerClose()}>
@@ -990,28 +896,6 @@ export function PlayerOverlay(): JSX.Element {
         </div>
       )}
 
-      {/* Resize grip (bottom-right corner, hidden in fullscreen) */}
-      {!state.fullscreen && !playbackError && (
-        <div
-          data-chrome
-          data-hidden={!showUi}
-          onMouseLeave={bumpActivity}
-          role="separator"
-          aria-label={playerStrings.resizeWindow}
-          onPointerDown={(e) => startWindowDrag('resize', e)}
-          onPointerMove={moveWindowDrag}
-          onPointerUp={endWindowDrag}
-          onPointerCancel={endWindowDrag}
-          onClick={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => e.stopPropagation()}
-          className="player-fade absolute bottom-0 right-0 z-30 size-[24px] cursor-nwse-resize touch-none"
-        >
-          <svg viewBox="0 0 32 32" className="h-full w-full text-white/60" aria-hidden="true">
-            <path d="M28 12 12 28M28 20 20 28M28 4 4 28" stroke="currentColor" strokeWidth="2" fill="none" />
-          </svg>
-        </div>
-      )}
-
       {/* Error card */}
       {state.status === 'error' && (
         <ErrorOverlay
@@ -1025,7 +909,13 @@ export function PlayerOverlay(): JSX.Element {
               })
             }
           }}
-          onChooseAnother={() => void window.api.playerClose()}
+          onChooseAnother={() => {
+            if (session) {
+              const path = pickDetailPath({ reason: 'error', metaId: session.metaId, videoId: session.videoId }, pathname)
+              if (path) navigate(path)
+            }
+            void window.api.playerClose()
+          }}
         />
       )}
     </div>
