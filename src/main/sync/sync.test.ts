@@ -199,8 +199,7 @@ function createDevice(
     crypto: fakeCrypto,
     debounceMs: 0,
     shouldEnqueue: () => engineRef?.shouldEnqueue() ?? false,
-    onRecordDiffs: (diffs) => engineRef?.enqueueRecordDiffs(diffs),
-    onSecretChange: (name, action, value) => engineRef?.enqueueSecretChange(name, action, value)
+    onLocalChange: (diffs, secrets) => engineRef?.enqueueLocalChange(diffs, secrets)
   })
   const engine = createSyncEngine({
     userDataDir: dir,
@@ -383,6 +382,7 @@ describe('desktop offline-first sync engine', () => {
       dev.stores.settings.update({ player: { hdr: false } })
       // Trigger initial debounced push (300ms)
       await vi.advanceTimersByTimeAsync(350)
+      await dev.engine.syncNow() // The journal waits for real filesystem I/O before sending.
       expect(dev.engine.syncGetStatus().phase).toBe('offline')
 
       // Advance 2 hours while server is down
@@ -586,6 +586,284 @@ describe('desktop offline-first sync engine', () => {
     } finally {
       await dev.dispose()
     }
+  })
+
+  const loginInput = { username: 'mario', password: 'test-password-123' }
+  const volumeRecord = (value: number, version = 1, clientUpdatedAt = 100): SyncRecord => ({
+    collection: 'settings', key: 'player.volume', value, deleted: false, version, clientUpdatedAt, updatedAt: 100
+  })
+
+  function holdResponse(dev: DeviceHarness, fetcher: typeof fetch, path: string) {
+    let received!: () => void
+    let release!: () => void
+    const receivedPromise = new Promise<void>((resolve) => { received = resolve })
+    const releasePromise = new Promise<void>((resolve) => { release = resolve })
+    let held = false
+    dev.engine.setFetcherForTest(async (input, init) => {
+      const response = await fetcher(input, init)
+      if (!held && String(input).includes(path)) {
+        held = true
+        received()
+        await releasePromise
+      }
+      return response
+    })
+    return { received: receivedPromise, release }
+  }
+
+  it('sync#1 queues an unrelated edit while a remote store flush is pending', async () => {
+    const server = createFakeServer()
+    const dev = createDevice(makeDir(), server.fetch)
+    try {
+      await dev.engine.authLogin(loginInput)
+      await dev.engine.syncNow()
+      const applying = dev.stores.applyRemoteRecords([volumeRecord(31)])
+      dev.stores.settings.update({ player: { hdr: false } })
+      await applying
+      expect(dev.engine.syncGetStatus().pending).toBe(1)
+    } finally { await dev.dispose() }
+  })
+
+  it('sync#2 does not apply the superseding value of an earlier push after a later edit wins', async () => {
+    const server = createFakeServer({ records: [volumeRecord(31)] })
+    let clock = 50
+    const dev = createDevice(makeDir(), server.fetch, { now: () => ++clock })
+    try {
+      await dev.engine.authLogin(loginInput)
+      await dev.engine.syncNow()
+      dev.stores.settings.update({ player: { volume: 41 } })
+      const fetchWithoutPull: typeof fetch = (input, init) => String(input).includes('/sync/pull')
+        ? Promise.resolve(new Response(null, { status: 503 })) : server.fetch(input, init)
+      const held = holdResponse(dev, fetchWithoutPull, '/sync/push')
+      const syncing = dev.engine.syncNow()
+      await held.received
+      clock = 150
+      dev.stores.settings.update({ player: { volume: 51 } })
+      held.release()
+      await syncing
+      expect(server.state.records.get('settings\0player.volume')?.value).toBe(51)
+      expect(dev.stores.settings.get().player.volume).toBe(51)
+    } finally { await dev.dispose() }
+  })
+
+  it('sync#3 skips a pulled value if an edit to the key arrived during the request', async () => {
+    const server = createFakeServer({ records: [volumeRecord(31)] })
+    const dev = createDevice(makeDir(), server.fetch)
+    const held = holdResponse(dev, server.fetch, '/sync/pull')
+    try {
+      await dev.engine.authLogin(loginInput)
+      await held.received
+      dev.stores.settings.update({ player: { volume: 51 } })
+      held.release()
+      await dev.engine.syncNow()
+      expect(dev.stores.settings.get().player.volume).toBe(51)
+      expect(dev.engine.syncGetStatus().pending).toBe(1)
+    } finally { held.release(); await dev.dispose() }
+  })
+
+  it('sync#4 survives a crash after the local store flush with the async outbox flush killed', async () => {
+    vi.useFakeTimers()
+    const server = createFakeServer()
+    const dev = createDevice(makeDir(), server.fetch)
+    try {
+      await dev.engine.authLogin(loginInput)
+      await dev.engine.syncNow()
+      dev.stores.settings.update({ player: { volume: 51 } })
+      await dev.stores.settings.flush()
+      dev.engine.stop()
+      vi.clearAllTimers()
+      const reopened = createDevice(dev.dir, server.fetch)
+      try {
+        expect(reopened.stores.settings.get().player.volume).toBe(51)
+        await reopened.engine.syncNow()
+        expect(server.state.records.get('settings\0player.volume')?.value).toBe(51)
+      } finally { await reopened.dispose() }
+    } finally { dev.engine.stop() }
+  })
+
+  it('sync#4 replays the journal if the process stops before either addon or secret reaches disk', async () => {
+    vi.useFakeTimers()
+    const server = createFakeServer()
+    const dev = createDevice(makeDir(), server.fetch)
+    const url = 'https://test.invalid/fake-local-url'
+    try {
+      await dev.engine.authLogin(loginInput)
+      await dev.engine.syncNow()
+      dev.stores.addonsStore.set([sampleAddon('custom', url)])
+      dev.engine.stop()
+      vi.clearAllTimers()
+      const reopened = createDevice(dev.dir, server.fetch)
+      try {
+        expect(reopened.stores.addonsStore.get()?.[0].manifestUrl).toBe(url)
+        await reopened.engine.syncNow()
+        expect(server.state.secrets.get('addon:custom:manifestUrl')?.value).toBe(url)
+      } finally { await reopened.dispose() }
+    } finally { dev.engine.stop() }
+  })
+
+  it('sync#5 keeps local secrets and reopens the pending first-login choice after restart', async () => {
+    const server = createFakeServer({ secrets: { 'tmdb:apiKey': 'fake-account' } })
+    const dev = createDevice(makeDir(), server.fetch)
+    await dev.stores.secrets.set('tmdb:apiKey', 'fake-local')
+    await dev.engine.authLogin(loginInput)
+    await dev.dispose()
+    const reopened = createDevice(dev.dir, server.fetch)
+    try {
+      await reopened.engine.syncNow()
+      expect(reopened.stores.secrets.get('tmdb:apiKey')).toBe('fake-local')
+      expect(await reopened.engine.authGetState()).toMatchObject({ status: 'logged-in', pendingChoice: 'first' })
+      await reopened.engine.authFirstLoginChoice('upload-local')
+      expect(server.state.secrets.get('tmdb:apiKey')?.value).toBe('fake-local')
+    } finally { await reopened.dispose() }
+  })
+
+  it('sync#6 preserves local data and the choice when a later staging page fails', async () => {
+    const server = createFakeServer({ records: [volumeRecord(31)], secrets: { 'tmdb:apiKey': 'fake-account' } })
+    const dev = createDevice(makeDir(), server.fetch)
+    try {
+      dev.stores.settings.update({ player: { volume: 51 } })
+      await dev.stores.secrets.set('tmdb:apiKey', 'fake-local')
+      await dev.engine.authLogin(loginInput)
+      dev.engine.setFetcherForTest((input, init) => {
+        const url = String(input)
+        if (url.includes('/sync/pull?since=0')) return Promise.resolve(Response.json({ records: [volumeRecord(31)], cursor: 1, more: true }))
+        if (url.includes('/sync/pull')) return Promise.resolve(new Response(null, { status: 503 }))
+        return server.fetch(input, init)
+      })
+      await expect(dev.engine.authFirstLoginChoice('use-account')).rejects.toThrow()
+      expect(dev.stores.settings.get().player.volume).toBe(51)
+      expect(dev.stores.secrets.get('tmdb:apiKey')).toBe('fake-local')
+      expect(await dev.engine.authGetState()).toMatchObject({ pendingChoice: 'first' })
+      dev.engine.setFetcherForTest(server.fetch)
+      await dev.engine.authFirstLoginChoice('use-account')
+      expect(dev.stores.settings.get().player.volume).toBe(31)
+    } finally { await dev.dispose() }
+  })
+
+  it('sync#7 journals edits made after a 401 and delivers them after same-account login', async () => {
+    const server = createFakeServer()
+    const dev = createDevice(makeDir(), server.fetch)
+    try {
+      await dev.engine.authLogin(loginInput)
+      await dev.engine.syncNow()
+      server.state.tokens.clear()
+      await dev.engine.syncNow()
+      dev.stores.settings.update({ player: { volume: 51 } })
+      expect(dev.engine.syncGetStatus().pending).toBe(1)
+      await dev.engine.authLogin(loginInput)
+      await dev.engine.syncNow()
+      expect(server.state.records.get('settings\0player.volume')?.value).toBe(51)
+    } finally { await dev.dispose() }
+  })
+
+  it('sync#9 retains an unreadable queued secret and resends it after login without clobbering it', async () => {
+    const server = createFakeServer({ secrets: { 'tmdb:apiKey': 'fake-account' } })
+    const dev = createDevice(makeDir(), server.fetch)
+    const decrypt = fakeCrypto.decrypt
+    const spy = vi.spyOn(fakeCrypto, 'decrypt')
+    try {
+      await dev.engine.authLogin(loginInput)
+      await dev.engine.syncNow()
+      server.state.online = false
+      await dev.stores.secrets.set('tmdb:apiKey', 'fake-new')
+      spy.mockImplementation((cipher) => {
+        if (decrypt(cipher) === 'fake-new') throw new Error('temporarily locked')
+        return decrypt(cipher)
+      })
+      server.state.online = true
+      expect((await dev.engine.syncNow()).pending).toBe(1)
+      spy.mockRestore()
+      server.state.tokens.clear()
+      await dev.engine.syncNow()
+      await dev.engine.authLogin(loginInput)
+      expect(dev.stores.secrets.get('tmdb:apiKey')).toBe('fake-new')
+      await dev.engine.syncNow()
+      expect(server.state.secrets.get('tmdb:apiKey')?.value).toBe('fake-new')
+    } finally { spy.mockRestore(); await dev.dispose() }
+  })
+
+  it('sync#9 guards a fresh local secret against a stale fetch and polls for secret-only deletions', async () => {
+    const server = createFakeServer({ secrets: { 'tmdb:apiKey': 'fake-account' } })
+    const dev = createDevice(makeDir(), server.fetch)
+    try {
+      await dev.engine.authLogin(loginInput)
+      await dev.engine.syncNow()
+      const held = holdResponse(dev, server.fetch, '/secrets/plain')
+      const syncing = dev.engine.syncNow()
+      await held.received
+      try { await dev.stores.secrets.set('tmdb:apiKey', 'fake-new') } finally { held.release() }
+      await syncing
+      expect(dev.stores.secrets.get('tmdb:apiKey')).toBe('fake-new')
+      await dev.engine.syncNow()
+      expect(server.state.secrets.get('tmdb:apiKey')?.value).toBe('fake-new')
+      server.state.secrets.delete('tmdb:apiKey')
+      await dev.engine.syncNow()
+      expect(dev.stores.secrets.get('tmdb:apiKey')).toBeNull()
+    } finally { await dev.dispose() }
+  })
+
+  it('sync#10 drops account A’s pull when it arrives after logout and account B’s login', async () => {
+    const first = createFakeServer({ records: [volumeRecord(31, 40)] })
+    const second = createFakeServer({ records: [volumeRecord(51, 2)] })
+    second.state.user = { ...second.state.user, id: 'u-2' }
+    const dev = createDevice(makeDir(), first.fetch)
+    const held = holdResponse(dev, first.fetch, '/sync/pull')
+    try {
+      await dev.engine.authLogin(loginInput)
+      await held.received
+      const old = dev.engine.syncNow()
+      await dev.engine.authLogout()
+      dev.engine.setFetcherForTest(second.fetch)
+      await dev.engine.authLogin(loginInput)
+      held.release()
+      await old
+      await dev.engine.syncNow()
+      expect(dev.stores.settings.get().player.volume).toBe(51)
+    } finally { held.release(); await dev.dispose() }
+  })
+
+  it('sync#15 keeps an addon secret on its own side of removal and reinstall', async () => {
+    const server = createFakeServer()
+    let clock = 100
+    const dev = createDevice(makeDir(), server.fetch, { now: () => ++clock })
+    try {
+      await dev.engine.authLogin(loginInput)
+      await dev.engine.syncNow()
+      dev.stores.addonsStore.set([sampleAddon('custom', 'https://test.invalid/old')])
+      dev.stores.addonsStore.set([])
+      dev.stores.addonsStore.set([sampleAddon('custom', 'https://test.invalid/new')])
+      const operations: string[] = []
+      dev.engine.setFetcherForTest((input, init) => {
+        if (String(input).includes('/sync/push')) operations.push(...(JSON.parse(String(init?.body)).ops as PushOp[]).map((op) => op.value === null ? 'remove' : 'install'))
+        if (String(input).includes('/secrets/addon')) operations.push(init?.method === 'DELETE' ? 'delete' : JSON.parse(String(init?.body)).value)
+        return server.fetch(input, init)
+      })
+      await dev.engine.syncNow()
+      expect(operations).toEqual(['install', 'https://test.invalid/old', 'remove', 'delete', 'install', 'https://test.invalid/new'])
+    } finally { await dev.dispose() }
+  })
+
+  it('sync#16 asks before replacing pending edits when login changes account after a 401', async () => {
+    const first = createFakeServer()
+    const second = createFakeServer({ records: [volumeRecord(31)] })
+    second.state.user = { ...second.state.user, id: 'u-2' }
+    const dev = createDevice(makeDir(), first.fetch)
+    try {
+      await dev.engine.authLogin(loginInput)
+      await dev.engine.syncNow()
+      first.state.tokens.clear()
+      dev.stores.settings.update({ player: { volume: 51 } })
+      await dev.engine.syncNow()
+      dev.engine.setFetcherForTest(second.fetch)
+      expect(await dev.engine.authLogin(loginInput)).toMatchObject({ ok: true, hasLocalData: true, pendingChoice: 'switch' })
+      expect(dev.stores.settings.get().player.volume).toBe(51)
+      expect(dev.engine.syncGetStatus().pending).toBe(1)
+      await expect(dev.engine.authFirstLoginChoice('upload-local')).rejects.toThrow()
+      await dev.engine.authFirstLoginChoice('use-account')
+      expect(dev.stores.settings.get().player.volume).toBe(31)
+      expect(dev.engine.syncGetStatus().pending).toBe(0)
+      expect(second.state.receivedPushBatches).toEqual([])
+    } finally { await dev.dispose() }
   })
 
   it('coalesces progress ops while offline and batches >100 ops into chunks of 100', async () => {
