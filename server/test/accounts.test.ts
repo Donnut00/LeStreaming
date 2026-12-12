@@ -122,6 +122,24 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     expect((await send('GET', '/api/auth/me', undefined, token)).statusCode).toBe(401)
   })
 
+  test('caps user session sliding expiry at 90d web and 365d desktop (sec#8)', async () => {
+    const web = await login('alice', password, 'web')
+    const cookie = String(web.headers['set-cookie']).split(';')[0]
+    const desktopToken = await desktop('bob')
+    await db.query("UPDATE sessions SET created_at=now()-interval '89 days' WHERE client='web'")
+    const webMe = await app.inject({ url: '/api/auth/me', headers: { host: 'app.test', cookie } })
+    expect(webMe.statusCode).toBe(200)
+    expect(String(webMe.headers['set-cookie'])).not.toContain('Max-Age=2592000')
+    expect((await db.query("SELECT expires_at<=created_at+interval '90 days' AS capped FROM sessions WHERE client='web'")).rows[0].capped).toBe(true)
+    await db.query("UPDATE sessions SET created_at=now()-interval '90 days 1 second', expires_at=now()+interval '1 day' WHERE client='web'")
+    expect((await app.inject({ url: '/api/auth/me', headers: { host: 'app.test', cookie } })).statusCode).toBe(401)
+    await db.query("UPDATE sessions SET created_at=now()-interval '364 days' WHERE client='desktop'")
+    expect((await send('GET', '/api/auth/me', undefined, desktopToken)).statusCode).toBe(200)
+    expect((await db.query("SELECT expires_at<=created_at+interval '365 days' AS capped FROM sessions WHERE client='desktop'")).rows[0].capped).toBe(true)
+    await db.query("UPDATE sessions SET created_at=now()-interval '365 days 1 second', expires_at=now()+interval '1 day' WHERE client='desktop'")
+    expect((await send('GET', '/api/auth/me', undefined, desktopToken)).statusCode).toBe(401)
+  })
+
   test('secrets round trip encrypted, mask on either client and never return plain on web', async () => {
     const token = await desktop()
     const path = '/api/secrets/aiostreams:password'

@@ -38,7 +38,7 @@ export function registerEvents(app: FastifyInstance, deps: Deps): EventPublish {
       try {
         if (cursor || queue.length) {
           const active = await deps.db.query(`SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
-            WHERE s.id=$1 AND s.user_id=$2 AND s.expires_at>now() AND NOT u.disabled`, [id, user.id])
+            WHERE s.id=$1 AND s.user_id=$2 AND s.expires_at>now() AND s.created_at+interval '90 days'>now() AND NOT u.disabled`, [id, user.id])
           if (!active.rowCount) return close()
         }
         while (!connection.destroyed && (cursor || queue.length || keepAlive)) {
