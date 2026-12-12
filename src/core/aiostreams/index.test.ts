@@ -264,9 +264,24 @@ test('migrates ElfHosted install with skipped Torrentio, deletes old user best-e
     for (const secretVal of ['secret-debrid-key', 'old-uuid', 'old-pass', 'new-uuid', 'new-enc']) {
       expect(allLogs).not.toContain(secretVal)
     }
-  } finally {
-    logSpy.mockRestore()
-    warnSpy.mockRestore()
-    errSpy.mockRestore()
-  }
-})
+    } finally {
+      logSpy.mockRestore()
+      warnSpy.mockRestore()
+      errSpy.mockRestore()
+    }
+    })
+
+    test('rejects non-allow-listed instance origins when allowedOrigins is configured (sec#2)', async () => {
+    let settings = structuredClone(DEFAULT_SETTINGS)
+    settings.aiostreams.instance = 'https://evil-aio.test'
+    const fetcher = vi.fn(async () => new Response('should-not-run'))
+    const aio = createAioStreams({
+      settings: { get: () => settings, update: () => settings, flush: async () => {}, peekLegacyAioUuid: () => null, clearLegacyAioUuid: () => {} },
+      secrets: { get: (k) => k === 'debrid:alldebrid' ? 'key' : null, set: async () => ({ exists: true, masked: null }), has: () => ({ exists: false, masked: null }), clear: async () => {}, flush: async () => {} },
+      registry: { installFromUrl: async () => ({ id: 'aio' }) as never },
+      fetcher,
+      allowedOrigins: ['https://aiostreamsfortheweebsstable.midnightignite.me', 'https://aiostreams.elfhosted.com']
+    })
+    await expect(aio.provision({ presets: [] })).rejects.toThrow()
+    expect(fetcher).not.toHaveBeenCalled()
+    })

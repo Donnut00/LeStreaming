@@ -56,6 +56,7 @@ export interface CoreServiceDeps {
   skipIntroStore: JsonStore<SkipIntroCache>
   fetcher?: typeof fetch
   allowPrivateNetwork?: boolean
+  allowedAioStreamsOrigins?: readonly string[]
   emit: CoreEmit
   traktToken?: () => Promise<string | null>
 }
@@ -79,6 +80,7 @@ export interface ActionServiceDeps {
   skipIntroStore: JsonStore<SkipIntroCache>
   emit: <E extends 'streams:partial'>(event: E, payload: LeEvents[E]) => void
   fetcher?: typeof fetch
+  allowedAioStreamsOrigins?: readonly string[]
   redactor?: Redactor
 }
 
@@ -128,7 +130,7 @@ export function createCatalogServices({ addonsStore, libraryStore, settings, sec
 
 export function createActionServices(deps: ActionServiceDeps) {
   const { registry, settings, secrets, fetcher = fetch } = deps
-  const aio = createAioStreams({ settings, secrets, registry, fetcher })
+  const aio = createAioStreams({ settings, secrets, registry, fetcher, allowedOrigins: deps.allowedAioStreamsOrigins })
   const trakt = createTrakt({ settings, secrets, meta: deps.meta, fetcher })
   const installTorrentio: LeApi['addonsSaveTorrentioConfig'] = async (config) => {
     const url = buildTorrentioManifestUrl(config, secrets.get('debrid:alldebrid'), {
@@ -192,21 +194,41 @@ export function createCoreServices(deps: CoreServiceDeps) {
     skipIntroStore: deps.skipIntroStore,
     emit: deps.emit,
     fetcher,
+    allowedAioStreamsOrigins: deps.allowedAioStreamsOrigins,
     redactor: catalog.redactor
   })
   getTraktToken = () => actions.trakt.getAccessToken()
-  return { ...catalog, ...actions, settings: deps.settingsStore, secrets: deps.secretStore }
+  return { ...catalog, ...actions, settings: deps.settingsStore, secrets: deps.secretStore, allowedAioStreamsOrigins: deps.allowedAioStreamsOrigins }
 }
 
 export type CoreServices = ReturnType<typeof createCoreServices>
 
-export function createSettingsSecretHandlers(deps: { settings: SettingsStore; secrets: SecretStore }): Pick<
+export function createSettingsSecretHandlers(deps: { settings: SettingsStore; secrets: SecretStore; allowedAioStreamsOrigins?: readonly string[] }): Pick<
   CoreLeApiHandlers,
   'settingsGet' | 'settingsUpdate' | 'secretsSet' | 'secretsHas' | 'secretsClear'
 > {
+  const allowedAio = deps.allowedAioStreamsOrigins ? new Set(deps.allowedAioStreamsOrigins) : null
   return {
     settingsGet: async () => deps.settings.get(),
     settingsUpdate: async (patch) => {
+      if (allowedAio && patch && typeof patch === 'object' && !Array.isArray(patch) && 'aiostreams' in patch) {
+        const aio = (patch as { aiostreams?: unknown }).aiostreams
+        if (aio !== undefined) {
+          if (!aio || typeof aio !== 'object' || Array.isArray(aio)) throw new Error('Istanza AIOStreams non consentita')
+          const aioObj = aio as Record<string, unknown>
+          if (aioObj.provisionedInstance !== undefined) throw new Error('Istanza AIOStreams non consentita')
+          if (aioObj.instance !== undefined) {
+            let ok = false
+            if (typeof aioObj.instance === 'string') {
+              try {
+                const u = new URL(aioObj.instance)
+                ok = u.protocol === 'https:' && !u.username && !u.password && u.pathname === '/' && !u.search && !u.hash && allowedAio.has(u.origin)
+              } catch { /* invalid url */ }
+            }
+            if (!ok) throw new Error('Istanza AIOStreams non consentita')
+          }
+        }
+      }
       const next = deps.settings.update(patch)
       await deps.settings.flush()
       return next

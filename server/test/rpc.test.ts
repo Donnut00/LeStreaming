@@ -12,7 +12,7 @@ vi.mock('node:dns/promises', async (importOriginal) => {
   return {
     ...actual,
     lookup: vi.fn(async (hostname: string, options?: unknown) => {
-      if (['addon.test', 'api.alldebrid.com', 'public-redirect.test', 'v3-cinemeta.strem.io', 'opensubtitles-v3.strem.io'].includes(hostname)) {
+      if (['addon.test', 'api.alldebrid.com', 'public-redirect.test', 'evil-aio.test', 'v3-cinemeta.strem.io', 'opensubtitles-v3.strem.io'].includes(hostname)) {
         return [{ address: '93.184.216.34', family: 4 }]
       }
       if (hostname === 'rebind.test') {
@@ -309,5 +309,41 @@ describe.skipIf(!databaseUrl)('rpc with real Postgres', () => {
     const subsRedirect = await rpc('subtitlesFind', [{ type: 'movie', videoId: 'tt0133093', streamUrl: 'https://public-redirect.test/manifest.json' }], webAlice)
     expect(subsRedirect.statusCode).toBe(200)
     expect(outbound.mock.calls.every(([u]) => String(u) === 'https://public-redirect.test/manifest.json')).toBe(true)
+  })
+
+  test('allow-lists aiostreams.instance origins on the server and blocks secret exfiltration (sec#2)', async () => {
+    const webAlice = await loginWeb('alice')
+    const desktopAlice = await loginDesktop('alice')
+    const fakeDebrid = 'FAKE_DEBRID_SECRET_SEC2'
+    expect((await rpc('secretsSet', ['debrid:alldebrid', fakeDebrid], webAlice)).statusCode).toBe(200)
+
+    const outbound = vi.fn(async () => new Response('nope', { status: 500 }))
+    vi.stubGlobal('fetch', outbound)
+
+    expect((await rpc('settingsUpdate', [{ aiostreams: { instance: 'https://evil-aio.test' } }], webAlice)).statusCode).toBe(400)
+    expect((await rpc('settingsUpdate', [{ aiostreams: { provisionedInstance: 'https://evil-aio.test' } }], webAlice)).statusCode).toBe(400)
+
+    // Even if an attacker-controlled instance arrived via sync push, server RPC never sends secrets to it.
+    await app.inject({
+      method: 'POST',
+      url: '/api/sync/push',
+      headers: { host: 'app.test', authorization: `Bearer ${desktopAlice}` },
+      payload: {
+        ops: [
+          { opId: randomUUID(), collection: 'settings', key: 'aiostreams.instance', value: 'https://evil-aio.test', baseVersion: 0, clientUpdatedAt: Date.now() + 10_000 },
+          { opId: randomUUID(), collection: 'settings', key: 'aiostreams.provisionedInstance', value: 'https://evil-aio.test', baseVersion: 0, clientUpdatedAt: Date.now() + 10_000 },
+          { opId: randomUUID(), collection: 'settings', key: 'aiostreams.configured', value: true, baseVersion: 0, clientUpdatedAt: Date.now() + 10_000 }
+        ]
+      }
+    })
+    await rpc('secretsSet', ['aiostreams:uuid', 'fake-uuid'], webAlice)
+    await rpc('secretsSet', ['aiostreams:password', 'fake-pass'], webAlice)
+
+    expect((await rpc('addonsProvisionAioStreamsJson', [{ presets: [] }], webAlice)).statusCode).toBe(400)
+    expect((await rpc('addonsRefreshDebrid', [], webAlice)).statusCode).toBe(400)
+    expect(outbound).not.toHaveBeenCalled()
+
+    // Allowed origins still work via settingsUpdate.
+    expect((await rpc('settingsUpdate', [{ aiostreams: { instance: 'https://aiostreams.elfhosted.com' } }], webAlice)).statusCode).toBe(200)
   })
 })

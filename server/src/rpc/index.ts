@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { LE_API_METHODS } from '@shared/ipc'
+import { DEFAULT_SETTINGS } from '@shared/types'
+import { AIOSTREAMS_ALLOWED_ORIGINS } from '@core/aiostreams'
 import { createCoreServices, createLeApiHandlers, type CoreLeApiHandlers, type CoreServices } from '@core/compose'
 import { userSession } from '../auth'
 import type { EventPublish } from '../events'
@@ -10,6 +12,7 @@ import { createUserStores } from './stores'
 const MAX_LRU_USERS = 50
 const IDLE_TTL_MS = 10 * 60_000
 const MAX_RPC_BODY_BYTES = 1024 * 1024
+const ALLOWED_AIOSTREAMS_ORIGINS = [...new Set([DEFAULT_SETTINGS.aiostreams.instance, ...AIOSTREAMS_ALLOWED_ORIGINS])]
 
 const EXCLUDED_METHODS = new Set<string>([
   'playerOpen', 'playerCommand', 'playerClose', 'playerGetSession',
@@ -100,6 +103,7 @@ export function registerRpcRoutes(app: FastifyInstance, deps: Deps, publish?: Ev
         libraryStore: stores.libraryStore,
         skipIntroStore: stores.skipIntroStore,
         allowPrivateNetwork: false,
+        allowedAioStreamsOrigins: ALLOWED_AIOSTREAMS_ORIGINS,
         emit: (event, payload) => { publish?.emit(userId, event, payload) }
       })
       const handlers = createLeApiHandlers(services)
