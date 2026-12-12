@@ -33,7 +33,7 @@ import type {
   Watched,
   WatchLaterItem
 } from './types'
-import type { AuthState, FirstLoginChoice, LoginInput, LoginResult, LogoutResult } from './account'
+import type { AccountActionResult, AuthState, FirstLoginChoice, LoginInput, LoginResult, LogoutResult } from './account'
 import type { SecretMasked, SyncStatus } from './sync'
 
 /**
@@ -181,6 +181,11 @@ export interface LeApi {
   authFirstLoginChoice(choice: FirstLoginChoice): Promise<void>
   /** Invalidate the session on the server and wipe the local copy. Refuses when changes are pending unless force. */
   authLogout(force?: boolean): Promise<LogoutResult>
+  /** Online only (never queued): upload the profile picture; the server crops/resizes it. */
+  accountSetAvatar(bytes: Uint8Array, mime: string): Promise<AccountActionResult>
+  accountRemoveAvatar(): Promise<AccountActionResult>
+  /** Online only (never queued). Other sessions of the account are signed out by the server. */
+  accountChangePassword(current: string, next: string, confirm: string): Promise<AccountActionResult>
   /** Discreet online/offline/pending indicator. */
   syncGetStatus(): Promise<SyncStatus>
   /** Try to sync now (also runs periodically with backoff, at startup and on resume). */
@@ -254,6 +259,9 @@ export const LE_API_METHODS: readonly LeApiMethod[] = [
   'authLogin',
   'authFirstLoginChoice',
   'authLogout',
+  'accountSetAvatar',
+  'accountRemoveAvatar',
+  'accountChangePassword',
   'syncGetStatus',
   'syncNow',
   'secretsListMasked',

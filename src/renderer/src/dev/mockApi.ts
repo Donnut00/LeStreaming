@@ -2,6 +2,7 @@
  * Development-only fake window.api. Installed by main.tsx ONLY when VITE_MOCK_API === '1'.
  * Never used in production builds.
  */
+import type { AccountUser } from '@shared/account'
 import {
   DEFAULT_SETTINGS,
   type Episode,
@@ -92,7 +93,7 @@ export function installMockApi(): void {
   // Start inside the app so screenshots show the real pages; use ?onboarding in the URL to see it.
   settings.onboardingCompleted = !location.search.includes('onboarding') && !location.hash.includes('onboarding')
   settings.tutorials.enabled = location.search.includes('tours')
-  const demoUser = { id: 'u1', username: 'demo', displayName: 'Maria Rossi' }
+  const demoUser: AccountUser = { id: 'u1', username: 'demo', displayName: 'Maria Rossi' }
   let loggedIn = !location.search.includes('loggedout')
   const secrets = new Set<string>()
   const watched: Watched[] = [
@@ -183,6 +184,19 @@ export function installMockApi(): void {
       loggedIn = true
       return { ok: true, user: demoUser, hasLocalData: i.username === 'local', accountIsEmpty: false }
     },
+    accountSetAvatar: async (bytes: Uint8Array, mime: string) => {
+      demoUser.avatarDataUrl = `data:${mime};base64,${btoa(String.fromCharCode(...bytes))}`
+      demoUser.avatarVersion = (demoUser.avatarVersion ?? 0) + 1
+      emit('auth:changed', { status: 'logged-in', user: { ...demoUser }, offline: false })
+      return { ok: true }
+    },
+    accountRemoveAvatar: async () => {
+      delete demoUser.avatarDataUrl
+      demoUser.avatarVersion = 0
+      emit('auth:changed', { status: 'logged-in', user: { ...demoUser }, offline: false })
+      return { ok: true }
+    },
+    accountChangePassword: async (current: string) => (current === 'demo' ? { ok: true } : { ok: false, error: 'Password attuale errata' }),
     authFirstLoginChoice: async () => {},
     authLogout: async (force?: boolean) => {
       if (location.search.includes('pending') && !force) return { ok: false, pending: 3 }

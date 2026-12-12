@@ -1,23 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { BarChart3, LogOut, Settings as SettingsIcon } from 'lucide-react'
+import { BarChart3, LogOut, Settings as SettingsIcon, UserRound } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { SyncStatus } from '@shared/sync'
 import { api, errorMessage } from '../lib/api'
 import { useAsync } from '../hooks/useAsync'
 import { toast } from '../store/toastStore'
+import { Avatar } from './Avatar'
 import { markLogout } from './AuthGate'
 import { Button } from './ui/Button'
 import { useContextMenu } from './ui/ContextMenu'
 import { Modal } from './ui/Modal'
-
-const initials = (name: string): string =>
-  name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? '')
-    .join('') || '?'
 
 /** Discreet, never blocking: only shown when something is offline, queued or failing. */
 function SyncPill(): JSX.Element | null {
@@ -75,6 +68,7 @@ export function AccountMenu(): JSX.Element | null {
       {
         items: [
           { id: 'settings', label: it.account.settings, icon: <SettingsIcon />, onSelect: () => navigate('/settings') },
+          { id: 'account', label: it.account.settingsAccount, icon: <UserRound />, onSelect: () => navigate('/settings/account') },
           { id: 'stats', label: it.account.stats, icon: <BarChart3 />, onSelect: () => navigate('/stats') },
           { id: 'logout', label: it.account.logout, icon: <LogOut />, onSelect: () => void logout() }
         ]
@@ -93,9 +87,9 @@ export function AccountMenu(): JSX.Element | null {
         aria-label={it.account.menuLabel(user.displayName)}
         title={user.displayName}
         onClick={openMenu}
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line-strong bg-white/[0.1] text-base font-bold text-ink-primary transition duration-150 ease-out hover:bg-white/[0.18]"
+        className="shrink-0 rounded-full transition duration-150 ease-out hover:opacity-80"
       >
-        {initials(user.displayName)}
+        <Avatar user={user} size={44} />
       </button>
       {menu.element}
       <Modal

@@ -1,5 +1,5 @@
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
-import { Info, Languages, MonitorPlay, Puzzle, Settings as Cog, WalletCards } from 'lucide-react'
+import { Info, UserRound, Languages, MonitorPlay, Puzzle, Settings as Cog, WalletCards } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import { GeneralSection } from './GeneralSection'
 import { PlaybackSection } from './PlaybackSection'
@@ -11,6 +11,7 @@ import { AioStreamsPage } from './AioStreamsPage'
 import { TmdbPage } from './TmdbPage'
 import { TraktPage } from './TraktPage'
 import { OpenSubtitlesPage } from './OpenSubtitlesPage'
+import { AccountSection } from './AccountSection'
 import { AboutSection } from './AboutSection'
 
 const MENU = [
@@ -19,6 +20,7 @@ const MENU = [
   { to: 'languages', label: it.settings.languages, icon: Languages },
   { to: 'debrid', label: it.settings.debrid, icon: WalletCards },
   { to: 'addons', label: it.settings.addons, icon: Puzzle },
+  { to: 'account', label: it.account.settingsAccount, icon: UserRound },
   { to: 'about', label: it.settings.about, icon: Info }
 ] as const
 
@@ -73,6 +75,7 @@ export function SettingsPage(): JSX.Element {
             <Route path="addons/tmdb" element={<TmdbPage />} />
             <Route path="addons/trakt" element={<TraktPage />} />
             <Route path="addons/opensubtitles" element={<OpenSubtitlesPage />} />
+            <Route path="account" element={<AccountSection />} />
             <Route path="about" element={<AboutSection />} />
             <Route path="*" element={<Navigate to="general" replace />} />
           </Routes>

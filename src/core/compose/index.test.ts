@@ -76,6 +76,7 @@ describe('core compose', () => {
       'dialogsOpenFile', 'addonsOpenTorrentioConfigurator',
       'addonsProvisionAioStreams', 'addonsImportKeysFromAioMetadata', 'addonsFindAioStreamsExport',
       'authGetState', 'authLogin', 'authFirstLoginChoice', 'authLogout',
+      'accountSetAvatar', 'accountRemoveAvatar', 'accountChangePassword',
       'syncGetStatus', 'syncNow', 'secretsListMasked'
     ])
     expect(keys).toEqual(LE_API_METHODS.filter((m) => !excluded.has(m)).sort())

@@ -92,6 +92,15 @@ function createFakeServer(initial?: { records?: SyncRecord[]; secrets?: Record<s
     if (method === 'GET' && path === '/api/auth/me') {
       return Response.json({ user: state.user })
     }
+    if (path === '/api/account/avatar') {
+      if (method !== 'GET') state.user = { ...state.user, avatarVersion: method === 'PUT' ? (state.user.avatarVersion ?? 0) + 1 : 0 }
+      return method === 'GET' ? new Response(new Uint8Array([1, 2, 3])) : new Response(null, { status: 204 })
+    }
+    if (method === 'POST' && path === '/api/auth/password') {
+      return JSON.parse(String(init?.body)).currentPassword === state.password
+        ? new Response(null, { status: 204 })
+        : Response.json({ error: 'current-password-wrong' }, { status: 400 })
+    }
     if (method === 'POST' && path === '/api/auth/logout') {
       const token = (new Headers(init?.headers).get('authorization') ?? '').slice(7)
       state.tokens.delete(token)
@@ -405,6 +414,29 @@ describe('desktop offline-first sync engine', () => {
       expect(dev.engine.syncGetStatus().phase).toBe('online')
       expect(dev.engine.syncGetStatus().pending).toBe(0)
       expect(server.state.records.get('settings\0player.hdr')?.value).toBe(false)
+    } finally {
+      await dev.dispose()
+    }
+  })
+
+  it('caches the avatar for offline use, refuses account actions offline and maps password errors', async () => {
+    const server = createFakeServer()
+    const dev = createDevice(makeDir(), server.fetch)
+    try {
+      await dev.engine.authLogin({ username: 'mario', password: 'test-password-123' })
+      expect(await dev.engine.accountSetAvatar(new Uint8Array([9]), 'image/png')).toEqual({ ok: true })
+      server.state.online = false
+      const offline = await dev.engine.authGetState()
+      expect(offline).toMatchObject({ status: 'logged-in', user: { avatarVersion: 1, avatarDataUrl: 'data:image/webp;base64,AQID' } })
+      expect(await dev.engine.accountSetAvatar(new Uint8Array([9]), 'image/png')).toEqual({ ok: false, error: 'Serve la connessione a internet' })
+      expect(await dev.engine.accountChangePassword('a', 'abcdef', 'abcdef')).toEqual({ ok: false, error: 'Serve la connessione a internet' })
+      server.state.online = true
+      expect(await dev.engine.accountChangePassword('wrong', 'abcdef', 'abcdef')).toEqual({ ok: false, error: 'Password attuale errata' })
+      expect(await dev.engine.accountChangePassword('a', 'abcdef', 'abcdeg')).toEqual({ ok: false, error: 'Le password non coincidono' })
+      expect(await dev.engine.accountChangePassword('test-password-123', 'abcdef', 'abcdef')).toEqual({ ok: true })
+      expect(await dev.engine.accountRemoveAvatar()).toEqual({ ok: true })
+      expect((await dev.engine.authGetState())).toMatchObject({ user: { avatarVersion: 0 } })
+      expect(JSON.stringify(await dev.engine.authGetState())).not.toContain('avatarDataUrl')
     } finally {
       await dev.dispose()
     }

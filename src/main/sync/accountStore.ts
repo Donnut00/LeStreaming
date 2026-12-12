@@ -13,6 +13,8 @@ export interface AccountStoreData {
   versions: Record<string, number>
   lastSyncAt: number | null
   pendingChoice?: 'first' | 'switch'
+  /** Offline copy of the profile picture, valid for `version` (AccountUser.avatarVersion). */
+  avatar?: { version: number; dataUrl: string }
 }
 
 const DEFAULT_ACCOUNT: AccountStoreData = {
@@ -66,7 +68,15 @@ export function createAccountStore(options: AccountStoreOptions) {
       }
     },
 
-    getUser: () => store.get().user,
+    getUser(): AccountUser | null {
+      const { user, avatar } = store.get()
+      return user && avatar && avatar.version === (user.avatarVersion ?? 0) ? { ...user, avatarDataUrl: avatar.dataUrl } : user
+    },
+    getAvatarVersion: () => store.get().avatar?.version ?? 0,
+    async setAvatar(avatar: AccountStoreData['avatar']): Promise<void> {
+      store.update((cur) => ({ ...cur, avatar }))
+      await store.flush()
+    },
     getBoundUserId: () => store.get().boundUserId,
     getCursor: () => store.get().cursor,
     getVersion: (collection: SyncCollection, key: string) => store.get().versions[versionKey(collection, key)] ?? 0,
@@ -112,6 +122,7 @@ export function createAccountStore(options: AccountStoreOptions) {
       store.update((cur) => {
         const next = { ...cur, user: null }
         delete next.encryptedToken
+        delete next.avatar
         return next
       })
       await store.flush()
