@@ -31,6 +31,66 @@ async function withLibrary(
   } finally { await rm(dir, { recursive: true, force: true }) }
 }
 
+it('removes all movie aliases from watch later when marked watched', async () => {
+  await withLibrary(async (library, { changed }) => {
+    await library.markWatched('tmdb:movie:278', 'tmdb:movie:278', preview('tmdb:movie:278'))
+    expect(await library.getWatchLater()).toEqual([])
+    expect(changed).toHaveBeenCalled()
+  }, { initialData: { idAliases: { 'tmdb:movie:278': 'tt0111161' }, watchLater: [
+    { ...preview('tmdb:movie:278'), addedAt: 1 }, { ...preview('tt0111161'), addedAt: 1 }
+  ] } })
+})
+
+it('auto-watched movie is removed at 90%, not before', async () => {
+  await withLibrary(async (library) => {
+    const item = preview('tt1')
+    await library.addWatchLater(item)
+    const progress = { type: 'movie' as const, videoId: 'tt1', metaId: 'tt1', positionSec: 89, durationSec: 100, updatedAt: 999_000 }
+    await library.saveProgress({ progress, meta: item })
+    expect(await library.getWatchLater()).toHaveLength(1)
+    await library.saveProgress({ progress: { ...progress, positionSec: 90 }, meta: item })
+    expect(await library.getWatchLater()).toEqual([])
+  })
+})
+
+it('keeps partially watched series and removes it when all released episodes are watched', async () => {
+  const item: MetaDetail = { id: 'tt9', type: 'series', name: 'Show', description: '', videos: [
+    { id: 'tt9:1:1', season: 1, episode: 1, title: '1', released: '1970-01-01' },
+    { id: 'tt9:1:2', season: 1, episode: 2, title: '2', released: '1970-01-01' },
+    { id: 'tt9:1:3', season: 1, episode: 3, title: '3', released: '2099-01-01' },
+    { id: 'tt9:0:1', season: 0, episode: 1, title: 'special', released: '1970-01-01' },
+    { id: 'tt9:1:4', season: 1, episode: 4, title: 'undated' }
+  ] }
+  await withLibrary(async (library) => {
+    await library.addWatchLater(item)
+    await library.markWatched('tt9', 'tt9:1:1', item)
+    expect(await library.getWatchLater()).toHaveLength(1)
+    await library.markSeasonWatched('tt9', 1, ['tt9:1:2'])
+    expect(await library.getWatchLater()).toEqual([])
+  }, { metaGet: async () => item })
+})
+
+it('keeps series when metadata fetch fails while still marking the episode watched', async () => {
+  const item: MetaPreview = { id: 'tt9', type: 'series', name: 'Show' }
+  await withLibrary(async (library) => {
+    await library.addWatchLater(item)
+    await library.markWatched('tt9', 'tt9:1:1', item)
+    expect(await library.getWatchedForMeta('tt9')).toHaveLength(1)
+    expect(await library.getWatchLater()).toHaveLength(1)
+  })
+})
+
+it('auto-watched series fetches episodes before removing the title', async () => {
+  const item: MetaDetail = { id: 'tt9', type: 'series', name: 'Show', description: '', videos: [
+    { id: 'tt9:1:1', season: 1, episode: 1, title: '1', released: '1970-01-01' }
+  ] }
+  await withLibrary(async (library) => {
+    await library.addWatchLater(item)
+    await library.saveProgress({ progress: { type: 'series', videoId: 'tt9:1:1', metaId: 'tt9', positionSec: 90, durationSec: 100, updatedAt: 999_000 }, meta: item })
+    expect(await library.getWatchLater()).toEqual([])
+  }, { metaGet: async () => item })
+})
+
 it('watch later stores the canonical id and deduplicates tmdb:* and tt aliases (core#10)', async () => {
   await withLibrary(async (library) => {
     const first = await library.addWatchLater(preview('tmdb:movie:278'))
