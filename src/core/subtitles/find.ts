@@ -1,6 +1,6 @@
 import type { LeApi } from '@shared/ipc'
 import type { SubtitleCandidate } from '@shared/types'
-import { asSafeFetch, sanitizeAddonHeaders } from '../http/safeFetch'
+import { sanitizeAddonHeaders } from '../http/safeFetch'
 import type { AddonClientService, AddonRegistryService, MetaService, SettingsReader } from '../services'
 import { resolveVideoId } from '../streams/find'
 import { httpUrl, record, text } from '../streams/labels'
@@ -59,64 +59,5 @@ export function createSubtitlesFinder(deps: {
     const preferred = deps.settings.get().preferredSubs.map(normalizeSubtitleLanguage)
     const priority = (lang: string): number => preferred.includes(lang) ? preferred.indexOf(lang) : preferred.length
     return lists.flat().sort((a, b) => priority(a.lang) - priority(b.lang) || subtitleScore(b, params.filename) - subtitleScore(a, params.filename))
-  }
-}
-
-const MAX_SUBTITLE_BYTES = 2 * 1024 * 1024
-const ALLOWED_SUBTITLE_TYPES = new Set([
-  'text/plain',
-  'text/vtt',
-  'text/srt',
-  'text/x-srt',
-  'application/x-subrip',
-  'application/srt'
-])
-const SUBTITLE_HTML_RE = /^\s*(?:<!doctype\s+html|<html\b)/i
-
-export function createSubtitlesTextFetcher(deps: { fetcher?: typeof fetch; allowPrivate?: boolean } = {}): LeApi['subtitlesFetchText'] {
-  const safe = asSafeFetch(deps.fetcher, deps.allowPrivate ?? true)
-  return async (url: string) => {
-    if (typeof url !== 'string' || !url.trim()) throw new Error('URL sottotitoli non valido')
-    const response = await safe(url, { signal: AbortSignal.timeout(15_000) })
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => undefined)
-      throw new Error('Impossibile scaricare i sottotitoli')
-    }
-    const mime = (response.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase()
-    if (!ALLOWED_SUBTITLE_TYPES.has(mime)) {
-      await response.body?.cancel().catch(() => undefined)
-      throw new Error('Formato sottotitoli non valido')
-    }
-    const declaredLength = Number(response.headers.get('content-length'))
-    if (Number.isSafeInteger(declaredLength) && declaredLength > MAX_SUBTITLE_BYTES) {
-      await response.body?.cancel().catch(() => undefined)
-      throw new Error('File sottotitoli troppo grande')
-    }
-    const reader = response.body?.getReader()
-    if (!reader) return ''
-    const chunks: Uint8Array[] = []
-    let total = 0
-    try {
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        total += value.byteLength
-        if (total > MAX_SUBTITLE_BYTES) throw new Error('File sottotitoli troppo grande')
-        chunks.push(value)
-      }
-    } catch (error) {
-      await reader.cancel().catch(() => undefined)
-      throw error
-    }
-    const bytes = new Uint8Array(total)
-    let offset = 0
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset)
-      offset += chunk.byteLength
-    }
-    if (bytes.includes(0)) throw new Error('Formato sottotitoli non valido')
-    const body = new TextDecoder('utf-8').decode(bytes)
-    if (SUBTITLE_HTML_RE.test(body)) throw new Error('Formato sottotitoli non valido')
-    return body
   }
 }

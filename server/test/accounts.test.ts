@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { get, type IncomingMessage } from 'node:http'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { generateSecret, generateSync } from 'otplib'
 import { Pool } from 'pg'
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, test, vi } from 'vitest'
@@ -251,36 +249,6 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     expect((await db.query('SELECT losing_value FROM record_conflicts')).rows).toEqual([{ losing_value: 'lower' }])
   })
 
-  test('streams sync changes only from another session on the same account', async () => {
-    const browser = await login('alice', password, 'web')
-    const cookie = String(browser.headers['set-cookie']).split(';')[0]
-    const desktopAlice = await desktop()
-    const desktopBob = await desktop('bob')
-    const address = await app.listen({ port: 0, host: '127.0.0.1' })
-    let http: ReturnType<typeof get> | undefined
-    try {
-      const response = await new Promise<IncomingMessage>((resolve, reject) => {
-        http = get(`${address}/api/events`, { headers: { host: 'app.test', cookie }, signal: AbortSignal.timeout(3000) }, resolve)
-        http.on('error', reject)
-      })
-      expect(response.statusCode).toBe(200)
-      expect(response.headers['content-type']).toContain('text/event-stream')
-      expect(response.headers['set-cookie']?.[0]).toContain('Max-Age=2592000')
-      let frames = ''
-      response.on('data', chunk => { frames += chunk.toString() })
-      response.on('error', () => {})
-      const own = await app.inject({ method: 'POST', url: '/api/sync/push', headers: {
-        host: 'app.test', cookie, origin: config.publicOrigin, 'x-lestreaming': '1'
-      }, payload: { ops: [op('web', 1)] } })
-      expect(own.statusCode).toBe(200)
-      await push(desktopBob, op('bob', 2))
-      await sleep(50)
-      expect(frames).not.toContain('sync:changed')
-      const { cursor } = await push(desktopAlice, op('desktop', 3))
-      await expect.poll(() => frames).toContain(`event: sync:changed\ndata: {"cursor":${cursor}}\n\n`)
-    } finally { http?.destroy() }
-  })
-
   test('caps admin session sliding expiry at eight hours and rejects expired idle sessions', async () => {
     const login = await admin('POST', '/admin-api/login', { username: 'owner', password, totp: generateSync({ secret }) })
     expect(login.statusCode).toBe(204)
@@ -315,44 +283,6 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     const over500 = await send('POST', '/api/sync/push', { ops: Array.from({ length: 501 }, (_, i) => op(i, 1, `over-${i}`)) }, token)
     expect(over500.statusCode).toBe(400)
     expect((await pull(token)).records).toEqual([])
-  })
-
-  test('caps SSE connections at 5 per user (closing oldest) and sends keep-alive without DB queries (sec#5)', async () => {
-    const browser = await login('alice', password, 'web')
-    const cookie = String(browser.headers['set-cookie']).split(';')[0]
-    const desktopAlice = await desktop()
-    const address = await app.listen({ port: 0, host: '127.0.0.1' })
-    const opened: Array<{ req: ReturnType<typeof get>; res: IncomingMessage; closed: boolean; data: string }> = []
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    try {
-      for (let i = 0; i < 6; i++) {
-        const conn = await new Promise<{ req: ReturnType<typeof get>; res: IncomingMessage; closed: boolean; data: string }>((resolve, reject) => {
-          const req = get(`${address}/api/events`, { headers: { host: 'app.test', cookie }, signal: AbortSignal.timeout(3000) }, (res) => {
-            const item = { req, res, closed: false, data: '' }
-            res.on('data', (c) => { item.data += c.toString() })
-            res.on('close', () => { item.closed = true })
-            res.on('error', () => { item.closed = true })
-            resolve(item)
-          })
-          req.on('error', reject)
-        })
-        opened.push(conn)
-      }
-      await expect.poll(() => opened[0].closed).toBe(true)
-      expect(opened.slice(1).every((c) => !c.closed)).toBe(true)
-
-      const querySpy = vi.spyOn(db, 'query')
-      vi.advanceTimersByTime(15_000)
-      await expect.poll(() => opened[1].data).toContain(': keep-alive')
-      expect(querySpy).not.toHaveBeenCalled()
-      querySpy.mockRestore()
-
-      const { cursor } = await push(desktopAlice, op('sse-5', 10))
-      await expect.poll(() => opened[5].data).toContain(`{"cursor":${cursor}}`)
-    } finally {
-      vi.useRealTimers()
-      for (const c of opened) c.req.destroy()
-    }
   })
 
   test('clamps future clientUpdatedAt to server now + 5 min and logs a warning (sync#11)', async () => {

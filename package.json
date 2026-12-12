@@ -7,7 +7,6 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "build:web": "vite build --config vite.web.config.ts",
     "build:admin": "tsc --noEmit -p src/admin/tsconfig.json && vite build --config vite.admin.config.ts",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",

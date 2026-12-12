@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, expect, test } from 'vitest'
@@ -31,8 +31,8 @@ test('isolates hosts and sets security headers even on rejected requests', async
     expect(blocked.headers['referrer-policy']).toBe('no-referrer')
     expect((await app.inject({ method: 'POST', url: '/admin-api/login', headers: { host: 'app.test' } })).statusCode).toBe(404)
     expect((await app.inject({ url: '/admin-api/users', headers: admin, cookies: { '__Host-ls_session': 'fake' } })).statusCode).toBe(401)
-    expect((await app.inject({ method: 'POST', url: '/api/rpc/example', headers: { host: 'app.test' } })).statusCode).toBe(401)
-    const malformed = await app.inject({ method: 'POST', url: '/api/rpc/%zz', headers: { host: 'app.test' } })
+    expect((await app.inject({ method: 'POST', url: '/api/rpc/example', headers: { host: 'app.test' } })).statusCode).toBe(404)
+    const malformed = await app.inject({ method: 'POST', url: '/api/%zz', headers: { host: 'app.test' } })
     expect(malformed.statusCode).toBe(400)
     expect(malformed.headers['x-content-type-options']).toBe('nosniff')
     expect(malformed.body).not.toContain('%zz')
@@ -57,37 +57,19 @@ test('rejects cookie mutations without both exact origin and marker', async () =
   } finally { await app.close() }
 })
 
-test('serves web build with SPA fallback and cache headers on public host only, never on admin host', async () => {
-  const distDir = mkdtempSync(join(tmpdir(), 'ls-web-dist-'))
+test('public host serves no website (404 JSON) while admin host still serves admin panel', async () => {
   const adminDir = mkdtempSync(join(tmpdir(), 'ls-admin-dist-'))
-  mkdirSync(join(distDir, 'assets'), { recursive: true })
-  writeFileSync(join(distDir, 'index.html'), '<!doctype html><html><body>LeStreaming Web</body></html>')
-  writeFileSync(join(distDir, 'assets', 'main-abc12345.js'), 'console.log(1)')
   writeFileSync(join(adminDir, 'index.html'), 'Accesso amministratore')
-  const prevWeb = process.env['WEB_DIST']
   const prevAdmin = process.env['ADMIN_DIST']
-  process.env['WEB_DIST'] = distDir
   process.env['ADMIN_DIST'] = adminDir
   const staticApp = createApp(db, cfg)
   try {
-    const root = await staticApp.inject({ url: '/', headers: { host: 'app.test' } })
-    expect(root.statusCode).toBe(200)
-    expect(root.headers['cache-control']).toBe('no-cache')
-    expect(root.body).toContain('LeStreaming Web')
-
-    const spa = await staticApp.inject({ url: '/library/tt123', headers: { host: 'app.test' } })
-    expect(spa.statusCode).toBe(200)
-    expect(spa.headers['cache-control']).toBe('no-cache')
-    expect(spa.body).toContain('LeStreaming Web')
-
-    const asset = await staticApp.inject({ url: '/assets/main-abc12345.js', headers: { host: 'app.test' } })
-    expect(asset.statusCode).toBe(200)
-    expect(asset.headers['cache-control']).toBe('public, max-age=31536000, immutable')
-    expect(asset.body).toBe('console.log(1)')
-
-    expect((await staticApp.inject({ url: '/assets/missing-deadbeef.js', headers: { host: 'app.test' } })).statusCode).toBe(404)
-    expect((await staticApp.inject({ url: '/api/nonexistent', headers: { host: 'app.test' } })).statusCode).toBe(404)
-
+    for (const url of ['/', '/library/tt123', '/assets/main-abc12345.js', '/api/nonexistent']) {
+      const res = await staticApp.inject({ url, headers: { host: 'app.test' } })
+      expect(res.statusCode).toBe(404)
+      expect(res.json()).toEqual({ error: 'not-found' })
+      expect(res.headers['content-type']).toContain('application/json')
+    }
     const adminRoot = await staticApp.inject({ url: '/', headers: { host: 'admin.test' } })
     expect(adminRoot.statusCode).toBe(200)
     expect(adminRoot.body).toBe('Accesso amministratore')
@@ -95,13 +77,13 @@ test('serves web build with SPA fallback and cache headers on public host only, 
     expect(adminSpa.statusCode).toBe(200)
     expect(adminSpa.body).toBe('Accesso amministratore')
     expect((await staticApp.inject({ url: '/assets/main-abc12345.js', headers: { host: 'admin.test' } })).statusCode).toBe(404)
+    const health = await staticApp.inject({ url: '/api/health', headers: { host: '127.0.0.1:4100' } })
+    expect(health.statusCode).toBe(200)
+    expect(health.json()).toEqual({ ok: true })
   } finally {
-    if (prevWeb === undefined) delete process.env['WEB_DIST']
-    else process.env['WEB_DIST'] = prevWeb
     if (prevAdmin === undefined) delete process.env['ADMIN_DIST']
     else process.env['ADMIN_DIST'] = prevAdmin
     await staticApp.close()
-    rmSync(distDir, { recursive: true, force: true })
     rmSync(adminDir, { recursive: true, force: true })
   }
 })

@@ -258,7 +258,6 @@ export function installMockApi(): void {
       ]
     }),
     libraryGetProgressForMeta: async (id: string) => progress.filter((p) => p.metaId === id),
-    librarySaveProgress: async (item: import('@shared/types').Progress) => { const i = progress.findIndex((p) => p.videoId === item.videoId); if (i >= 0) progress.splice(i, 1); progress.push(item); if (item.durationSec > 0 && item.positionSec / item.durationSec >= 0.9 && !watched.some((w) => w.videoId === item.videoId)) watched.push({ metaId: item.metaId, videoId: item.videoId, watchedAt: item.updatedAt }); emit('library:changed', { metaId: item.metaId }) },
     libraryGetRatings: async (metaId: string) => [...ratings.values()].filter((rating) => rating.metaId === metaId),
     libraryGetTitleRatings: async () => [...ratings.values()].filter((rating) => rating.kind === 'title'),
     librarySetRating: async ({ metaId, videoId, score, season, episode, meta }: SetRatingInput): Promise<Rating | null> => {
@@ -285,9 +284,9 @@ export function installMockApi(): void {
       }
       return out
     },
-    playerOpen: async (request: import('@shared/types').PlayRequest) => { const { createWebApi } = await import('../lib/webApi'); await createWebApi().playerOpen(request) },
+    playerOpen: async () => undefined,
     playerCommand: async () => undefined,
-    playerClose: async () => { const { createWebApi } = await import('../lib/webApi'); await createWebApi().playerClose() },
+    playerClose: async () => undefined,
     playerGetSession: async () => null,
     dialogsOpenFile: async () => null
   }

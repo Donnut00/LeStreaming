@@ -9,7 +9,6 @@ import { SettingsPage } from './pages/settings/SettingsPage'
 import { StatsPage } from './pages/StatsPage'
 import { AuthGate } from './components/AuthGate'
 import { PlayerOverlay } from './player/PlayerOverlay'
-import { WebPlayer } from './player/WebPlayer'
 
 export function App(): JSX.Element {
   return (
@@ -18,7 +17,6 @@ export function App(): JSX.Element {
       <HashRouter>
         <Routes>
           <Route path="/player" element={<PlayerOverlay />} />
-          <Route path="/watch" element={<WebPlayer />} />
           <Route element={<NavShell />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/search" element={<SearchPage />} />

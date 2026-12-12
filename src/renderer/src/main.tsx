@@ -12,10 +12,6 @@ async function bootstrap(): Promise<void> {
     const { installMockApi } = await import('./dev/mockApi')
     installMockApi()
   }
-  if (!window.api) {
-    const { createWebApi } = await import('./lib/webApi')
-    window.api = createWebApi()
-  }
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

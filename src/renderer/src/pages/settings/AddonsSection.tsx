@@ -3,8 +3,7 @@ import { Link } from 'react-router-dom'
 import { AlertTriangle, ArrowDown, ArrowUp, FileUp, Link2, Puzzle, Settings2, Trash2 } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { InstalledAddon } from '@shared/types'
-import { api, errorMessage, isWeb } from '../../lib/api'
-import { readJsonUpload } from '../../lib/jsonUpload'
+import { api, errorMessage } from '../../lib/api'
 import { configPageFor, isAlreadyInstalledError, reorderedAddonIds, safeHost } from '../../lib/addonRoutes'
 import { useAsync } from '../../hooks/useAsync'
 import { Button } from '../../components/ui/Button'
@@ -274,18 +273,9 @@ export function AddonsSection(): JSX.Element {
         </div>
         <FieldGroup>
           <Field inline grouped label={it.addons.importKeysTitle} description={it.addons.importKeysHelp}>
-            {isWeb ? <label className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg bg-white/10 px-4 font-semibold">
-              {it.addons.importKeysButton}<input className="sr-only" type="file" accept=".json,application/json" disabled={importing} onChange={(e) => {
-                const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''
-                if (!file) return
-                setImporting(true)
-                void readJsonUpload(file).then((json) => api().addonsImportKeysFromAioMetadataJson(json)).then(async (r) => {
-                  await useSettings.getState().load(); toast.success(it.addons.importKeysDone(r.importedKeys.length))
-                }).catch((error: unknown) => toast.error(errorMessage(error))).finally(() => setImporting(false))
-              }} />
-            </label> : <Button loading={importing} icon={<FileUp className="h-4 w-4" />} onClick={() => void importKeys()}>
+            <Button loading={importing} icon={<FileUp className="h-4 w-4" />} onClick={() => void importKeys()}>
               {it.addons.importKeysButton}
-            </Button>}
+            </Button>
           </Field>
         </FieldGroup>
       </section>

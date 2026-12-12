@@ -15,10 +15,9 @@ src/core/        Electron-free logic shared by desktop main and server: addons (
                  meta/catalogs/search, streams (find/labels), aiostreams, torrentio (url builder), trakt, tmdb,
                  subtitles, skipintro, library domain, debrid, redact, recordMapping (state <-> records).
 src/main/        Electron only: windows, mpv player, safeStorage, dialogs, IPC wiring, desktop sync engine (src/main/sync).
-src/renderer/    One React UI for desktop and web. `lib/api.ts` picks window.api (Electron preload) or the HTTP
-                 implementation (`lib/webApi.ts`) when not in Electron. Web player page replaces mpv on the web.
+src/renderer/    React UI for desktop (`lib/api.ts` uses window.api from Electron preload).
 src/shared/      Types/contracts (no runtime deps).
-server/          Fastify backend: auth, sessions, admin, sync API, RPC for LeApi methods, static site, SSE, migrations,
+server/          Fastify backend: auth, sessions, admin, sync API, migrations,
                  create-admin CLI, Dockerfile. Imports src/core and src/shared.
 deploy/          docker-compose.yml, backup script, .env.example, cloudflared ingress snippet (no secrets).
 ```
@@ -68,9 +67,7 @@ Rule: src/core must not import `electron`. Stores/secrets/fetch are injected (th
 - Recommended: Cloudflare Access (Zero Trust, email OTP for the owner only) in front of admin.arsenale.uk — instructions in the server doc.
 
 ## Web version specifics
-- Same renderer build target `web` (Vite) served by the server as static files. `webApi.ts` implements WindowApi: RPC methods via fetch, events via SSE, auth/sync methods via the HTTP API, player methods open the web player route.
-- Web player: HTML5 `<video>` on the debrid URL. Before playing, guess support from the filename/container/codec (MKV, HEVC/x265, AC3/EAC3/DTS/TrueHD -> likely unsupported; also `canPlayType`) and on error show: clear Italian message, "Apri in VLC/mpv" (downloads a .m3u with the URL) and "Copia link". Progress/watched saved through the same library methods.
-- Known web limits: no embedded audio track switching, no ASS styling, HEVC/HDR depend on browser/GPU, 4K remux mostly unplayable, no mpv shaders.
+Sito web rimosso: solo app desktop + pannello admin.
 
 ## Deploy (`/opt/lestreaming` on homeserver)
 - `docker-compose.yml`: `api` (built from repo Dockerfile, `127.0.0.1:4100:4100`, restart unless-stopped, env_file .env), `db` (postgres:16-alpine, volume `pgdata`, internal network only, no ports), `backup` (daily pg_dump at 03:30 into `/opt/lestreaming/backups`, keep 7).
