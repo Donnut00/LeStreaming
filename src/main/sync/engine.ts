@@ -19,6 +19,7 @@ const PULL_LIMIT = 500
 
 class UnauthorizedError extends Error {}
 const NEEDS_INTERNET = 'Serve la connessione a internet'
+const SERVER_UNAVAILABLE = 'Il server non risponde, riprova più tardi'
 const TOO_MANY = 'Troppi tentativi: riprova tra qualche minuto'
 
 function itemTimestamp(entry: RecordEntry, fallback: number): number {
@@ -88,6 +89,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
   let sessionVerified = false
   let generation = 0
+  let profileSeq = 0
   let requests = new AbortController()
   let changingAccount = false
   let choosing = false
@@ -168,7 +170,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /** Re-reads the profile; downloads the avatar only when its version changed (works across devices). */
   const refreshProfile = async (g: number): Promise<void> => {
+    const seq = ++profileSeq
     const { user } = await getJson<{ user: AccountUser }>(g, '/auth/me')
+    if (seq !== profileSeq) return
     const before = account.getUser()
     if (user.id !== before?.id) throw new UnauthorizedError()
     const version = user.avatarVersion ?? 0
@@ -178,6 +182,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       if (resp.ok) avatar = { version, dataUrl: `data:image/webp;base64,${Buffer.from(await resp.arrayBuffer()).toString('base64')}` }
     }
     checkSession(g)
+    if (seq !== profileSeq) return
     await account.setUser(user)
     if (avatar || (!version && account.getAvatarVersion())) await account.setAvatar(avatar)
     checkSession(g)
@@ -199,7 +204,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       return { ok: true }
     } catch (err) {
       if (err instanceof UnauthorizedError) { await handleUnauthorized(g); return { ok: false, error: it.account.sessionEnded } }
-      return { ok: false, error: NEEDS_INTERNET }
+      if (err instanceof Error && err.message === 'server-unreachable') return { ok: false, error: NEEDS_INTERNET }
+      return { ok: false, error: SERVER_UNAVAILABLE }
     }
   }
 
@@ -543,6 +549,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
           } finally { changingAccount = false }
           ensurePolling()
           setStatus({ phase: 'online', lastSyncAt: account.getLastSyncAt(), lastError: undefined })
+          void refreshProfile(g).catch(() => undefined)
         }
         checkSession(g)
       } catch (err) {
