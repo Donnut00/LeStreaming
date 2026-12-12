@@ -19,7 +19,7 @@ const valueSchema = z.unknown().transform((value, ctx) => {
   return z.NEVER
 })
 const pushBody = z.object({ ops: z.array(z.object({ opId: text(300), collection: z.enum(SYNC_COLLECTIONS),
-  key: text(300), value: valueSchema, baseVersion: counter, clientUpdatedAt: counter })) })
+  key: text(300), value: valueSchema, baseVersion: counter, clientUpdatedAt: counter })).max(500) })
 const decimal = z.string().regex(/^\d+$/).transform(Number).pipe(counter)
 const pullQuery = z.object({ since: decimal.optional(), limit: decimal.pipe(z.number().min(1).max(500)).optional() })
 interface Row {
@@ -33,7 +33,7 @@ function record(row: Row): SyncRecord {
 
 export function registerSync(app: FastifyInstance, deps: Deps, publish: (userId: string, sessionId: string, cursor: number) => void) {
   const { db } = deps
-  app.post('/api/sync/push', { bodyLimit: 16 * 1024 * 1024 }, async (request, reply): Promise<PushResponse> => {
+  app.post('/api/sync/push', { bodyLimit: 4 * 1024 * 1024 }, async (request, reply): Promise<PushResponse> => {
     const { user, id } = await userSession(deps, request, reply)
     const { ops } = parse(pushBody, request.body)
     const { results, cursor, changed } = await transaction(db, async tx => {

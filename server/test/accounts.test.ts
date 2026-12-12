@@ -210,7 +210,8 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
 
   test('paginates with no holes, including a 500-record page', async () => {
     const token = await desktop()
-    await push(token, ...Array.from({ length: 501 }, (_, i) => op(i, 1, `item-${i}`)))
+    await push(token, ...Array.from({ length: 500 }, (_, i) => op(i, 1, `item-${i}`)))
+    await push(token, op(500, 1, 'item-500'))
     const page = await pull(token)
     expect(page.records).toHaveLength(500)
     expect(page.more).toBe(true)
@@ -283,11 +284,13 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     expect(count.rows[0]).toEqual({ applied: 0, conflicts: 0, access: 1 })
   })
 
-  test('rejects invalid collection, key and oversized JSON atomically', async () => {
+  test('rejects invalid collection, key, >500 ops and oversized JSON atomically before transaction (sec#6)', async () => {
     const token = await desktop()
     for (const bad of [{ ...op(1, 1), collection: 'unknown' }, op(1, 1, 'a'.repeat(301)), op('a'.repeat(256 * 1024), 1)]) {
       expect((await send('POST', '/api/sync/push', { ops: [op(1, 1, 'valid'), bad] }, token)).statusCode).toBe(400)
     }
+    const over500 = await send('POST', '/api/sync/push', { ops: Array.from({ length: 501 }, (_, i) => op(i, 1, `over-${i}`)) }, token)
+    expect(over500.statusCode).toBe(400)
     expect((await pull(token)).records).toEqual([])
   })
 
