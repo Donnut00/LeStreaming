@@ -187,10 +187,13 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     const cookie = String(signedIn.headers['set-cookie']).split(';')[0]
     expect(cookie).toMatch(/^__Host-ls_admin=/)
     expect((await app.inject({ url: '/api/auth/me', headers: { host: 'app.test', cookie } })).statusCode).toBe(401)
-    const created = await admin('POST', '/admin-api/users', { username: 'new', displayName: 'Nuovo' }, cookie)
+    expect((await admin('POST', '/admin-api/users', { username: 'short', password: '12345' }, cookie)).statusCode).toBe(400)
+    const created = await admin('POST', '/admin-api/users', { username: 'new', password, displayName: '  ' }, cookie)
     expect(created.statusCode).toBe(201)
     const { user, temporaryPassword } = created.json()
-    expect((await login('new', temporaryPassword)).statusCode).toBe(200)
+    expect(temporaryPassword).toBeUndefined()
+    expect(user.displayName).toBe('new')
+    expect((await login('new', password)).statusCode).toBe(200)
     const base = `/admin-api/users/${user.id}`
     expect((await admin('PATCH', base, { displayName: 'Aggiornato' }, cookie)).json().user.displayName).toBe('Aggiornato')
     const token = await desktop('bob')
@@ -201,7 +204,7 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     expect((await admin('DELETE', `/admin-api/users/${bobId}/sessions/${sessions[0].id}`, undefined, cookie)).statusCode).toBe(204)
     expect((await send('GET', '/api/auth/me', undefined, token)).statusCode).toBe(401)
     expect((await admin('POST', `${base}/disable`, undefined, cookie)).statusCode).toBe(204)
-    expect((await login('new', temporaryPassword)).statusCode).toBe(401)
+    expect((await login('new', password)).statusCode).toBe(401)
     expect((await admin('POST', `${base}/enable`, undefined, cookie)).statusCode).toBe(204)
     const reset = (await admin('POST', `${base}/reset-password`, undefined, cookie)).json().temporaryPassword
     expect((await login('new', reset)).statusCode).toBe(200)
