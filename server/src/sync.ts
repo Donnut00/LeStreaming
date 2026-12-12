@@ -43,18 +43,17 @@ function record(row: Row): SyncRecord {
     version: Number(row.version), clientUpdatedAt: Number(row.client_updated_at), updatedAt: row.updated_at.getTime() }
 }
 
-export function registerSync(app: FastifyInstance, deps: Deps, publish?: (userId: string, sessionId: string, cursor: number) => void) {
+export function registerSync(app: FastifyInstance, deps: Deps) {
   const { db } = deps
   app.post('/api/sync/push', { bodyLimit: 4 * 1024 * 1024 }, async (request, reply): Promise<PushResponse> => {
-    const { user, id } = await userSession(deps, request, reply)
+    const { user } = await userSession(deps, request, reply)
     const { ops } = parse(pushBody, request.body)
     const maxClientUpdatedAt = Date.now() + MAX_CLIENT_FUTURE_MS
-    const { results, cursor, changed } = await transaction(db, async tx => {
+    const { results, cursor } = await transaction(db, async tx => {
       // Serialize all writers per account, including first writes to absent keys, so pull cursors never skip a late commit.
       const lock = await tx.query('SELECT id FROM users WHERE id=$1 AND NOT disabled FOR UPDATE', [user.id])
       if (!lock.rowCount) throw new HttpError(401)
       const results: PushResponse['results'] = []
-      let changed = false
       for (const op of ops) {
         const key = [user.id, op.collection, op.key]
         const { rows: [existing] } = await tx.query<Row>('SELECT * FROM records WHERE user_id=$1 AND collection=$2 AND key=$3', key)
@@ -84,12 +83,10 @@ export function registerSync(app: FastifyInstance, deps: Deps, publish?: (userId
           value=excluded.value,deleted=excluded.deleted,version=excluded.version,client_updated_at=excluded.client_updated_at,updated_at=statement_timestamp()
           RETURNING *`, [...key, op.value, op.value === 'null', clientUpdatedAt])
         results.push({ opId: op.opId, status: 'applied', record: record(updated) })
-        changed = true
       }
       const { rows: [latest] } = await tx.query<{ version: string }>('SELECT version FROM records WHERE user_id=$1 ORDER BY version DESC LIMIT 1', [user.id])
-      return { results, cursor: Number(latest?.version ?? 0), changed }
+      return { results, cursor: Number(latest?.version ?? 0) }
     })
-    if (changed) publish?.(user.id, id, cursor)
     return { results, cursor }
   })
 
