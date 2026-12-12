@@ -94,6 +94,7 @@ describe.skipIf(!databaseUrl)('rpc with real Postgres', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
@@ -351,20 +352,31 @@ describe.skipIf(!databaseUrl)('rpc with real Postgres', () => {
     const webAlice = await loginWeb('alice')
     const desktopAlice = await loginDesktop('alice')
 
-    const origQuery = db.query.bind(db)
+    const origConnect = db.connect.bind(db)
     let releaseLoad!: () => void
     const loadBlocked = new Promise<void>((resolve) => { releaseLoad = resolve })
     let intercepted = false
     let signalStarted!: () => void
     const loadStarted = new Promise<void>((resolve) => { signalStarted = resolve })
-    const spy = vi.spyOn(db, 'query').mockImplementation((async (sql: unknown, params?: unknown) => {
-      if (!intercepted && typeof sql === 'string' && sql.includes('FROM records WHERE user_id=$1')) {
-        intercepted = true
-        signalStarted()
-        await loadBlocked
-      }
-      return origQuery(sql as never, params as never)
-    }) as typeof db.query)
+    const spy = vi.spyOn(db, 'connect').mockImplementation(((cb?: (err: Error | null, client?: unknown, done?: (release?: unknown) => void) => void) => {
+      if (typeof cb === 'function') return (origConnect as (cb: unknown) => unknown)(cb)
+      return origConnect().then((client) => {
+        const origClientQuery = client.query.bind(client)
+        client.query = ((...args: unknown[]) => {
+          if (!intercepted && typeof args[0] === 'string' && args[0].includes('FROM records WHERE user_id=$1')) {
+            intercepted = true
+            client.query = origClientQuery
+            return (async () => {
+              signalStarted()
+              await loadBlocked
+              return origClientQuery(...(args as [never]))
+            })()
+          }
+          return origClientQuery(...(args as [never]))
+        }) as typeof client.query
+        return client
+      })
+    }) as typeof db.connect)
 
     try {
       const rpcPromise = rpc('settingsGet', [], webAlice)
@@ -404,5 +416,56 @@ describe.skipIf(!databaseUrl)('rpc with real Postgres', () => {
     stores.settingsStore.update({ player: { volume: 11 } })
     await expect(stores.flushAll()).rejects.toThrow()
     await expect(stores.runWithSession('sid', async () => 'ok')).rejects.toThrow()
+    await expect(stores.secretStore.set('tmdb:apiKey', 'late-secret')).rejects.toThrow()
+    await expect(stores.secretStore.clear('tmdb:apiKey')).rejects.toThrow()
+  })
+
+  test('serializes RPC secret writes with PUT/DELETE and emits sync signal without read/PUT race (sync#9)', async () => {
+    const webAlice = await loginWeb('alice')
+    const webAliceOther = await loginWeb('alice')
+    const desktopAlice = await loginDesktop('alice')
+
+    // Seed an existing record so cursor > 0.
+    expect((await rpc('settingsUpdate', [{ player: { volume: 33 } }], webAlice)).statusCode).toBe(200)
+
+    const address = await app.listen({ port: 0, host: '127.0.0.1' })
+    let req: ReturnType<typeof get> | undefined
+    try {
+      const res = await new Promise<IncomingMessage>((resolve, reject) => {
+        req = get(`${address}/api/events`, { headers: { host: 'app.test', cookie: webAliceOther }, signal: AbortSignal.timeout(3000) }, resolve)
+        req.on('error', reject)
+      })
+      expect(res.statusCode).toBe(200)
+      let frames = ''
+      res.on('data', (chunk) => { frames += chunk.toString() })
+      res.on('error', () => {})
+
+      // RPC secret write emits sync:changed to other sessions / signal listeners.
+      expect((await rpc('secretsSet', ['tmdb:apiKey', 'rpc-secret-1234'], webAlice)).statusCode).toBe(200)
+      await expect.poll(() => frames).toContain('event: sync:changed')
+
+      // Desktop PUT invalidates cached RPC state and never races with RPC read.
+      const putRes = await app.inject({
+        method: 'PUT',
+        url: '/api/secrets/tmdb%3AapiKey',
+        headers: { host: 'app.test', authorization: `Bearer ${desktopAlice}` },
+        payload: { value: 'desktop-secret-5678' }
+      })
+      expect(putRes.statusCode).toBe(204)
+      const has = await rpc('secretsHas', ['tmdb:apiKey'], webAlice)
+      expect(has.json()).toEqual({ exists: true, masked: '••••5678' })
+
+      // Desktop DELETE invalidates cached RPC state.
+      const delRes = await app.inject({
+        method: 'DELETE',
+        url: '/api/secrets/tmdb%3AapiKey',
+        headers: { host: 'app.test', authorization: `Bearer ${desktopAlice}` }
+      })
+      expect(delRes.statusCode).toBe(204)
+      const hasAfter = await rpc('secretsHas', ['tmdb:apiKey'], webAlice)
+      expect(hasAfter.json()).toEqual({ exists: false, masked: null })
+    } finally {
+      req?.destroy()
+    }
   })
 })

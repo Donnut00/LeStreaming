@@ -76,10 +76,12 @@ export async function createUserStores(deps: {
   const sessionContext = new AsyncLocalStorage<string>()
   const sessionId = () => sessionContext.getStore() ?? ''
 
-  const [{ rows: recordRows }, { rows: secretRows }] = await Promise.all([
-    db.query<RecordRow>('SELECT collection, key, value, deleted FROM records WHERE user_id=$1', [userId]),
-    db.query<SecretRow>('SELECT name, ciphertext, iv, tag FROM secrets WHERE user_id=$1', [userId])
-  ])
+  const { recordRows, secretRows } = await transaction(db, async (tx) => {
+    await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    const recRes = await tx.query<RecordRow>('SELECT collection, key, value, deleted FROM records WHERE user_id=$1', [userId])
+    const secRes = await tx.query<SecretRow>('SELECT name, ciphertext, iv, tag FROM secrets WHERE user_id=$1', [userId])
+    return { recordRows: recRes.rows, secretRows: secRes.rows }
+  })
 
   const secretsMap = new Map<string, string>()
   for (const row of secretRows) {
@@ -114,7 +116,11 @@ export async function createUserStores(deps: {
     return next
   }
 
-  const runWrite = async (diff: RecordDiffEntry[], extra?: (tx: PoolClient) => Promise<void>): Promise<number | null> => {
+  const runWrite = async (
+    diff: RecordDiffEntry[],
+    extra?: (tx: PoolClient) => Promise<void>,
+    queryLatest = false
+  ): Promise<number | null> => {
     if (disposed) throw new HttpError(409)
     let cursor: number | null = null
     await transaction(db, async (tx) => {
@@ -122,6 +128,10 @@ export async function createUserStores(deps: {
       if (!lock.rowCount) throw new HttpError(401)
       if (extra) await extra(tx)
       if (diff.length > 0) cursor = await upsertDiffRecords(tx, userId, diff)
+      else if (queryLatest) {
+        const { rows: [latest] } = await tx.query<{ version: string }>('SELECT version FROM records WHERE user_id=$1 ORDER BY version DESC LIMIT 1', [userId])
+        cursor = Number(latest?.version ?? 0)
+      }
     })
     return cursor
   }
@@ -154,8 +164,13 @@ export async function createUserStores(deps: {
         await this.clear(key)
         return { exists: false, masked: null }
       }
-      await upsertSecretRow(db, config.secretsKey, userId, key, trimmed)
-      secretsMap.set(key, trimmed)
+      await enqueue(async () => {
+        const cursor = await runWrite([], async (tx) => {
+          await upsertSecretRow(tx, config.secretsKey, userId, key, trimmed)
+        }, true)
+        secretsMap.set(key, trimmed)
+        if (cursor !== null) publish?.publishSync(userId, sessionId(), cursor, { fromRpc: true })
+      })
       return { exists: true, masked: maskSecret(trimmed) }
     },
     get: (key: SecretKey) => VALID_SECRET_KEYS.has(key) ? (secretsMap.get(key) ?? null) : null,
@@ -166,8 +181,13 @@ export async function createUserStores(deps: {
     },
     async clear(key: SecretKey): Promise<void> {
       if (!VALID_SECRET_KEYS.has(key)) throw new Error('Chiave segreta non valida')
-      await db.query('DELETE FROM secrets WHERE user_id=$1 AND name=$2', [userId, key])
-      secretsMap.delete(key)
+      await enqueue(async () => {
+        const cursor = await runWrite([], async (tx) => {
+          await tx.query('DELETE FROM secrets WHERE user_id=$1 AND name=$2', [userId, key])
+        }, true)
+        secretsMap.delete(key)
+        if (cursor !== null) publish?.publishSync(userId, sessionId(), cursor, { fromRpc: true })
+      })
     },
     flush: async () => {}
   }
@@ -206,7 +226,7 @@ export async function createUserStores(deps: {
       const cursor = await runWrite(diff, async (tx) => {
         for (const { name, url } of upserts) await upsertSecretRow(tx, config.secretsKey, userId, name, url)
         for (const name of deletes) await tx.query('DELETE FROM secrets WHERE user_id=$1 AND name=$2', [userId, name])
-      })
+      }, upserts.length > 0 || deletes.length > 0)
       for (const { name, url } of upserts) secretsMap.set(name, url)
       for (const name of deletes) secretsMap.delete(name)
       persistedAddons = target
