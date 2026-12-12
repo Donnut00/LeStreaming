@@ -12,7 +12,7 @@ const userPatch = userFields.partial().refine(fields => fields.username !== unde
 const userParams = z.object({ id: z.uuid() })
 const sessionParams = userParams.extend({ sessionId: z.uuid() })
 const listQuery = z.object({ limit: z.string().regex(/^\d{1,3}$/).transform(Number).pipe(z.number().min(1).max(500)).optional() })
-interface Admin { id: string; username: string; password_hash: string; totp_secret_encrypted: Buffer }
+interface Admin { id: string; username: string; password_hash: string; totp_secret_encrypted: Buffer; last_totp_step: string | null }
 interface AdminSession { id: string; username: string; ttl: number }
 const userColumns = 'id, username, display_name, disabled, created_at, updated_at'
 interface ManagedUser { id: string; username: string; display_name: string; disabled: boolean; created_at: Date; updated_at: Date }
@@ -50,15 +50,19 @@ export function registerAdmin(app: FastifyInstance, { db, config }: Deps, dummyH
     const secret = admin && encrypted ? decrypt(config.secretsKey, `${admin.id}|totp`, {
       iv: encrypted.subarray(0, 12), tag: encrypted.subarray(12, 28), ciphertext: encrypted.subarray(28)
     }) : undefined
-    const totpOk = !!(input.totp && secret && verifySync({ token: input.totp, secret, epochTolerance: [5, 0] }).valid)
+    const totpResult = input.totp && secret ? verifySync({ token: input.totp, secret, epochTolerance: [5, 0] }) : undefined
+    const totpStep = totpResult?.valid && 'timeStep' in totpResult && typeof totpResult.timeStep === 'number' ? totpResult.timeStep : undefined
+    const totpOk = Boolean(admin && totpStep !== undefined && (admin.last_totp_step === null || totpStep > Number(admin.last_totp_step)))
     if (!admin || !passwordOk || !totpOk || limits.locked(key)) {
       limits.fail(key)
       return deny(401)
     }
     const token = randomToken()
     const created = await transaction(db, async tx => {
-      const current = await tx.query('SELECT id FROM admins WHERE id=$1 AND password_hash=$2 FOR UPDATE', [admin.id, admin.password_hash])
-      if (!current.rowCount || limits.locked(key)) return false
+      const current = await tx.query<{ id: string; last_totp_step: string | null }>('SELECT id, last_totp_step FROM admins WHERE id=$1 AND password_hash=$2 FOR UPDATE', [admin.id, admin.password_hash])
+      const lockedRow = current.rows[0]
+      if (!lockedRow || limits.locked(key) || (lockedRow.last_totp_step !== null && totpStep! <= Number(lockedRow.last_totp_step))) return false
+      await tx.query('UPDATE admins SET last_totp_step=$2 WHERE id=$1', [admin.id, totpStep])
       await tx.query(`INSERT INTO admin_sessions (admin_id,token_hash,expires_at,ip,user_agent)
         VALUES ($1,$2,now()+interval '30 minutes',$3,$4)`, [admin.id, tokenHash(token, config.sessionPepper), ip, userAgent(request)])
       await access(tx, request, 'admin', name, 'login', true, config.trustedProxyCidrs)

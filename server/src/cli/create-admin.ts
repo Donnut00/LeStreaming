@@ -21,7 +21,7 @@ async function main(username: string) {
       const id = row?.id ?? randomUUID()
       const { iv, tag, ciphertext } = encrypt(key, `${id}|totp`, secret)
       await tx.query(`INSERT INTO admins (id,username,password_hash,totp_secret_encrypted) VALUES ($1,$2,$3,$4)
-        ON CONFLICT (id) DO UPDATE SET password_hash=excluded.password_hash,totp_secret_encrypted=excluded.totp_secret_encrypted`,
+        ON CONFLICT (id) DO UPDATE SET password_hash=excluded.password_hash,totp_secret_encrypted=excluded.totp_secret_encrypted,last_totp_step=NULL`,
       [id, username, hash, Buffer.concat([iv, tag, ciphertext])])
       await tx.query('DELETE FROM admin_sessions WHERE admin_id=$1', [id])
     })

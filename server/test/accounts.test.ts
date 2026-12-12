@@ -167,6 +167,7 @@ describe.skipIf(!databaseUrl)('accounts with real Postgres', () => {
     expect((await admin('POST', '/admin-api/login', { ...credentials, totp: wrong })).statusCode).toBe(401)
     const signedIn = await admin('POST', '/admin-api/login', { ...credentials, totp: correct })
     expect(signedIn.statusCode).toBe(204)
+    expect((await admin('POST', '/admin-api/login', { ...credentials, totp: correct })).statusCode).toBe(401)
     const cookie = String(signedIn.headers['set-cookie']).split(';')[0]
     expect(cookie).toMatch(/^__Host-ls_admin=/)
     expect((await app.inject({ url: '/api/auth/me', headers: { host: 'app.test', cookie } })).statusCode).toBe(401)
