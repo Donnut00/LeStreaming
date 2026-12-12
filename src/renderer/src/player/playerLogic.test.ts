@@ -18,7 +18,8 @@ import {
   mergeSkipSegments,
   pickStreamForBinge,
   resolveAndOpenEpisode,
-  shouldAutoFetchExternalSub
+  shouldAutoFetchExternalSub,
+  sortSubtitleOptions
 } from './playerLogic'
 
 describe('time formatting', () => {
@@ -297,5 +298,57 @@ describe('hasReachedRecognisedCredits (audit#5)', () => {
     expect(hasReachedRecognisedCredits(withCredits, 1019.9)).toBe(false)
     expect(hasReachedRecognisedCredits({}, 1190)).toBe(false)
     expect(hasReachedRecognisedCredits({ intro: { startSec: 0, endSec: 60 } }, 30)).toBe(false)
+  })
+})
+
+describe('sortSubtitleOptions', () => {
+  it('groups embedded and downloaded, orders by preferredSubs then Italian name, detects badges, and dedupes external entries', () => {
+    const subTracks = [
+      { id: 1, type: 'sub' as const, lang: 'deu', title: 'Full', external: false },
+      { id: 2, type: 'sub' as const, lang: 'eng', title: 'Full SDH SRT', external: false },
+      { id: 3, type: 'sub' as const, lang: 'ita', title: 'Forzati', external: false, forced: true },
+      { id: 4, type: 'sub' as const, lang: 'fra', external: false },
+      { id: 5, type: 'sub' as const, lang: 'spa', title: 'CC', external: false },
+      { id: 6, type: 'sub' as const, external: false },
+      {
+        id: 7,
+        type: 'sub' as const,
+        lang: 'eng',
+        title: 'Release.A',
+        external: true,
+        externalFilename: 'https://subs.example/already.srt'
+      }
+    ]
+    const externalSubs = [
+      { id: 'e1', url: 'https://subs.example/already.srt', lang: 'eng', label: 'DifferentLabel', addonName: 'OS' },
+      { id: 'e2', url: 'https://subs.example/dup1.srt', lang: 'it', label: 'Movie.2024.SDH', addonName: 'OS', isHashMatch: false },
+      { id: 'e3', url: 'https://subs.example/dup2.srt', lang: 'ita', label: 'movie.2024.sdh', addonName: 'OS', isHashMatch: true },
+      { id: 'e4', url: 'https://subs.example/es.srt', lang: 'spa', label: 'Forced', addonName: 'SubDL' },
+      { id: 'e5', url: 'https://subs.example/fr.srt', lang: 'fra', label: 'FR.Rel', addonName: 'SubDL' }
+    ]
+
+    const { embedded, downloaded } = sortSubtitleOptions(subTracks, externalSubs, ['ita', 'eng'], 2)
+
+    // Embedded: preferred (ita, eng) then alphabetical in Italian (Francese, Spagnolo, Tedesco), unknown last
+    expect(embedded.map((o) => o.track?.id)).toEqual([3, 2, 4, 5, 1, 6])
+    expect(embedded[0].badges).toEqual(['Forzati'])
+    expect(embedded[1].badges).toEqual(['Non udenti'])
+    expect(embedded[1].selected).toBe(true)
+    expect(embedded[3].badges).toEqual(['Non udenti'])
+
+    // Downloaded: preferred (ita deduped keeping hash match, eng loaded track deduping same URL), then Francese, Spagnolo
+    expect(downloaded.map((o) => o.key)).toEqual(['ext:e3', 'track:7', 'ext:e5', 'ext:e4'])
+    expect(downloaded[0].badges).toEqual(['Non udenti'])
+    expect(downloaded[0].detail).toContain('corrispondenza esatta')
+    expect(downloaded[3].badges).toEqual(['Forzati'])
+  })
+
+  it('respects custom preferredSubs order (English before Italian)', () => {
+    const tracks = [
+      { id: 1, type: 'sub' as const, lang: 'ita', external: false },
+      { id: 2, type: 'sub' as const, lang: 'eng', external: false }
+    ]
+    const { embedded } = sortSubtitleOptions(tracks, [], ['eng', 'ita'], null)
+    expect(embedded.map((o) => o.lang)).toEqual(['eng', 'ita'])
   })
 })

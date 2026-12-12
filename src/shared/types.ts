@@ -395,6 +395,7 @@ export interface MediaTrack {
   codec?: string
   channels?: number
   external?: boolean
+  externalFilename?: string
   default?: boolean
   forced?: boolean
 }

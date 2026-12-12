@@ -834,6 +834,7 @@ export function PlayerOverlay(): JSX.Element {
           onPageChange={setTrackPage}
           audioTracks={state.audioTracks}
           subTracks={state.subTracks}
+          preferredSubs={settings.preferredSubs}
           selectedAid={state.selectedAid}
           selectedSid={state.selectedSid}
           subDelay={state.subDelay}
