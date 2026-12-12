@@ -1,0 +1,7 @@
+# Insert these host rules before the existing catch-all. Keep the original Host header.
+ingress:
+  - hostname: bunker.arsenale.uk
+    service: http://127.0.0.1:4100
+  - hostname: admin.arsenale.uk
+    service: http://127.0.0.1:4100
+  - service: http_status:404

@@ -1,0 +1,59 @@
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    env_file: ../.env
+    ports:
+      - '127.0.0.1:4100:4100'
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [edge, database]
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: lestreaming
+      POSTGRES_USER: lestreaming
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [database]
+    restart: unless-stopped
+
+  backup:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: db
+      PGDATABASE: lestreaming
+      PGUSER: lestreaming
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        printf '%s\n' '30 3 * * * /bin/sh /backup.sh' | crontab -
+        exec crond -f -l 8
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - /opt/lestreaming/backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [database]
+    restart: unless-stopped
+
+networks:
+  edge:
+  database:
+    internal: true
+
+volumes:
+  pgdata:

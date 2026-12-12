@@ -1,8 +1,8 @@
 import type { BrowserWindow } from 'electron'
 import type { LeEventName, LeEvents } from '@shared/ipc'
 import { createPlayerSessionManager, type PlayerSessionManager } from '../../player/session'
-import type { LibraryService, TraktScrobbleService } from '../../services'
-import type { SettingsStore } from '../../store/settings'
+import type { LibraryService, TraktScrobbleService } from '@core/services'
+import type { SettingsStore } from '@core/store/settings'
 import type { PartialLeApiHandlers } from '../registry'
 
 export interface Wp3Deps {

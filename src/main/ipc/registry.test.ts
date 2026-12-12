@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ipcChannel, LE_API_METHODS } from '@shared/ipc'
-import { redactWith } from '../redact'
+import { redactWith } from '@core/redact'
 import { mergeHandlers, registerIpcHandlers } from './registry'
 
 describe('IPC registry', () => {

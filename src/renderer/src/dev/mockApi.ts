@@ -2,6 +2,7 @@
  * Development-only fake window.api. Installed by main.tsx ONLY when VITE_MOCK_API === '1'.
  * Never used in production builds.
  */
+import type { AccountUser } from '@shared/account'
 import {
   DEFAULT_SETTINGS,
   type Episode,
@@ -92,6 +93,8 @@ export function installMockApi(): void {
   // Start inside the app so screenshots show the real pages; use ?onboarding in the URL to see it.
   settings.onboardingCompleted = !location.search.includes('onboarding') && !location.hash.includes('onboarding')
   settings.tutorials.enabled = location.search.includes('tours')
+  const demoUser: AccountUser = { id: 'u1', username: 'demo', displayName: 'Maria Rossi' }
+  let loggedIn = !location.search.includes('loggedout')
   const secrets = new Set<string>()
   const watched: Watched[] = [
     { videoId: 'tt0903747:1:1', metaId: 'tt0903747', watchedAt: Date.now() - 86400000 * 3 },
@@ -169,6 +172,41 @@ export function installMockApi(): void {
     addonsOpenTorrentioConfigurator: async () => null,
     addonsProvisionAioStreams: async () => { await sleep(700); return { instance: 'https://aiostreams.elfhosted.com', configured: true, hasPassword: true, lastSyncedAt: Date.now() } },
     addonsImportKeysFromAioMetadata: async () => ({ importedKeys: ['tmdb'] }),
+    addonsProvisionAioStreamsJson: async () => ({ instance: 'https://aiostreams.example', configured: true, hasPassword: true, lastSyncedAt: Date.now() }),
+    addonsImportKeysFromAioMetadataJson: async () => ({ importedKeys: ['tmdb'] }),
+    // ?loggedout starts at the login page (password 'locked'/'down'/'off' simulate errors; user 'local' has local data); ?syncoff shows the offline pill.
+    authGetState: async () => (loggedIn ? { status: 'logged-in', user: demoUser, offline: false } : { status: 'logged-out' }),
+    authLogin: async (i: { username: string; password: string }) => {
+      await sleep(400)
+      const err = ({ locked: 'locked', down: 'server-unreachable', off: 'disabled' } as const)[i.password as 'locked']
+      if (err) return { ok: false, error: err }
+      if (i.password !== 'demo') return { ok: false, error: 'invalid-credentials' }
+      loggedIn = true
+      return { ok: true, user: demoUser, hasLocalData: i.username === 'local', accountIsEmpty: false }
+    },
+    accountSetAvatar: async (bytes: Uint8Array, mime: string) => {
+      demoUser.avatarDataUrl = `data:${mime};base64,${btoa(String.fromCharCode(...bytes))}`
+      demoUser.avatarVersion = (demoUser.avatarVersion ?? 0) + 1
+      emit('auth:changed', { status: 'logged-in', user: { ...demoUser }, offline: false })
+      return { ok: true }
+    },
+    accountRemoveAvatar: async () => {
+      delete demoUser.avatarDataUrl
+      demoUser.avatarVersion = 0
+      emit('auth:changed', { status: 'logged-in', user: { ...demoUser }, offline: false })
+      return { ok: true }
+    },
+    accountChangePassword: async (current: string) => (current === 'demo' ? { ok: true } : { ok: false, error: 'Password attuale errata' }),
+    authFirstLoginChoice: async () => {},
+    authLogout: async (force?: boolean) => {
+      if (location.search.includes('pending') && !force) return { ok: false, pending: 3 }
+      loggedIn = false
+      emit('auth:changed', { status: 'logged-out' })
+      return { ok: true }
+    },
+    syncGetStatus: async () => (location.search.includes('syncoff') ? { phase: 'offline', pending: 3, lastSyncAt: null } : { phase: 'online', pending: 0, lastSyncAt: Date.now() }),
+    syncNow: async () => ({ phase: 'online', pending: 0, lastSyncAt: Date.now() }),
+    secretsListMasked: async () => [],
     addonsVerifyDebrid: async () => { await sleep(600); return { ok: true, username: 'demo', isPremium: true, premiumUntil: Date.now() + 86400000 * 200 } },
     addonsRefreshDebrid: async () => undefined,
     addonsFindAioStreamsExport: async () => 'C:\\Users\\demo\\Downloads\\aiostreams-config-2026-12-01.json',
@@ -260,7 +298,7 @@ export function installMockApi(): void {
       }
       return out
     },
-    playerOpen: async () => { await sleep(500) },
+    playerOpen: async () => undefined,
     playerCommand: async () => undefined,
     playerClose: async () => undefined,
     playerGetSession: async () => null,

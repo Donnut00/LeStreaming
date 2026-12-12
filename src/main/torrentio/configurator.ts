@@ -1,6 +1,6 @@
 import { BrowserWindow } from 'electron'
 import type { InstalledAddon, TorrentioConfig } from '@shared/types'
-import { parseTorrentioKey, parseTorrentioUrl, TORRENTIO_ORIGIN } from './config'
+import { parseTorrentioKey, parseTorrentioUrl, TORRENTIO_ORIGIN } from '@core/torrentio/config'
 
 export function openTorrentioConfigurator(save: (config: TorrentioConfig) => Promise<InstalledAddon>, onKey?: (key: string) => Promise<void>): Promise<InstalledAddon | null> {
   const parent = BrowserWindow.getFocusedWindow() ?? undefined

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS } from '@shared/types'
-import { redactWith } from '../../redact'
+import { redactWith } from '@core/redact'
 import { createWp1Module, publicAddon } from './wp1'
 
 it('connects private addon storage, IPC paging and the player library', async () => {

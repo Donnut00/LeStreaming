@@ -1,12 +1,13 @@
 {
   "name": "lestreaming",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "LeStreaming — Desktop media streaming app",
   "private": true,
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "build:admin": "tsc --noEmit -p src/admin/tsconfig.json && vite build --config vite.admin.config.ts",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
