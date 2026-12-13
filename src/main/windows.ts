@@ -9,6 +9,10 @@ export function createMainWindow(): BrowserWindow {
     minHeight: 640,
     show: false,
     frame: true,
+    ...(process.platform === 'win32' ? {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { color: '#0b0b0f', symbolColor: '#ffffff', height: 32 }
+    } : {}),
     // A translucent compositor lets the mpv child show through the page, without
     // transparent:true (which disables native resize and fullscreen on Windows).
     // shortcut: validated on Windows 11; revisit the host if older Windows needs a fallback.
