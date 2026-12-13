@@ -111,7 +111,7 @@ export function NavShell(): JSX.Element {
         className="flex-1 overflow-y-auto"
       >
         <header
-          className={`sticky top-0 z-40 h-16 transition-[background-color,border-color] duration-150 ease-out ${
+          className={`nav-header sticky top-0 z-40 h-16 transition-[background-color,border-color] duration-150 ease-out ${
             transparentTop
               ? 'border-b border-transparent bg-gradient-to-b from-black/80 via-black/45 to-transparent'
               : 'border-b border-line bg-canvas'

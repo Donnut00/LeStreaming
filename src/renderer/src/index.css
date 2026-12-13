@@ -95,6 +95,22 @@ body:has(.player-overlay) {
   overflow: hidden;
 }
 
+/* Electron keeps the overlay geometry in fullscreen; remove the strip explicitly. */
+.app-frame { --titlebar-height: env(titlebar-area-height, 0px); }
+.app-frame[data-fullscreen='true'] { --titlebar-height: 0px; }
+.titlebar-drag {
+  height: var(--titlebar-height);
+  width: env(titlebar-area-width, 100%);
+  background: #0b0b0f;
+  -webkit-app-region: drag;
+}
+.app-frame[data-playing='true'] .titlebar-drag { background: transparent; }
+.app-frame .h-screen { height: calc(100vh - var(--titlebar-height)); }
+.app-frame .min-h-screen { min-height: calc(100vh - var(--titlebar-height)); }
+.app-frame .player-overlay { height: calc(100dvh - var(--titlebar-height)); }
+.nav-header { -webkit-app-region: drag; }
+.nav-header :is(a, button, input, select, textarea) { -webkit-app-region: no-drag; }
+
 @layer components {
   /* Full-width fluid layout (Netflix-like): no centred max-width column, one fluid gutter everywhere. */
   .app-container {

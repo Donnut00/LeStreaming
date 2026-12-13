@@ -35,13 +35,16 @@ export function App(): JSX.Element {
 
   return (
     <ErrorBoundary>
-      <AuthGate>
-        <HashRouter>
-          {/* Hide without unmounting: the route and scroll stay where the user left them. */}
-          <div hidden={playing}><Catalog /></div>
-          {playing && <PlayerOverlay state={playerState} />}
-        </HashRouter>
-      </AuthGate>
+      <div className="app-frame" data-fullscreen={playing && playerState.fullscreen} data-playing={playing}>
+        <div className="titlebar-drag" aria-hidden="true" />
+        <AuthGate>
+          <HashRouter>
+            {/* Hide without unmounting: the route and scroll stay where the user left them. */}
+            <div hidden={playing}><Catalog /></div>
+            {playing && <PlayerOverlay state={playerState} />}
+          </HashRouter>
+        </AuthGate>
+      </div>
     </ErrorBoundary>
   )
 }
