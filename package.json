@@ -1,6 +1,6 @@
 {
   "name": "lestreaming",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "LeStreaming — Desktop media streaming app",
   "private": true,
   "main": "./out/main/index.js",
