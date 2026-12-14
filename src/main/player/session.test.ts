@@ -1,10 +1,11 @@
 import { EventEmitter } from 'node:events'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type PlayRequest } from '@shared/types'
 
 const h = vi.hoisted(() => ({
   pipe: null as unknown, props: {} as Record<string, unknown>, cmds: [] as unknown[][],
-  start: vi.fn(), kill: vi.fn()
+  start: vi.fn(), kill: vi.fn(),
+  onDrop: null as null | (() => Promise<void>)
 }))
 
 class FakeWindow extends EventEmitter {
@@ -31,9 +32,9 @@ vi.mock('./mpvIpc', async () => {
       async connect(): Promise<void> {}
       isConnected(): boolean { return true }
       async observeProperty(): Promise<void> {}
-      async setProperty(): Promise<void> {}
-      async getProperty<T = unknown>(name: string): Promise<T> { return h.props[name] as T }
-      async command(c: unknown[]): Promise<void> { h.cmds.push(c) }
+      async setProperty(n: string, v: unknown): Promise<void> { h.cmds.push(['set_property', n, v]) }
+      async getProperty<T = unknown>(name: string): Promise<T> { h.cmds.push(['get_property', name]); if (h.props[name] instanceof Error) throw h.props[name]; return h.props[name] as T }
+      async command(c: unknown[]): Promise<void> { h.cmds.push(c); if (c[0] === 'drop-buffers') await h.onDrop?.() }
       close(): void {}
     }
   }
@@ -51,6 +52,8 @@ vi.mock('./mpvProcess', async (importActual) => {
 })
 
 import { createPlayerSessionManager } from './session'
+
+beforeEach(() => { h.onDrop = null })
 
 it('close() during the previous file save does not resurrect a loading state (N03)', async () => {
   let release!: () => void
@@ -144,19 +147,86 @@ it('reconciles state out of loading after IPC reconnect when file is already pla
   await session.close()
 })
 
-it('seeks in place after switching to a subtitle or audio track, not when turning subtitles off', async () => {
+const seekReq: PlayRequest = { metaId: 'tt1', videoId: 'tt1', type: 'movie', title: 'Fixture', stream: { addonName: 'x', title: 'x', url: 'https://fixture.invalid/media', resolution: '2160p', hdr: null, remux: true, cached: true, languages: [] } }
+const openSession = async () => {
   const settingsStore = { get: () => DEFAULT_SETTINGS, update: () => DEFAULT_SETTINGS, flush: async () => {} } as never
   const session = createPlayerSessionManager({ settingsStore, library: { saveProgress: async () => {} } as never, trakt: { scrobble: async () => {} } as never, getMainWindow: () => new FakeWindow() as never, emit: () => {} })
-  await session.open({ metaId: 'tt1', videoId: 'tt1', type: 'movie', title: 'Fixture', stream: { addonName: 'x', title: 'x', url: 'https://fixture.invalid/media', resolution: '2160p', hdr: null, remux: true, cached: true, languages: [] } })
+  await session.open(seekReq)
+  return session
+}
+
+it('drops buffers then seeks in place after switching to an embedded subtitle or audio track, not when turning subtitles off', async () => {
+  const session = await openSession()
   h.props['time-pos'] = 4833.4
   h.cmds.length = 0
   await session.command({ type: 'setSubTrack', sid: 7 })
   await session.command({ type: 'setAudioTrack', aid: 2 })
   await session.command({ type: 'setSubTrack', sid: null })
-  expect(h.cmds).toEqual([['seek', 4833.4, 'absolute+exact'], ['seek', 4833.4, 'absolute+exact']])
+  expect(h.cmds).toEqual([
+    ['set_property', 'sid', 7], ['get_property', 'time-pos'], ['drop-buffers'], ['seek', 4833.4, 'absolute+exact'],
+    ['set_property', 'aid', 2], ['get_property', 'time-pos'], ['drop-buffers'], ['seek', 4833.4, 'absolute+exact'],
+    ['set_property', 'sid', 'no']
+  ])
   h.props['time-pos'] = undefined
+  h.cmds.length = 0
   await session.command({ type: 'setSubTrack', sid: 3 })
-  expect(h.cmds).toHaveLength(2)
+  expect(h.cmds).toEqual([['set_property', 'sid', 3], ['get_property', 'time-pos']])
+  await session.close()
+})
+
+it('still seeks when drop-buffers rejects', async () => {
+  const session = await openSession()
+  h.props['time-pos'] = 5
+  h.onDrop = async () => { throw new Error('unsupported') }
+  h.cmds.length = 0
+  await session.command({ type: 'setAudioTrack', aid: 2 })
+  expect(h.cmds).toEqual([['set_property', 'aid', 2], ['get_property', 'time-pos'], ['drop-buffers'], ['seek', 5, 'absolute+exact']])
+  await session.close()
+})
+
+it('skips the stale reload seek when the user seeks during drop-buffers', async () => {
+  const session = await openSession()
+  h.props['time-pos'] = 5
+  let release!: () => void
+  h.onDrop = () => new Promise<void>((r) => { release = r })
+  h.cmds.length = 0
+  const pending = session.command({ type: 'setAudioTrack', aid: 2 })
+  await vi.waitFor(() => expect(h.cmds).toContainEqual(['drop-buffers']))
+  await session.command({ type: 'seek', positionSec: 99 })
+  release()
+  await pending
+  expect(h.cmds).toEqual([['set_property', 'aid', 2], ['get_property', 'time-pos'], ['drop-buffers'], ['seek', 99, 'absolute']])
+  await session.close()
+})
+
+it('does not reload for aid null, a non-finite time-pos or a failing time-pos read', async () => {
+  const session = await openSession()
+  h.props['time-pos'] = 5
+  h.cmds.length = 0
+  await session.command({ type: 'setAudioTrack', aid: null })
+  expect(h.cmds).toEqual([['set_property', 'aid', 'no']])
+  for (const bad of [NaN, new Error('boom')]) {
+    h.props['time-pos'] = bad
+    h.cmds.length = 0
+    await session.command({ type: 'setAudioTrack', aid: 2 })
+    expect(h.cmds).toEqual([['set_property', 'aid', 2], ['get_property', 'time-pos']])
+  }
+  await session.close()
+})
+
+it('skips drop-buffers and seek for an external subtitle but not for an embedded one', async () => {
+  const session = await openSession()
+  ;(h.pipe as EventEmitter).emit('property-change', { name: 'track-list', data: [
+    { id: 1, type: 'sub', external: false },
+    { id: 2, type: 'sub', external: true, 'external-filename': 'https://subs.example/en.srt' }
+  ] })
+  h.props['time-pos'] = 10
+  h.cmds.length = 0
+  await session.command({ type: 'setSubTrack', sid: 2 })
+  expect(h.cmds).toEqual([['set_property', 'sid', 2]])
+  h.cmds.length = 0
+  await session.command({ type: 'setSubTrack', sid: 1 })
+  expect(h.cmds).toEqual([['set_property', 'sid', 1], ['get_property', 'time-pos'], ['drop-buffers'], ['seek', 10, 'absolute+exact']])
   await session.close()
 })
 

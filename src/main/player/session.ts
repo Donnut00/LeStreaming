@@ -106,6 +106,7 @@ function log(...parts: unknown[]): void {
 export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessionManager {
   let pipeCounter = 0
   let sessionSeq = 0
+  let seekSeq = 0
   let closeEpoch = 0
   let currentRequest: PlayRequest | null = null
   let playbackWindow: BrowserWindow | null = null
@@ -682,9 +683,18 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
 
   // A newly selected embedded track has no packets in the demuxer cache; mpv's own refresh
   // re-reads from far back (slow on a 4K remux over the network), so seek in place to read fresh data now.
-  const reloadAtCurrentPosition = async (ipc: MpvIpcClient): Promise<void> => {
+  // drop-buffers first: the seekable RAM cache has no packets of the new track, so a plain seek would stay inside it.
+  // shortcut: drop-buffers is marked "might be changed or removed" in mpv input.rst; switch to loadfile reload if removed.
+  const reloadAtCurrentPosition = async (ipc: MpvIpcClient, seq: number, sSeq: number): Promise<void> => {
+    const stale = (): boolean => sessionSeq !== seq || seekSeq !== sSeq
+    if (stale()) return
     const pos = await ipc.getProperty<number>('time-pos').catch(() => null)
-    if (typeof pos === 'number' && Number.isFinite(pos)) await ipc.command(['seek', pos, 'absolute+exact'])
+    if (typeof pos === 'number' && Number.isFinite(pos)) {
+      if (stale()) return
+      await ipc.command(['drop-buffers']).catch((e) => log('drop-buffers failed, seeking anyway:', String(e)))
+      if (stale()) return
+      await ipc.command(['seek', Math.max(0, pos), 'absolute+exact'])
+    }
   }
 
   const command = async (cmd: PlayerCommand): Promise<void> => {
@@ -715,9 +725,11 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
         await ipc.setProperty('pause', cmd.paused)
         break
       case 'seek':
+        seekSeq++
         await ipc.command(['seek', Math.max(0, cmd.positionSec), 'absolute'])
         break
       case 'seekRelative':
+        seekSeq++
         await ipc.command(['seek', cmd.deltaSec, 'relative'])
         break
       case 'setVolume': {
@@ -732,14 +744,22 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
         pendingPrefs.muted = cmd.muted
         prefsDebouncer.schedule()
         break
-      case 'setAudioTrack':
+      case 'setAudioTrack': {
+        const seq = sessionSeq
+        const sSeq = seekSeq
         await ipc.setProperty('aid', cmd.aid === null ? 'no' : cmd.aid)
-        if (cmd.aid !== null) await reloadAtCurrentPosition(ipc)
+        if (cmd.aid !== null) await reloadAtCurrentPosition(ipc, seq, sSeq)
         break
-      case 'setSubTrack':
+      }
+      case 'setSubTrack': {
+        const seq = sessionSeq
+        const sSeq = seekSeq
         await ipc.setProperty('sid', cmd.sid === null ? 'no' : cmd.sid)
-        if (cmd.sid !== null) await reloadAtCurrentPosition(ipc)
+        // external subs are fetched whole, nothing to re-read from the demuxer
+        const isExternal = cmd.sid !== null && state.subTracks.some((t) => t.id === cmd.sid && t.external)
+        if (cmd.sid !== null && !isExternal) await reloadAtCurrentPosition(ipc, seq, sSeq)
         break
+      }
       case 'addExternalSub': {
         if (!isHttpUrl(cmd.url)) {
           log('addExternalSub rejected: not an http(s) URL')
