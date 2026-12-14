@@ -1,0 +1,67 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check tag matches package.json version
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:TAG -ne "v$pkgVersion") {
+            throw "Tag $env:TAG does not match package.json version v$pkgVersion"
+          }
+          "VERSION=$pkgVersion" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - run: npm ci
+
+      - run: npm run typecheck
+      - run: npm test
+
+      - run: npm run fetch-mpv
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # latest.yml is generated from the git origin (github) even with --publish never
+      - run: npm run build
+      - run: npx electron-builder --win nsis --publish never
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $ver = $env:VERSION
+          $assets = @(
+            "dist/LeStreaming-Setup-$ver.exe",
+            "dist/LeStreaming-Setup-$ver.exe.blockmap",
+            "dist/latest.yml"
+          )
+          foreach ($a in $assets) {
+            if (-not (Test-Path $a)) { throw "Missing artifact: $a" }
+          }
+          gh release create $env:TAG @assets --title "LeStreaming $ver" --generate-notes --draft
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          gh release edit $env:TAG --draft=false
+          if ($LASTEXITCODE -ne 0) { throw "gh release publish failed" }

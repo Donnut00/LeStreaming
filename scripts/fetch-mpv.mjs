@@ -42,8 +42,14 @@ async function main() {
   }
 
   console.log(`[fetch-mpv] Querying ${RELEASE_API}...`)
+  // Token only for api.github.com (rate limit); never sent to the asset download (redirects to S3/Azure)
+  const token = process.env.GITHUB_TOKEN?.trim() || process.env.GH_TOKEN?.trim()
   const relRes = await fetchWithRetry(RELEASE_API, {
-    headers: { 'User-Agent': 'LeStreaming-fetch-mpv', Accept: 'application/vnd.github+json' }
+    headers: {
+      'User-Agent': 'LeStreaming-fetch-mpv',
+      Accept: 'application/vnd.github+json',
+      ...(token && { Authorization: `Bearer ${token}` })
+    }
   })
   const release = await relRes.json()
   const assets = Array.isArray(release.assets) ? release.assets : []
