@@ -84,11 +84,17 @@ function ContextMenuPopup({ state, onClose }: { state: OpenState; onClose: () =>
     const el = ref.current
     if (!el) return
     const margin = 8
-    const { width, height } = el.getBoundingClientRect()
-    setPos({
-      left: Math.max(margin, Math.min(state.x, window.innerWidth - width - margin)),
-      top: Math.max(margin, Math.min(state.y, window.innerHeight - height - margin))
-    })
+    const clampPos = (): void => {
+      const { width, height } = el.getBoundingClientRect()
+      const left = Math.max(margin, Math.min(state.x, window.innerWidth - width - margin))
+      const top = Math.max(margin, Math.min(state.y, window.innerHeight - height - margin))
+      setPos((prev) => (prev.left === left && prev.top === top ? prev : { left, top }))
+    }
+    clampPos()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(clampPos)
+    ro.observe(el)
+    return () => ro.disconnect()
   }, [state.x, state.y])
 
   useEffect(() => {
@@ -151,7 +157,7 @@ function ContextMenuPopup({ state, onClose }: { state: OpenState; onClose: () =>
     <div
       ref={ref}
       role="menu"
-      className="fixed z-[70] min-w-[15rem] max-w-[20rem] animate-fade-in overflow-hidden rounded-lg border border-line-strong bg-elevated py-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.6)]"
+      className="fixed z-[70] min-w-[15rem] max-w-[20rem] animate-fade-in max-h-[calc(100vh-16px)] overflow-y-auto overflow-x-hidden rounded-lg border border-line-strong bg-elevated py-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.6)]"
       style={{ left: pos.left, top: pos.top }}
       onContextMenu={(e) => e.preventDefault()}
     >

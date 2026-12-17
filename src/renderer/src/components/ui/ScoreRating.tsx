@@ -1,12 +1,12 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { Star } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import { DEFAULT_SCORE, MAX_SCORE, MIN_SCORE, SCORE_STEP } from '@shared/ratingScore'
 import type { RatingScore } from '@shared/types'
-import { clampScore, formatScore, scoreForKey, stepScore } from '../../lib/ratings'
+import { clampScore, formatScore, scoreForKey, startHoldRepeat, stepScore } from '../../lib/ratings'
 import './scoreRating.css'
 
-const stepButton = 'min-h-[44px] min-w-[44px] touch-manipulation whitespace-nowrap rounded-lg border border-line-strong px-1.5 text-sm font-semibold tabular-nums text-ink-primary hover:bg-panel-hover disabled:opacity-50'
+const stepButton = 'min-h-[44px] min-w-[44px] select-none touch-manipulation whitespace-nowrap rounded-lg border border-line-strong px-1.5 text-sm font-semibold tabular-nums text-ink-primary hover:bg-panel-hover aria-disabled:opacity-40 aria-disabled:cursor-not-allowed'
 
 export function ScoreRating({ value, label, onSave, onRemove, onDirtyChange, compact = false, busy = false }: {
   value: RatingScore | null
@@ -20,7 +20,71 @@ export function ScoreRating({ value, label, onSave, onRemove, onDirtyChange, com
   const normalizedValue = value !== null ? clampScore(value) : null
   const initial = normalizedValue ?? DEFAULT_SCORE
   const [draft, setDraft] = useState<RatingScore>(initial)
-  useEffect(() => setDraft(normalizedValue ?? DEFAULT_SCORE), [normalizedValue])
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+  const stopRepeatRef = useRef<(() => void) | null>(null)
+  const ignoreNextClickRef = useRef(false)
+  const clearIgnoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const stopRepeat = useCallback((scheduleClickReset: boolean) => {
+    stopRepeatRef.current?.()
+    stopRepeatRef.current = null
+    if (scheduleClickReset && ignoreNextClickRef.current) {
+      if (clearIgnoreTimerRef.current !== null) clearTimeout(clearIgnoreTimerRef.current)
+      clearIgnoreTimerRef.current = setTimeout(() => {
+        ignoreNextClickRef.current = false
+        clearIgnoreTimerRef.current = null
+      }, 0)
+    }
+  }, [])
+  useEffect(() => () => {
+    stopRepeat(false)
+    if (clearIgnoreTimerRef.current !== null) clearTimeout(clearIgnoreTimerRef.current)
+  }, [stopRepeat])
+  useEffect(() => { if (busy) stopRepeat(true) }, [busy, stopRepeat])
+
+  const applyStep = (dir: -1 | 1): boolean => {
+    const next = stepScore(draftRef.current, dir)
+    if (next === draftRef.current) return false
+    draftRef.current = next
+    setDraft(next)
+    return dir < 0 ? next > MIN_SCORE : next < MAX_SCORE
+  }
+  const startHold = (dir: -1 | 1, e: PointerEvent<HTMLButtonElement>): void => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    if (busy || (dir < 0 ? draftRef.current <= MIN_SCORE : draftRef.current >= MAX_SCORE)) return
+    stopRepeat(false)
+    if (clearIgnoreTimerRef.current !== null) clearTimeout(clearIgnoreTimerRef.current)
+    clearIgnoreTimerRef.current = null
+    ignoreNextClickRef.current = true
+    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* capture may be unavailable */ }
+    const onEnd = (): void => stopRepeat(true)
+    window.addEventListener('pointerup', onEnd)
+    window.addEventListener('pointercancel', onEnd)
+    window.addEventListener('blur', onEnd)
+    const stopTimer = startHoldRepeat(() => applyStep(dir))
+    stopRepeatRef.current = () => {
+      stopTimer()
+      window.removeEventListener('pointerup', onEnd)
+      window.removeEventListener('pointercancel', onEnd)
+      window.removeEventListener('blur', onEnd)
+    }
+  }
+  const handleStepClick = (dir: -1 | 1): void => {
+    if (ignoreNextClickRef.current) {
+      ignoreNextClickRef.current = false
+      if (clearIgnoreTimerRef.current !== null) clearTimeout(clearIgnoreTimerRef.current)
+      clearIgnoreTimerRef.current = null
+      return
+    }
+    if (busy || (dir < 0 ? draftRef.current <= MIN_SCORE : draftRef.current >= MAX_SCORE)) return
+    applyStep(dir)
+  }
+  useEffect(() => {
+    stopRepeat(true)
+    const next = normalizedValue ?? DEFAULT_SCORE
+    draftRef.current = next
+    setDraft(next)
+  }, [normalizedValue, stopRepeat])
   const dirty = draft !== initial
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -38,7 +102,8 @@ export function ScoreRating({ value, label, onSave, onRemove, onDirtyChange, com
         {value === null && <span className="text-sm text-ink-muted">{it.ratings.unrated}</span>}
       </div>
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
-        <button type="button" className={stepButton} aria-label={it.ratings.decrease} disabled={busy || draft === MIN_SCORE} onClick={() => setDraft((score) => stepScore(score, -1))}>−0,01</button>
+        {/* Keep focus at score limits and while busy so ContextMenu does not close on focusout. */}
+        <button type="button" className={stepButton} aria-label={it.ratings.decrease} aria-disabled={busy || draft === MIN_SCORE} onPointerDown={(e) => startHold(-1, e)} onPointerUp={() => stopRepeat(true)} onPointerCancel={() => stopRepeat(true)} onLostPointerCapture={() => stopRepeat(true)} onBlur={() => stopRepeat(true)} onClick={() => handleStepClick(-1)}>−0,01</button>
         <input
           type="range"
           name="score"
@@ -48,11 +113,12 @@ export function ScoreRating({ value, label, onSave, onRemove, onDirtyChange, com
           max={MAX_SCORE}
           step={SCORE_STEP}
           value={draft}
-          disabled={busy}
-          className="score-rating-range min-w-0 rounded-lg"
+          aria-disabled={busy}
+          className="score-rating-range min-w-0 rounded-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           style={{ '--score-fill': fill } as CSSProperties}
-          onChange={(event) => setDraft(clampScore(event.currentTarget.valueAsNumber))}
+          onChange={(event) => { if (!busy) setDraft(clampScore(event.currentTarget.valueAsNumber)) }}
           onKeyDown={(event) => {
+            if (busy) return
             const next = scoreForKey(draft, event.key)
             if (next === undefined) return
             event.preventDefault()
@@ -60,7 +126,7 @@ export function ScoreRating({ value, label, onSave, onRemove, onDirtyChange, com
             setDraft(next)
           }}
         />
-        <button type="button" className={stepButton} aria-label={it.ratings.increase} disabled={busy || draft === MAX_SCORE} onClick={() => setDraft((score) => stepScore(score, 1))}>+0,01</button>
+        <button type="button" className={stepButton} aria-label={it.ratings.increase} aria-disabled={busy || draft === MAX_SCORE} onPointerDown={(e) => startHold(1, e)} onPointerUp={() => stopRepeat(true)} onPointerCancel={() => stopRepeat(true)} onLostPointerCapture={() => stopRepeat(true)} onBlur={() => stopRepeat(true)} onClick={() => handleStepClick(1)}>+0,01</button>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
         <button
@@ -72,7 +138,7 @@ export function ScoreRating({ value, label, onSave, onRemove, onDirtyChange, com
           {busy ? it.ratings.saving : it.ratings.save}
         </button>
         {onRemove && value !== null && (
-          <button type="button" className="min-h-[44px] touch-manipulation rounded-lg px-3 text-sm font-semibold text-ink-muted hover:bg-panel-hover hover:text-ink-primary disabled:opacity-50" disabled={busy} onClick={onRemove}>
+          <button type="button" className="min-h-[44px] touch-manipulation rounded-lg px-3 text-sm font-semibold text-ink-muted hover:bg-panel-hover hover:text-ink-primary aria-disabled:opacity-40 aria-disabled:cursor-not-allowed" aria-disabled={busy} onClick={() => { if (!busy) onRemove() }}>
             {it.ratings.remove}
           </button>
         )}

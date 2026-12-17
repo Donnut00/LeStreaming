@@ -11,7 +11,7 @@ import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Skeleton } from '../../components/ui/Skeleton'
 
-export function WatchedTab({ scoresById }: { scoresById: ReadonlyMap<string, RatingScore> }): JSX.Element {
+export function WatchedTab({ scoresById, ratingsLoaded }: { scoresById: ReadonlyMap<string, RatingScore>; ratingsLoaded: boolean }): JSX.Element {
   const navigate = useNavigate()
   const q = useAsync(() => api().libraryGetHistory(), [], ['library:changed'])
   const titles = useMemo(() => groupHistory(q.data ?? []), [q.data])
@@ -53,14 +53,14 @@ export function WatchedTab({ scoresById }: { scoresById: ReadonlyMap<string, Rat
       )}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-x-5 gap-y-7">
         {titles.map((t) => {
-          const score = scoresById.get(t.metaId)
           return (
             <div key={t.metaId} className="min-w-0 [content-visibility:auto] [contain-intrinsic-size:auto_18rem]">
               <PosterCard
                 className="w-full"
                 meta={{ id: t.metaId, type: t.type, name: t.title, poster: t.poster }}
                 watched
-                score={score ?? null}
+                contextMenu
+                score={ratingsLoaded ? (scoresById.get(t.metaId) ?? null) : undefined}
                 sublabel={t.type === 'series' ? it.library.episodesSeen(t.episodesWatched) : it.library.movieSeen}
               />
             </div>

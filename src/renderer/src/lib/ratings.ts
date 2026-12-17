@@ -8,6 +8,31 @@ export const formatScore = (score: RatingScore): string => scoreFormat.format(sc
 export const clampScore = (score: number): RatingScore => roundRatingScore(Math.max(MIN_SCORE, Math.min(MAX_SCORE, score)))
 export const stepScore = (score: RatingScore, steps: number): RatingScore => clampScore(score + steps * SCORE_STEP)
 
+export const HOLD_INITIAL_DELAY_MS = 320
+export const HOLD_SLOW_INTERVAL_MS = 65
+export const HOLD_FAST_INTERVAL_MS = 30
+export const HOLD_ACCEL_AFTER_TICKS = 12
+
+export function startHoldRepeat(onTick: () => boolean | void): () => void {
+  if (onTick() === false) return () => {}
+  let stopped = false
+  let ticks = 0
+  let timer: ReturnType<typeof globalThis.setTimeout> | null = null
+  const stop = (): void => {
+    stopped = true
+    if (timer !== null) globalThis.clearTimeout(timer)
+    timer = null
+  }
+  const repeat = (): void => {
+    ticks++
+    const more = onTick()
+    if (stopped || more === false) return stop()
+    timer = globalThis.setTimeout(repeat, ticks >= HOLD_ACCEL_AFTER_TICKS ? HOLD_FAST_INTERVAL_MS : HOLD_SLOW_INTERVAL_MS)
+  }
+  timer = globalThis.setTimeout(repeat, HOLD_INITIAL_DELAY_MS)
+  return stop
+}
+
 export function scoreForKey(score: RatingScore, key: string): RatingScore | undefined {
   switch (key) {
     case 'ArrowRight': case 'ArrowUp': return stepScore(score, 1)

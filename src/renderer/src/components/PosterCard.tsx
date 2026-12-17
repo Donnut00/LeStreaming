@@ -8,14 +8,13 @@ import { Skeleton } from './ui/Skeleton'
 import { useLibraryStatus } from '../store/libraryStatus'
 import { useCardMenu } from './useCardMenu'
 import { RatingBadge } from './ui/ScoreRating'
-import { shouldInterceptPrimaryClick, useQuickRating } from './QuickRatingPopover'
 
 interface Props {
   meta: Pick<MetaPreview, 'id' | 'type' | 'name' | 'poster' | 'year'>
   /** 0..100: shows a progress bar over the poster. */
   progress?: number
   watched?: boolean
-  /** Known title score: shown under the card and used to prefill the quick-rating popover. */
+  /** Known title score: shown under the card and passed to the card menu rating. */
   score?: RatingScore | null
   /** Small line under the title, e.g. "S2 E3". */
   sublabel?: string
@@ -42,26 +41,18 @@ export function PosterCard({
   onOpen
 }: Props): JSX.Element {
   const [broken, setBroken] = useState(false)
-  const menu = useCardMenu(meta, contextMenu, onOpen)
   const status = useLibraryStatus(watched === undefined && meta.type === 'movie' ? meta.id : undefined)
   const isWatched = watched ?? (meta.type === 'movie' && Boolean(status?.watched))
+  const menu = useCardMenu(meta, contextMenu, onOpen, { watched, score })
   const showImage = !!meta.poster && !broken
   const detailTo = `/detail/${meta.type}/${encodeURIComponent(meta.id)}`
   const linkState = autoplayVideoId ? { autoplayVideoId, autoplayResumeSec } : undefined
-  const quickRating = useQuickRating({ meta, detailTo, linkState, onOpen })
   return (
     <>
     <Link
       to={detailTo}
       state={linkState}
-      onClick={(e) => {
-        if (isWatched && shouldInterceptPrimaryClick(e)) {
-          e.preventDefault()
-          quickRating.open(e.currentTarget)
-          return
-        }
-        onOpen?.()
-      }}
+      onClick={onOpen}
       draggable={false}
       className={`group relative block shrink-0 rounded-lg ${className}`}
       title={meta.name}
@@ -113,7 +104,6 @@ export function PosterCard({
       </div>
     </Link>
     {menu.popup}
-    {quickRating.popup}
     </>
   )
 }

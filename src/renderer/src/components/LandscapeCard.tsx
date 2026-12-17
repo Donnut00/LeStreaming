@@ -7,7 +7,6 @@ import { ProgressBar } from './ui/ProgressBar'
 import { Skeleton } from './ui/Skeleton'
 import { useLibraryStatus } from '../store/libraryStatus'
 import { useCardMenu } from './useCardMenu'
-import { shouldInterceptPrimaryClick, useQuickRating } from './QuickRatingPopover'
 
 interface Props {
   meta: Pick<MetaPreview, 'id' | 'type' | 'name' | 'poster' | 'background' | 'year'>
@@ -33,26 +32,19 @@ export function LandscapeCard({
   contextMenu = false
 }: Props): JSX.Element {
   const [broken, setBroken] = useState(false)
-  const menu = useCardMenu(meta, contextMenu)
   const status = useLibraryStatus(watched === undefined && meta.type === 'movie' ? meta.id : undefined)
   const isWatched = watched ?? (meta.type === 'movie' && Boolean(status?.watched))
+  const menu = useCardMenu(meta, contextMenu, undefined, { watched })
   const imgSrc = backdrop ?? meta.background ?? meta.poster
   const showImage = !!imgSrc && !broken
   const detailTo = `/detail/${meta.type}/${encodeURIComponent(meta.id)}`
   const linkState = autoplayVideoId ? { autoplayVideoId, autoplayResumeSec } : undefined
-  const quickRating = useQuickRating({ meta, detailTo, linkState })
 
   return (
     <>
     <Link
       to={detailTo}
       state={linkState}
-      onClick={(e) => {
-        if (isWatched && shouldInterceptPrimaryClick(e)) {
-          e.preventDefault()
-          quickRating.open(e.currentTarget)
-        }
-      }}
       draggable={false}
       className={`group relative block shrink-0 rounded-lg ${className}`}
       title={meta.name}
@@ -107,7 +99,6 @@ export function LandscapeCard({
       </div>
     </Link>
     {menu.popup}
-    {quickRating.popup}
     </>
   )
 }

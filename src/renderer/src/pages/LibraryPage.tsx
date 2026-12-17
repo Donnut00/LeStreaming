@@ -51,7 +51,7 @@ export function LibraryPage(): JSX.Element {
       >
         {tab === 'watching' && <ContinueWatchingTab scoresById={scoresById} />}
         {tab === 'later' && <WatchLaterTab scoresById={scoresById} />}
-        {tab === 'watched' && <WatchedTab scoresById={scoresById} />}
+        {tab === 'watched' && <WatchedTab scoresById={scoresById} ratingsLoaded={q.data != null && !q.error} />}
       </div>
     </div>
   )

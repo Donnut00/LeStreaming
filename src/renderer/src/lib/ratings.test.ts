@@ -1,7 +1,74 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { LeApi } from '@shared/ipc'
 import type { Rating } from '@shared/types'
-import { clampScore, formatScore, isRatingActive, playerRatingInput, ratingPromptVisible, ratedTitles, saveRating, scoreForKey, stepRatingAutoplay, stepScore } from './ratings'
+import { clampScore, formatScore, isRatingActive, playerRatingInput, ratingPromptVisible, ratedTitles, saveRating, scoreForKey, stepRatingAutoplay, stepScore, HOLD_ACCEL_AFTER_TICKS, HOLD_FAST_INTERVAL_MS, HOLD_INITIAL_DELAY_MS, HOLD_SLOW_INTERVAL_MS, startHoldRepeat } from './ratings'
+
+describe('hold repeat', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('steps immediately, waits, then accelerates after the slow ticks', () => {
+    vi.useFakeTimers()
+    const tick = vi.fn()
+    const stop = startHoldRepeat(tick)
+    expect(tick).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(HOLD_INITIAL_DELAY_MS - 1)
+    expect(tick).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1)
+    expect(tick).toHaveBeenCalledTimes(2)
+    for (let i = 1; i < HOLD_ACCEL_AFTER_TICKS; i++) {
+      vi.advanceTimersByTime(HOLD_SLOW_INTERVAL_MS - 1)
+      expect(tick).toHaveBeenCalledTimes(i + 1)
+      vi.advanceTimersByTime(1)
+      expect(tick).toHaveBeenCalledTimes(i + 2)
+    }
+    vi.advanceTimersByTime(HOLD_FAST_INTERVAL_MS - 1)
+    expect(tick).toHaveBeenCalledTimes(HOLD_ACCEL_AFTER_TICKS + 1)
+    vi.advanceTimersByTime(1)
+    expect(tick).toHaveBeenCalledTimes(HOLD_ACCEL_AFTER_TICKS + 2)
+    stop()
+  })
+
+  it('stops without scheduling when the immediate tick returns false', () => {
+    vi.useFakeTimers()
+    const tick = vi.fn(() => false)
+    startHoldRepeat(tick)()
+    expect(vi.getTimerCount()).toBe(0)
+    vi.runAllTimers()
+    expect(tick).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops automatically when a repeated tick returns false', () => {
+    vi.useFakeTimers()
+    const tick = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false)
+    startHoldRepeat(tick)
+    vi.advanceTimersByTime(HOLD_INITIAL_DELAY_MS)
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(10000)
+    expect(tick).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops when stop() is called from inside onTick, also in the fast stage', () => {
+    vi.useFakeTimers()
+    let stop = (): void => {}
+    let calls = 0
+    const tick = vi.fn(() => { if (++calls === HOLD_ACCEL_AFTER_TICKS + 3) stop() })
+    stop = startHoldRepeat(tick)
+    vi.advanceTimersByTime(HOLD_INITIAL_DELAY_MS + HOLD_SLOW_INTERVAL_MS * HOLD_ACCEL_AFTER_TICKS + HOLD_FAST_INTERVAL_MS * 10)
+    expect(tick).toHaveBeenCalledTimes(HOLD_ACCEL_AFTER_TICKS + 3)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stops immediately and idempotently', () => {
+    vi.useFakeTimers()
+    const tick = vi.fn()
+    const stop = startHoldRepeat(tick)
+    stop()
+    stop()
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(10000)
+    expect(tick).toHaveBeenCalledTimes(1)
+  })
+})
 
 const movie = { metaId: 'tt001', type: 'movie', title: 'Film', videoId: 'tt001' } as const
 const series = { ...movie, type: 'series', videoId: 'tt001:2:3', episode: { season: 2, episode: 3 } } as const
