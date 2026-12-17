@@ -771,7 +771,6 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
         }
         if (cmd.aid !== null) {
           await reloadAtCurrentPosition(ipc, seq, sSeq)
-          void syncActiveTracks(ipc, seq)
         }
         break
       }
@@ -788,7 +787,6 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
         const isExternal = cmd.sid !== null && state.subTracks.some((t) => t.id === cmd.sid && t.external)
         if (cmd.sid !== null && !isExternal) {
           await reloadAtCurrentPosition(ipc, seq, sSeq)
-          void syncActiveTracks(ipc, seq)
         }
         break
       }

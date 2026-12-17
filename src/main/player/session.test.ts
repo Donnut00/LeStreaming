@@ -287,3 +287,32 @@ it('kills mpv immediately and saves confirmed progress when the main window clos
     progress: expect.objectContaining({ positionSec: 22, durationSec: 100 })
   }))
 })
+
+it('setAudioTrack/setSubTrack update selectedAid/selectedSid immediately without a property-change from mpv', async () => {
+  const session = await openSession()
+  h.props['time-pos'] = undefined
+  await session.command({ type: 'setAudioTrack', aid: 4 })
+  await session.command({ type: 'setSubTrack', sid: 6 })
+  expect(session.getState()).toMatchObject({ selectedAid: 4, selectedSid: 6 })
+  await session.close()
+})
+
+it('file-loaded syncs aid/sid from mpv, but a slow sync is discarded after a newer setAudioTrack', async () => {
+  h.props = {}
+  let session = await openSession()
+  h.props = { 'track-list': [], aid: 1, sid: 2 }
+  ;(h.pipe as EventEmitter).emit('file-loaded')
+  await vi.waitFor(() => expect(session.getState()).toMatchObject({ selectedAid: 1, selectedSid: 2 }))
+  await session.close()
+
+  session = await openSession()
+  let release!: (v: number) => void
+  h.props = { 'track-list': [], aid: new Promise<number>((r) => { release = r }), sid: 2 }
+  ;(h.pipe as EventEmitter).emit('file-loaded')
+  await session.command({ type: 'setAudioTrack', aid: 3 })
+  release(1)
+  await new Promise((r) => setTimeout(r, 0))
+  expect(session.getState().selectedAid).toBe(3)
+  await session.close()
+  h.props = {}
+})
