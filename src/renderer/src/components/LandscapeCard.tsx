@@ -7,6 +7,7 @@ import { ProgressBar } from './ui/ProgressBar'
 import { Skeleton } from './ui/Skeleton'
 import { useLibraryStatus } from '../store/libraryStatus'
 import { useCardMenu } from './useCardMenu'
+import { shouldInterceptPrimaryClick, useQuickRating } from './QuickRatingPopover'
 
 interface Props {
   meta: Pick<MetaPreview, 'id' | 'type' | 'name' | 'poster' | 'background' | 'year'>
@@ -37,12 +38,21 @@ export function LandscapeCard({
   const isWatched = watched ?? (meta.type === 'movie' && Boolean(status?.watched))
   const imgSrc = backdrop ?? meta.background ?? meta.poster
   const showImage = !!imgSrc && !broken
+  const detailTo = `/detail/${meta.type}/${encodeURIComponent(meta.id)}`
+  const linkState = autoplayVideoId ? { autoplayVideoId, autoplayResumeSec } : undefined
+  const quickRating = useQuickRating({ meta, detailTo, linkState })
 
   return (
     <>
     <Link
-      to={`/detail/${meta.type}/${encodeURIComponent(meta.id)}`}
-      state={autoplayVideoId ? { autoplayVideoId, autoplayResumeSec } : undefined}
+      to={detailTo}
+      state={linkState}
+      onClick={(e) => {
+        if (isWatched && shouldInterceptPrimaryClick(e)) {
+          e.preventDefault()
+          quickRating.open(e.currentTarget)
+        }
+      }}
       draggable={false}
       className={`group relative block shrink-0 rounded-lg ${className}`}
       title={meta.name}
@@ -75,7 +85,7 @@ export function LandscapeCard({
           <Play className="ml-0.5 h-4 w-4 fill-current" />
         </div>
         {isWatched && (
-          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md border border-brand/35 bg-canvas/90 px-2 py-0.5 text-xs font-semibold text-semantic-good">
+          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md border border-brand/35 transition-colors group-hover:border-brand/60 bg-canvas/90 px-2 py-0.5 text-xs font-semibold text-semantic-good">
             <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />
             {it.common.watched}
           </span>
@@ -97,6 +107,7 @@ export function LandscapeCard({
       </div>
     </Link>
     {menu.popup}
+    {quickRating.popup}
     </>
   )
 }

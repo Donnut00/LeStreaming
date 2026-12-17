@@ -2,17 +2,21 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Film } from 'lucide-react'
 import { it } from '@shared/i18n/it'
-import type { MetaPreview } from '@shared/types'
+import type { MetaPreview, RatingScore } from '@shared/types'
 import { ProgressBar } from './ui/ProgressBar'
 import { Skeleton } from './ui/Skeleton'
 import { useLibraryStatus } from '../store/libraryStatus'
 import { useCardMenu } from './useCardMenu'
+import { RatingBadge } from './ui/ScoreRating'
+import { shouldInterceptPrimaryClick, useQuickRating } from './QuickRatingPopover'
 
 interface Props {
   meta: Pick<MetaPreview, 'id' | 'type' | 'name' | 'poster' | 'year'>
   /** 0..100: shows a progress bar over the poster. */
   progress?: number
   watched?: boolean
+  /** Known title score: shown under the card and used to prefill the quick-rating popover. */
+  score?: RatingScore | null
   /** Small line under the title, e.g. "S2 E3". */
   sublabel?: string
   /** Detail page autoplay hint (used by "Continua a guardare"). */
@@ -29,6 +33,7 @@ export function PosterCard({
   meta,
   progress,
   watched,
+  score,
   sublabel,
   autoplayVideoId,
   autoplayResumeSec,
@@ -41,12 +46,22 @@ export function PosterCard({
   const status = useLibraryStatus(watched === undefined && meta.type === 'movie' ? meta.id : undefined)
   const isWatched = watched ?? (meta.type === 'movie' && Boolean(status?.watched))
   const showImage = !!meta.poster && !broken
+  const detailTo = `/detail/${meta.type}/${encodeURIComponent(meta.id)}`
+  const linkState = autoplayVideoId ? { autoplayVideoId, autoplayResumeSec } : undefined
+  const quickRating = useQuickRating({ meta, detailTo, linkState, onOpen })
   return (
     <>
     <Link
-      to={`/detail/${meta.type}/${encodeURIComponent(meta.id)}`}
-      state={autoplayVideoId ? { autoplayVideoId, autoplayResumeSec } : undefined}
-      onClick={onOpen}
+      to={detailTo}
+      state={linkState}
+      onClick={(e) => {
+        if (isWatched && shouldInterceptPrimaryClick(e)) {
+          e.preventDefault()
+          quickRating.open(e.currentTarget)
+          return
+        }
+        onOpen?.()
+      }}
       draggable={false}
       className={`group relative block shrink-0 rounded-lg ${className}`}
       title={meta.name}
@@ -72,7 +87,7 @@ export function PosterCard({
           </div>
         )}
         {isWatched && (
-          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md border border-brand/35 bg-canvas/90 px-2 py-0.5 text-xs font-semibold text-semantic-good">
+          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md border border-brand/35 transition-colors group-hover:border-brand/60 bg-canvas/90 px-2 py-0.5 text-xs font-semibold text-semantic-good">
             <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />
             {it.common.watched}
           </span>
@@ -94,9 +109,11 @@ export function PosterCard({
             {sublabel ?? meta.year}
           </div>
         )}
+        {score != null && <div className="mt-1.5"><RatingBadge value={score} /></div>}
       </div>
     </Link>
     {menu.popup}
+    {quickRating.popup}
     </>
   )
 }

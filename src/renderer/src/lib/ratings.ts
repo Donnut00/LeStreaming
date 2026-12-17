@@ -3,10 +3,10 @@ import type { Episode, MetaPreview, PlayRequest, Rating, RatingScore, SetRatingI
 import { MAX_SCORE, MIN_SCORE, roundRatingScore, SCORE_STEP } from '@shared/ratingScore'
 import { getAutoplayStep } from '../player/playerLogic'
 
-const scoreFormat = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const scoreFormat = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export const formatScore = (score: RatingScore): string => scoreFormat.format(score)
 export const clampScore = (score: number): RatingScore => roundRatingScore(Math.max(MIN_SCORE, Math.min(MAX_SCORE, score)))
-export const stepScore = (score: RatingScore, tenths: number): RatingScore => clampScore(score + tenths * SCORE_STEP)
+export const stepScore = (score: RatingScore, steps: number): RatingScore => clampScore(score + steps * SCORE_STEP)
 
 export function scoreForKey(score: RatingScore, key: string): RatingScore | undefined {
   switch (key) {

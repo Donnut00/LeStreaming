@@ -126,16 +126,17 @@ it.each([1, 10])('ratings: accepts the boundary score %s', async (score) => {
 
 it('ratings: rounds scores, canonicalizes IDs, lists and removes ratings', async () => {
   await withLibrary(async (library, { changed }) => {
-    const titleRating = await library.setRating({ metaId: 'tmdb:movie:278', score: 8.67, meta: preview('tmdb:movie:278') })
-    expect(titleRating).toMatchObject({ id: 'tt0111161', metaId: 'tt0111161', kind: 'title', score: 8.7, meta: { id: 'tt0111161', name: 'Le Ali della Libertà', poster: 'https://example.test/p.jpg' } })
+    const titleRating = await library.setRating({ metaId: 'tmdb:movie:278', score: 8.674, meta: preview('tmdb:movie:278') })
+    expect(titleRating).toMatchObject({ id: 'tt0111161', metaId: 'tt0111161', kind: 'title', score: 8.67, meta: { id: 'tt0111161', name: 'Le Ali della Libertà', poster: 'https://example.test/p.jpg' } })
     expect(changed).toHaveBeenCalledWith('tt0111161')
 
-    const epRating = await library.setRating({ metaId: 'tmdb:series:1399', videoId: 'tt0944947:1:1', score: 7.24, season: 1, episode: 1 })
-    expect(epRating).toMatchObject({ id: 'tt0944947:1:1', metaId: 'tt0944947', kind: 'episode', score: 7.2, season: 1, episode: 1 })
+    const epRating = await library.setRating({ metaId: 'tmdb:series:1399', videoId: 'tt0944947:1:1', score: 7.246, season: 1, episode: 1 })
+    expect(epRating).toMatchObject({ id: 'tt0944947:1:1', metaId: 'tt0944947', kind: 'episode', score: 7.25, season: 1, episode: 1 })
 
     expect(await library.getRatings('tmdb:movie:278')).toHaveLength(1)
     expect(await library.getRatings('tt0944947')).toHaveLength(1)
-    expect(await library.getTitleRatings()).toMatchObject([{ id: 'tt0111161', score: 8.7 }])
+    expect(await library.getTitleRatings()).toMatchObject([{ id: 'tt0111161', score: 8.67 }])
+    expect(await library.setRating({ metaId: 'tt0111161', score: 8.25 })).toMatchObject({ score: 8.25 })
 
     expect(await library.setRating({ metaId: 'tt0111161', score: null })).toBeNull()
     expect(await library.getTitleRatings()).toEqual([])

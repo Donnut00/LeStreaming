@@ -3,10 +3,10 @@ import { Star } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import { DEFAULT_SCORE, MAX_SCORE, MIN_SCORE, SCORE_STEP } from '@shared/ratingScore'
 import type { RatingScore } from '@shared/types'
-import { formatScore, scoreForKey, stepScore } from '../../lib/ratings'
+import { clampScore, formatScore, scoreForKey, stepScore } from '../../lib/ratings'
 import './scoreRating.css'
 
-const stepButton = 'min-h-[44px] min-w-[44px] touch-manipulation rounded-lg border border-line-strong px-1.5 text-sm font-semibold tabular-nums text-ink-primary hover:bg-panel-hover disabled:opacity-50'
+const stepButton = 'min-h-[44px] min-w-[44px] touch-manipulation whitespace-nowrap rounded-lg border border-line-strong px-1.5 text-sm font-semibold tabular-nums text-ink-primary hover:bg-panel-hover disabled:opacity-50'
 
 export function ScoreRating({ value, label, onSave, onRemove, onDirtyChange, compact = false, busy = false }: {
   value: RatingScore | null
@@ -17,16 +17,17 @@ export function ScoreRating({ value, label, onSave, onRemove, onDirtyChange, com
   compact?: boolean
   busy?: boolean
 }): JSX.Element {
-  const initial = value ?? DEFAULT_SCORE
+  const normalizedValue = value !== null ? clampScore(value) : null
+  const initial = normalizedValue ?? DEFAULT_SCORE
   const [draft, setDraft] = useState<RatingScore>(initial)
-  useEffect(() => setDraft(value ?? DEFAULT_SCORE), [value])
+  useEffect(() => setDraft(normalizedValue ?? DEFAULT_SCORE), [normalizedValue])
   const dirty = draft !== initial
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
   const formatted = formatScore(draft)
   const fill = `${(draft - MIN_SCORE) / (MAX_SCORE - MIN_SCORE) * 100}%`
-  const canSave = !busy && draft !== value
+  const canSave = !busy && draft !== normalizedValue
 
   return (
     <div role="group" aria-label={label} aria-busy={busy} className="min-w-0">
@@ -37,7 +38,7 @@ export function ScoreRating({ value, label, onSave, onRemove, onDirtyChange, com
         {value === null && <span className="text-sm text-ink-muted">{it.ratings.unrated}</span>}
       </div>
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
-        <button type="button" className={stepButton} aria-label={it.ratings.decrease} disabled={busy || draft === MIN_SCORE} onClick={() => setDraft((score) => stepScore(score, -1))}>−0,1</button>
+        <button type="button" className={stepButton} aria-label={it.ratings.decrease} disabled={busy || draft === MIN_SCORE} onClick={() => setDraft((score) => stepScore(score, -1))}>−0,01</button>
         <input
           type="range"
           name="score"
@@ -50,7 +51,7 @@ export function ScoreRating({ value, label, onSave, onRemove, onDirtyChange, com
           disabled={busy}
           className="score-rating-range min-w-0 rounded-lg"
           style={{ '--score-fill': fill } as CSSProperties}
-          onChange={(event) => setDraft(event.currentTarget.valueAsNumber)}
+          onChange={(event) => setDraft(clampScore(event.currentTarget.valueAsNumber))}
           onKeyDown={(event) => {
             const next = scoreForKey(draft, event.key)
             if (next === undefined) return
@@ -59,7 +60,7 @@ export function ScoreRating({ value, label, onSave, onRemove, onDirtyChange, com
             setDraft(next)
           }}
         />
-        <button type="button" className={stepButton} aria-label={it.ratings.increase} disabled={busy || draft === MAX_SCORE} onClick={() => setDraft((score) => stepScore(score, 1))}>+0,1</button>
+        <button type="button" className={stepButton} aria-label={it.ratings.increase} disabled={busy || draft === MAX_SCORE} onClick={() => setDraft((score) => stepScore(score, 1))}>+0,01</button>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
         <button

@@ -196,7 +196,7 @@ export interface SeriesWatchStat {
   episodesWatched: number
 }
 
-/** Personal rating from 1.0 to 10.0, rounded to one decimal place. */
+/** Personal rating from 1.0 to 10.0, rounded to two decimal places. */
 export type RatingScore = number
 /** The ID is the metaId for a title rating and the videoId for an episode rating. */
 export interface Rating {

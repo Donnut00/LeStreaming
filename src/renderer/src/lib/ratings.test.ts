@@ -29,25 +29,33 @@ it('orders title ratings by score, then by most recently rated, excluding episod
   expect(input[0].metaId).toBe('A')
 })
 
-it('formats a score with one Italian decimal digit', () => {
-  expect(formatScore(8.7)).toBe('8,7')
-  expect(formatScore(10)).toBe('10,0')
+it('formats a score with two Italian decimal digits', () => {
+  expect(formatScore(8.25)).toBe('8,25')
+  expect(formatScore(8.7)).toBe('8,70')
+  expect(formatScore(10)).toBe('10,00')
 })
 
 it('clamps, rounds and steps scores without floating-point drift', () => {
   expect(clampScore(-1)).toBe(1)
   expect(clampScore(11)).toBe(10)
-  expect(clampScore(8.65)).toBe(8.7)
-  expect(stepScore(8.6, 1)).toBe(8.7)
+  expect(clampScore(8.654)).toBe(8.65)
+  expect(clampScore(8.655)).toBe(8.66)
+  expect(clampScore(1.005)).toBe(1.01)
+  expect(clampScore(8.675)).toBe(8.68)
+  expect(clampScore(1.015)).toBe(1.02)
+  expect(scoreForKey(9.95, 'PageUp')).toBe(10)
+  expect(scoreForKey(1.05, 'PageDown')).toBe(1)
+  expect(stepScore(8.24, 1)).toBe(8.25)
+  expect(stepScore(8.25, -1)).toBe(8.24)
   expect(stepScore(10, 1)).toBe(10)
   expect(stepScore(1, -1)).toBe(1)
 })
 
 it.each([
-  ['ArrowRight', 8.8], ['ArrowUp', 8.8], ['ArrowLeft', 8.6], ['ArrowDown', 8.6],
-  ['PageUp', 9.7], ['PageDown', 7.7], ['Home', 1], ['End', 10], ['Tab', undefined]
+  ['ArrowRight', 8.26], ['ArrowUp', 8.26], ['ArrowLeft', 8.24], ['ArrowDown', 8.24],
+  ['PageUp', 8.35], ['PageDown', 8.15], ['Home', 1], ['End', 10], ['Tab', undefined]
 ] as const)('maps %s to the expected slider value', (key, expected) => {
-  expect(scoreForKey(8.7, key)).toBe(expected)
+  expect(scoreForKey(8.25, key)).toBe(expected)
 })
 
 describe('end-of-playback ratings', () => {

@@ -475,8 +475,8 @@ export const it = {
     unrated: 'Non valutato',
     save: 'Salva voto',
     saving: 'Salvataggio…',
-    decrease: 'Diminuisci il voto di 0,1',
-    increase: 'Aumenta il voto di 0,1',
+    decrease: 'Diminuisci il voto di 0,01',
+    increase: 'Aumenta il voto di 0,01',
     scoreOutOfTen: (score: string) => `${score} su 10`,
     savedScore: (score: string) => `La tua valutazione: ${score} su 10`,
     invalidScore: 'Valutazione non valida: scegli un voto da 1 a 10'

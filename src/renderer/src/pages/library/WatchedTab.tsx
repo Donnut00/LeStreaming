@@ -10,7 +10,6 @@ import { PosterCard } from '../../components/PosterCard'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Skeleton } from '../../components/ui/Skeleton'
-import { RatingBadge } from '../../components/ui/ScoreRating'
 
 export function WatchedTab({ scoresById }: { scoresById: ReadonlyMap<string, RatingScore> }): JSX.Element {
   const navigate = useNavigate()
@@ -61,9 +60,9 @@ export function WatchedTab({ scoresById }: { scoresById: ReadonlyMap<string, Rat
                 className="w-full"
                 meta={{ id: t.metaId, type: t.type, name: t.title, poster: t.poster }}
                 watched
+                score={score ?? null}
                 sublabel={t.type === 'series' ? it.library.episodesSeen(t.episodesWatched) : it.library.movieSeen}
               />
-              {score && <div className="mt-1.5 px-0.5"><RatingBadge value={score} /></div>}
             </div>
           )
         })}
