@@ -1,14 +1,22 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { CatalogRow, MetaPreview } from '@shared/types'
 import { api } from '../lib/api'
 import { allowsAllGenres, resolveRowGenre } from '../lib/genres'
-import { initialRowState, MAX_DOM_CARDS, rowReducer } from '../lib/rowState'
+import {
+  computeNextWindowStep,
+  computeWindowScrollLeft,
+  initialRowState,
+  MAX_DOM_CARDS,
+  rowReducer
+} from '../lib/rowState'
 import { useGenreFilters } from '../store/genreFilters'
 import { Button } from './ui/Button'
 import { GenreFilter } from './GenreFilter'
 import { PosterCard, PosterSkeleton } from './PosterCard'
+
+type ScrollApi = { el: HTMLDivElement | null; setScrollLeft: (left: number) => void }
 
 interface ScrollRowProps {
   title: string
@@ -28,6 +36,8 @@ interface ScrollRowProps {
   contentKey?: number
   /** Resets horizontal scroll to 0 whenever this key changes (e.g. genre change). */
   resetScrollKey?: string | number
+  /** Lets the parent reposition the scroller programmatically (internal). */
+  scrollApiRef?: React.MutableRefObject<ScrollApi | null>
 }
 
 const NEAR_END_PX = 700
@@ -49,7 +59,8 @@ export function ScrollRow({
   onRetry,
   tourId,
   contentKey,
-  resetScrollKey
+  resetScrollKey,
+  scrollApiRef
 }: ScrollRowProps): JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const leftBtnRef = useRef<HTMLButtonElement>(null)
@@ -123,6 +134,23 @@ export function ScrollRow({
       check()
     }
   }, [resetScrollKey, check])
+
+  useLayoutEffect(() => {
+    if (!scrollApiRef) return
+    const setScrollLeft = (left: number): void => {
+      const el = ref.current
+      if (!el) return
+      pendingRestore.current = 0
+      const clamped = Math.max(0, Math.min(left, Math.max(0, el.scrollWidth - el.clientWidth)))
+      el.scrollLeft = clamped
+      lastLeft.current = clamped
+      check()
+    }
+    scrollApiRef.current = { el: ref.current, setScrollLeft }
+    return () => {
+      scrollApiRef.current = null
+    }
+  }, [scrollApiRef, check])
 
   // Recalculate arrows on resize.
   useEffect(() => {
@@ -331,6 +359,14 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
   const reportedFirstPage = useRef(false)
   // Bumped on every (re)mount / row or genre change so late responses of a previous run are ignored.
   const generation = useRef(0)
+  const scrollApiRef = useRef<ScrollApi | null>(null)
+  // Card to bring into view once the window has slid (set by show more / show previous).
+  const pendingAnchorRef = useRef<{
+    targetStart: number
+    anchorIndex: number
+    align: 'start' | 'end'
+    restoreKeyboardFocus: boolean
+  } | null>(null)
 
   useEffect(() => {
     if (inView) return
@@ -391,6 +427,7 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
     dispatch({ type: 'reset' })
     stateRef.current = initialRowState
     setWindowStart(0)
+    pendingAnchorRef.current = null
     loadMore()
     return () => {
       counter.current++
@@ -403,6 +440,70 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
   }, [inView, row.key, state.status, state.items.length])
 
   const retry = useCallback(() => loadMore(), [loadMore])
+
+  const total = state.items.length
+  const clampedStart = Math.min(windowStart, Math.max(0, total - MAX_DOM_CARDS))
+  const visibleItems = state.items.slice(clampedStart, clampedStart + MAX_DOM_CARDS)
+  const hasPrevWindow = clampedStart > 0
+  const hasNextWindow = clampedStart + MAX_DOM_CARDS < total
+
+  // Before paint: scroll to the anchor card so the window slide doesn't leave the view at the wrong edge.
+  useLayoutEffect(() => {
+    const pending = pendingAnchorRef.current
+    if (!pending) return
+    if (clampedStart !== pending.targetStart) return
+    const cardIndex = pending.anchorIndex - clampedStart
+    if (cardIndex < 0 || cardIndex >= visibleItems.length) {
+      pendingAnchorRef.current = null
+      return
+    }
+    const api = scrollApiRef.current
+    const el = api?.el
+    if (!api || !el) return
+    // Direct children of the scroller: [prev button wrapper?] + cards + [next wrapper?] (+ skeletons/error).
+    const cardEl = el.children[(hasPrevWindow ? 1 : 0) + cardIndex]
+    pendingAnchorRef.current = null
+    if (!(cardEl instanceof HTMLElement)) return
+    const cs = getComputedStyle(el)
+    const elRect = el.getBoundingClientRect()
+    const cardRect = cardEl.getBoundingClientRect()
+    api.setScrollLeft(
+      computeWindowScrollLeft({
+        scrollLeft: el.scrollLeft,
+        clientWidth: el.clientWidth,
+        scrollWidth: el.scrollWidth,
+        scrollerLeft: elRect.left,
+        cardLeft: cardRect.left,
+        cardWidth: cardRect.width,
+        padLeft: parseFloat(cs.paddingLeft) || 0,
+        padRight: parseFloat(cs.paddingRight) || 0,
+        align: pending.align
+      })
+    )
+    // A focused edge button may make Chromium snap the scroll back; move or drop the focus.
+    if (pending.restoreKeyboardFocus) {
+      cardEl.focus({ preventScroll: true })
+    } else {
+      const active = document.activeElement
+      if (active instanceof HTMLElement && el.contains(active) && active !== cardEl) {
+        active.blur()
+      }
+    }
+  }, [clampedStart, visibleItems, hasPrevWindow])
+
+  const slideWindow = (direction: 'next' | 'prev', trigger: HTMLButtonElement): void => {
+    const step = computeNextWindowStep(clampedStart, total, direction)
+    if (!step) return
+    // Captured now: the button may unmount on the first/last window.
+    const restoreKeyboardFocus = trigger.matches(':focus-visible')
+    pendingAnchorRef.current = {
+      targetStart: step.nextStart,
+      anchorIndex: step.anchorIndex,
+      align: step.align,
+      restoreKeyboardFocus
+    }
+    setWindowStart(step.nextStart)
+  }
 
   if (!inView) {
     return (
@@ -419,12 +520,6 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
 
   // Hide empty unfiltered rows with no genre selector; keep genre-filtered rows visible so user can pick another genre.
   if (state.status === 'idle' && state.items.length === 0 && !state.hasMore && !genres) return null
-
-  const total = state.items.length
-  const clampedStart = Math.min(windowStart, Math.max(0, total - MAX_DOM_CARDS))
-  const visibleItems = state.items.slice(clampedStart, clampedStart + MAX_DOM_CARDS)
-  const hasPrevWindow = clampedStart > 0
-  const hasNextWindow = clampedStart + MAX_DOM_CARDS < total
 
   return (
     <ScrollRow
@@ -447,13 +542,11 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
       onNearEnd={!hasNextWindow && state.status === 'idle' ? loadMore : undefined}
       contentKey={visibleItems.length + clampedStart}
       resetScrollKey={selectedGenre ?? '__all__'}
+      scrollApiRef={scrollApiRef}
     >
       {hasPrevWindow && (
         <div className="flex w-40 shrink-0 items-center justify-center md:w-44">
-          <Button
-            variant="secondary"
-            onClick={() => setWindowStart((w) => Math.max(0, w - Math.floor(MAX_DOM_CARDS / 2)))}
-          >
+          <Button variant="secondary" onClick={(e) => slideWindow('prev', e.currentTarget)}>
             {it.row.showPrev}
           </Button>
         </div>
@@ -463,10 +556,7 @@ export function CatalogRowView({ row, eager = false, onFirstPage, onSettled }: C
       ))}
       {hasNextWindow && (
         <div className="flex w-40 shrink-0 items-center justify-center md:w-44">
-          <Button
-            variant="secondary"
-            onClick={() => setWindowStart((w) => Math.min(total - MAX_DOM_CARDS, w + Math.floor(MAX_DOM_CARDS / 2)))}
-          >
+          <Button variant="secondary" onClick={(e) => slideWindow('next', e.currentTarget)}>
             {it.row.showMore}
           </Button>
         </div>
