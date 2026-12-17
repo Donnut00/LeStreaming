@@ -7,6 +7,8 @@ import type {
   StreamCandidate,
   SubtitleCandidate
 } from '@shared/types'
+import { episodeCode } from '../lib/episodes'
+import { normalizePublisher, type PreviousSourceRef } from '../lib/previousSource'
 import { getLanguageNameIt, playerStrings } from './strings'
 
 const LANG_EQUIV: Record<string, string> = {
@@ -164,16 +166,23 @@ export function findNextEpisode(
   return videos[idx + 1]
 }
 
+export function buildNextEpisodeTitle(currentTitle: string, nextEpisode: Episode, seriesName?: string): string {
+  const base =
+    seriesName?.trim() || currentTitle.replace(/\s*·\s*S\d+\s*E\d+$/i, '').trim() || currentTitle
+  return `${base} · ${episodeCode(nextEpisode)}`
+}
+
 export function pickStreamForBinge(
   streams: StreamCandidate[],
-  preferredBingeGroup?: string
+  preferred?: PreviousSourceRef | string | null
 ): StreamCandidate | null {
-  if (!streams.length) return null
-  if (preferredBingeGroup) {
-    const match = streams.find((s) => s.bingeGroup === preferredBingeGroup)
-    if (match) return match
-  }
-  return streams[0]
+  const ref = typeof preferred === 'string' ? { bingeGroup: preferred } : preferred
+  const publisher = normalizePublisher(ref?.publisher)
+  // Same rule as matchesPreviousSource: bingeGroup only counts when no publisher is known.
+  const match = publisher
+    ? streams.find((s) => normalizePublisher(s.publisher) === publisher)
+    : ref?.bingeGroup ? streams.find((s) => s.bingeGroup === ref.bingeGroup) : undefined
+  return match ?? streams[0] ?? null
 }
 
 export function shouldAutoFetchExternalSub(
@@ -389,7 +398,7 @@ export async function executeSubtitleSearch<T extends SubtitleCandidate = Subtit
 
 export async function resolveAndOpenEpisode(params: {
   findStreams: () => Promise<StreamCandidate[]>
-  bingeGroup?: string
+  preferredSource?: PreviousSourceRef | null
   isCurrent: () => boolean
   onStart: () => void
   onOpen: (stream: StreamCandidate) => Promise<void>
@@ -400,7 +409,7 @@ export async function resolveAndOpenEpisode(params: {
   try {
     const streams = await params.findStreams()
     if (!params.isCurrent()) return
-    const chosen = pickStreamForBinge(streams, params.bingeGroup)
+    const chosen = pickStreamForBinge(streams, params.preferredSource)
     if (!chosen) {
       params.onFail()
       return

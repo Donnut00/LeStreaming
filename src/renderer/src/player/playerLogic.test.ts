@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type Episode, type StreamCandidate } from '@shared/types'
 import {
+  buildNextEpisodeTitle,
   detectChapterSegments,
   executeSubtitleSearch,
   findNextEpisode,
@@ -107,6 +108,30 @@ describe('next episode & stream selection', () => {
     expect(pickStreamForBinge(list, 'grp-b')?.title).toBe('second')
     expect(pickStreamForBinge(list, 'grp-c')?.title).toBe('first')
     expect(pickStreamForBinge([], 'grp-a')).toBeNull()
+  })
+})
+
+describe('buildNextEpisodeTitle', () => {
+  const ep: Episode = { id: 'tt1:1:3', season: 1, episode: 3, title: 'Tre' }
+  it('uses seriesName when given, else strips the old episode code', () => {
+    expect(buildNextEpisodeTitle('Old · S1 E2', ep, ' Show ')).toBe('Show · S1 E3')
+    expect(buildNextEpisodeTitle('Show · S1 E2', ep)).toBe('Show · S1 E3')
+    expect(buildNextEpisodeTitle('Show', ep)).toBe('Show · S1 E3')
+  })
+})
+
+describe('pickStreamForBinge publisher', () => {
+  const mk = (title: string, publisher?: string, bingeGroup?: string): StreamCandidate => ({
+    addonName: 'T', url: 'u' + title, title, resolution: '1080p', hdr: null, remux: false,
+    languages: ['ita'], cached: true, publisher, bingeGroup
+  })
+  it('prefers same publisher over bingeGroup and first', () => {
+    const list = [mk('first', 'a', 'g'), mk('second', 'MEM', 'x')]
+    expect(pickStreamForBinge(list, { publisher: 'mem', bingeGroup: 'g' })?.title).toBe('second')
+    // unknown publisher: never fall back to a bingeGroup match of another publisher
+    expect(pickStreamForBinge(list, { publisher: 'zzz', bingeGroup: 'x' })?.title).toBe('first')
+    expect(pickStreamForBinge(list, { bingeGroup: 'x' })?.title).toBe('second')
+    expect(pickStreamForBinge(list, { publisher: 'zzz' })?.title).toBe('first')
   })
 })
 

@@ -113,6 +113,7 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
         videoId,
         title: ep ? `${m.name} · ${episodeCode(ep)}` : m.name,
         episode: ep,
+        runtimeMin: ep?.runtimeMin ?? m.runtimeMin,
         startAtSec: resumeOverride ?? startAt(videoId)
       })
     },

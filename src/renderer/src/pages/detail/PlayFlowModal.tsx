@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, Loader2, SearchX } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { Episode, MediaType, PlayRequest, StreamCandidate } from '@shared/types'
 import { api, errorMessage } from '../../lib/api'
+import { getPreviousSource, savePreviousSource } from '../../lib/previousSource'
 import { mergeUniqueStreams } from '../../lib/streamBadges'
 import { createStreamRequestId, matchesStreamPartial } from '../../lib/streamSearch'
 import { useSettings } from '../../store/settingsStore'
@@ -19,6 +20,7 @@ export interface PlayTarget {
   title: string
   episode?: Episode
   startAtSec?: number
+  runtimeMin?: number
 }
 
 type Phase = 'searching' | 'choose' | 'none' | 'error' | 'opening'
@@ -36,6 +38,11 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
   const mountedRef = useRef(true)
   const searchSeqRef = useRef(0)
   const openingRef = useRef(false)
+  const previousSource = useMemo(
+    () => (target.type === 'series' ? getPreviousSource(target.metaId) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [target.type, target.metaId, target.videoId]
+  )
 
   useEffect(() => {
     mountedRef.current = true
@@ -71,6 +78,7 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
       }
       try {
         await api().playerOpen(request)
+        if (target.type === 'series') savePreviousSource(target.metaId, stream)
         if (mountedRef.current) onClose()
       } catch (e) {
         if (!mountedRef.current) return
@@ -167,6 +175,8 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
             selectedAddon={selectedAddon}
             onSelectAddon={setSelectedAddon}
             searchingMore={searchingMore}
+            runtimeMin={target.runtimeMin}
+            previousSource={previousSource}
             onPlay={(stream) => void open(stream)}
             showUncachedHint={!includeUncached}
             onOpenSettings={() => { onClose(); navigate('/settings/playback') }}

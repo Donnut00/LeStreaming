@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { PlayerState } from '@shared/types'
 import {
   createInitialPlayerState,
   reduceEndFile,
@@ -152,5 +153,45 @@ describe('player stateReducer', () => {
       lastTargetGamma: 'pq'
     })
     expect(state.hdrActive).toBe(false)
+  })
+
+  describe('track selection', () => {
+    const ctx = { hdrEnabled: true }
+    const list = [
+      { id: 1, type: 'audio', selected: false },
+      { id: 2, type: 'audio', selected: true },
+      { id: 3, type: 'sub', selected: true }
+    ]
+
+    it('takes selection from track-list `selected` on an empty state', () => {
+      const s = reduceMpvProperty(createInitialPlayerState(), 'track-list', list, ctx)
+      expect(s.selectedAid).toBe(2)
+      expect(s.selectedSid).toBe(3)
+    })
+
+    it("keeps selection on 'auto'", () => {
+      let s = reduceMpvProperty(createInitialPlayerState(), 'track-list', list, ctx)
+      s = reduceMpvProperty(s, 'aid', 'auto', ctx)
+      s = reduceMpvProperty(s, 'sid', 'auto', ctx)
+      expect([s.selectedAid, s.selectedSid]).toEqual([2, 3])
+    })
+
+    it('parses numeric strings and clears on no/false', () => {
+      let s = createInitialPlayerState()
+      s = reduceMpvProperty(s, 'aid', '2', ctx)
+      s = reduceMpvProperty(s, 'sid', '3', ctx)
+      expect([s.selectedAid, s.selectedSid]).toEqual([2, 3])
+      s = reduceMpvProperty(s, 'sid', 'no', ctx)
+      expect(s.selectedSid).toBeNull()
+      s = reduceMpvProperty(s, 'sid', '3', ctx)
+      s = reduceMpvProperty(s, 'sid', false, ctx)
+      expect(s.selectedSid).toBeNull()
+    })
+
+    it('preserves selection when track-list has no `selected` flag', () => {
+      let s: PlayerState = { ...createInitialPlayerState(), selectedAid: 1, selectedSid: 4 }
+      s = reduceMpvProperty(s, 'track-list', [{ id: 1, type: 'audio' }, { id: 4, type: 'sub' }], ctx)
+      expect([s.selectedAid, s.selectedSid]).toEqual([1, 4])
+    })
   })
 })

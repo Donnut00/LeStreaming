@@ -2,6 +2,7 @@ import { ChevronRight } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { StreamCandidate } from '@shared/types'
 import { Badge } from '../../components/ui/Badge'
+import { matchesPreviousSource, prioritizePreviousSource, type PreviousSourceRef } from '../../lib/previousSource'
 import { sourceFilters } from '../../lib/sourceFilters'
 import { streamBadges } from '../../lib/streamBadges'
 
@@ -13,6 +14,8 @@ interface Props {
   onPlay: (source: StreamCandidate) => void
   showUncachedHint?: boolean
   onOpenSettings?: () => void
+  runtimeMin?: number
+  previousSource?: PreviousSourceRef | null
 }
 
 export function SourceList({
@@ -22,9 +25,12 @@ export function SourceList({
   searchingMore,
   onPlay,
   showUncachedHint,
-  onOpenSettings
+  onOpenSettings,
+  runtimeMin,
+  previousSource
 }: Props): JSX.Element {
   const { active, addons, visible } = sourceFilters(streams, selectedAddon)
+  const ordered = prioritizePreviousSource(visible, previousSource)
   const options = [{ name: null, count: streams.length }, ...addons]
 
   return (
@@ -46,13 +52,14 @@ export function SourceList({
         ))}
       </div>
       <ul className="grid max-h-[50vh] gap-2 overflow-y-auto p-1">
-        {visible.map((stream) => {
-          const badges = streamBadges(stream)
+        {ordered.map((stream, index) => {
+          const badges = streamBadges(stream, { runtimeMin })
+          const isPrevious = matchesPreviousSource(stream, previousSource)
           const ready = badges.find((badge) => badge.tone === 'ready')
           const technical = badges.filter((badge) => badge.tone !== 'lang' && badge.tone !== 'ready')
           const languages = badges.filter((badge) => badge.tone === 'lang')
           const filename = stream.filename ?? stream.title
-          const recommended = !searchingMore && stream === streams[0]
+          const recommended = !searchingMore && index === 0 && !isPrevious
 
           return (
             <li key={stream.url} className="min-w-0">
@@ -60,13 +67,14 @@ export function SourceList({
                 type="button"
                 onClick={() => onPlay(stream)}
                 className={`group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg border px-3 py-3 text-left transition-colors duration-150 hover:bg-panel-hover sm:grid-cols-[minmax(0,1fr)_minmax(8.5rem,25%)_auto] sm:gap-4 sm:px-4 ${
-                  recommended ? 'border-line-strong bg-elevated' : 'border-line bg-panel'
+                  isPrevious ? 'border-brand/50 bg-elevated' : recommended ? 'border-line-strong bg-elevated' : 'border-line bg-panel'
                 }`}
               >
                 <div className="min-w-0 space-y-1.5">
                   <div className="flex flex-wrap gap-1">
-                    {technical.map((badge) => <Badge key={badge.key} label={badge.label} tone={badge.tone} />)}
-                    {languages.slice(0, 3).map((badge) => <Badge key={badge.key} label={badge.label} tone="lang" />)}
+                    {isPrevious && <Badge label={it.play.previousSource} tone="previous" title="Stesso publisher del torrent usato nell'episodio precedente" />}
+                    {technical.map((badge) => <Badge key={badge.key} label={badge.label} tone={badge.tone} title={badge.title} />)}
+                    {languages.slice(0, 3).map((badge) => <Badge key={badge.key} label={badge.label} tone="lang" title={badge.title} />)}
                     {languages.length > 3 && (
                       <span title={languages.slice(3).map((badge) => badge.label).join(', ')}>
                         <Badge label={`+${languages.length - 3}`} tone="lang" />
@@ -77,7 +85,7 @@ export function SourceList({
                 </div>
                 <div className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-1.5 sm:col-start-2 sm:row-start-1 sm:flex-col sm:items-end sm:text-right">
                   <span className="max-w-full break-words text-sm font-semibold">{stream.addonName || it.play.unknownName}</span>
-                  {ready ? <Badge label={ready.label} tone="ready" /> : <Badge label={it.play.uncached} tone="uncached" />}
+                  {ready ? <Badge label={ready.label} tone="ready" title={ready.title} /> : <Badge label={it.play.uncached} tone="uncached" />}
                   {recommended && <Badge label={it.play.recommended} tone="lang" />}
                 </div>
                 <ChevronRight className="col-start-2 row-span-2 row-start-1 h-5 w-5 shrink-0 text-ink-muted group-hover:text-ink-primary sm:col-start-3 sm:row-span-1" aria-hidden="true" />

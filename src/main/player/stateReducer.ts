@@ -42,14 +42,33 @@ interface RawMpvTrack {
   'external-filename'?: unknown
   default?: unknown
   forced?: unknown
+  selected?: unknown
   'demux-channel-count'?: unknown
   'audio-channels'?: unknown
 }
 
-function parseTrackList(raw: unknown): { audioTracks: MediaTrack[]; subTracks: MediaTrack[] } {
-  if (!Array.isArray(raw)) return { audioTracks: [], subTracks: [] }
+interface ParsedTrackList {
+  audioTracks: MediaTrack[]
+  subTracks: MediaTrack[]
+  /** Whether mpv reported the `selected` flag (absent in old fixtures). */
+  hasAudioSelectedFlag: boolean
+  hasSubSelectedFlag: boolean
+  selectedAid: number | null
+  selectedSid: number | null
+}
+
+function parseTrackList(raw: unknown): ParsedTrackList {
   const audioTracks: MediaTrack[] = []
   const subTracks: MediaTrack[] = []
+  const out: ParsedTrackList = {
+    audioTracks,
+    subTracks,
+    hasAudioSelectedFlag: false,
+    hasSubSelectedFlag: false,
+    selectedAid: null,
+    selectedSid: null
+  }
+  if (!Array.isArray(raw)) return out
 
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue
@@ -80,14 +99,19 @@ function parseTrackList(raw: unknown): { audioTracks: MediaTrack[]; subTracks: M
       forced: t.forced === true
     }
 
-    if (t.type === 'audio') {
-      audioTracks.push(track)
-    } else {
-      subTracks.push(track)
+    const isAudio = t.type === 'audio'
+    ;(isAudio ? audioTracks : subTracks).push(track)
+    if (typeof t.selected === 'boolean') {
+      if (isAudio) out.hasAudioSelectedFlag = true
+      else out.hasSubSelectedFlag = true
+      if (t.selected) {
+        if (isAudio) out.selectedAid = t.id
+        else out.selectedSid = t.id
+      }
     }
   }
 
-  return { audioTracks, subTracks }
+  return out
 }
 
 function parseChapterList(raw: unknown): Chapter[] {
@@ -106,10 +130,8 @@ function parseChapterList(raw: unknown): Chapter[] {
 }
 
 function parseTrackSelection(raw: unknown): number | null {
-  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
-    return raw
-  }
-  return null
+  if (typeof raw === 'string' && /^\d+$/.test(raw)) raw = Number(raw)
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null
 }
 
 export function isHdrGamma(gamma: unknown): boolean {
@@ -177,13 +199,22 @@ export function reduceMpvProperty(
       return { ...state, muted: data }
     }
     case 'track-list': {
-      const { audioTracks, subTracks } = parseTrackList(data)
-      return { ...state, audioTracks, subTracks }
+      const p = parseTrackList(data)
+      return {
+        ...state,
+        audioTracks: p.audioTracks,
+        subTracks: p.subTracks,
+        selectedAid: p.hasAudioSelectedFlag ? p.selectedAid : state.selectedAid,
+        selectedSid: p.hasSubSelectedFlag ? p.selectedSid : state.selectedSid
+      }
     }
     case 'aid': {
+      // 'auto': the effective track comes from track-list `selected`
+      if (data === 'auto') return state
       return { ...state, selectedAid: parseTrackSelection(data) }
     }
     case 'sid': {
+      if (data === 'auto') return state
       return { ...state, selectedSid: parseTrackSelection(data) }
     }
     case 'sub-delay': {

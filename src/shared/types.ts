@@ -117,6 +117,11 @@ export interface StreamCandidate {
   hdr: HdrFormat
   remux: boolean
   codec?: string
+  publisher?: string
+  bitDepth?: 8 | 10
+  bitrateMbps?: number
+  lowQualitySource?: 'CAM' | 'TS' | 'SCR'
+  embeddedSubs?: string[]
   audio?: string
   languages: string[]
   cached: boolean

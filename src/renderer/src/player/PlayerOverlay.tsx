@@ -43,7 +43,9 @@ import { ratingPromptVisible, stepRatingAutoplay } from '../lib/ratings'
 import { SeekBar } from './components/SeekBar'
 import { ControlTip } from './components/ControlTip'
 import './components/playerChrome.css'
+import { extractPreviousSourceRef, getPreviousSource, savePreviousSource } from '../lib/previousSource'
 import {
+  buildNextEpisodeTitle,
   detectChapterSegments,
   executeSubtitleSearch,
   findNextEpisode,
@@ -176,7 +178,9 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
     setCountdownSec(null)
     countdownRunningRef.current = false
     void window.api.playerGetSession().then((req) => {
-      if (active) setSession(req)
+      if (!active) return
+      setSession(req)
+      if (req?.type === 'series') savePreviousSource(req.metaId, req.stream)
     }).catch(() => {})
     return () => { active = false }
   }, [state.sessionSeq])
@@ -393,7 +397,7 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
       }
       await resolveAndOpenEpisode({
         findStreams: () => window.api.streamsFind('series', episode.id),
-        bingeGroup: session.stream.bingeGroup,
+        preferredSource: extractPreviousSourceRef(session.stream) ?? getPreviousSource(session.metaId),
         isCurrent: () => playEpisodeGenRef.current === gen && lastSessionSeqRef.current === seq,
         onStart: () => {
           setResolvingEpisodeId(episode.id)
@@ -404,7 +408,7 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
             metaId: session.metaId,
             type: 'series',
             videoId: episode.id,
-            title: session.title,
+            title: buildNextEpisodeTitle(session.title, episode, meta?.name),
             episode,
             stream: chosen
           }
@@ -412,12 +416,13 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
           setCountdownSec(null)
           countdownRunningRef.current = false
           await window.api.playerOpen(nextReq)
+          if (playEpisodeGenRef.current === gen) setSession(nextReq)
         },
         onFail: failResolution,
         onFinish: () => setResolvingEpisodeId(null)
       })
     },
-    [session]
+    [session, meta?.name]
   )
 
   const showNextEpisodeCard =

@@ -106,6 +106,7 @@ function log(...parts: unknown[]): void {
 export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessionManager {
   let pipeCounter = 0
   let sessionSeq = 0
+  let trackSyncSeq = 0 // invalidates in-flight syncActiveTracks reads after any newer track change
   let seekSeq = 0
   let closeEpoch = 0
   let currentRequest: PlayRequest | null = null
@@ -323,6 +324,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
       if (closing) return
       state = reduceFileLoaded(state)
       emitStateNow()
+      void syncActiveTracks(ipc, sessionSeq)
       if (traktStartedForSeq !== sessionSeq) {
         traktStartedForSeq = sessionSeq
         void scrobble('start', currentRequest)
@@ -366,6 +368,19 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
       if (!mpvProcess?.isRunning()) return // process death is reported via 'crash'
       void reconnectIpc()
     })
+  }
+
+  // After loadfile replace mpv may not re-emit aid/sid: pull the real selection.
+  const syncActiveTracks = async (ipc: MpvIpcClient, seq: number): Promise<void> => {
+    const tSeq = ++trackSyncSeq
+    const names = ['track-list', 'aid', 'sid'] as const
+    const values = await Promise.all(names.map((n) => ipc.getProperty(n).catch(() => undefined)))
+    if (closing || sessionSeq !== seq || trackSyncSeq !== tSeq || mpvIpc !== ipc) return
+    const ctx = { hdrEnabled: true, lastVideoGamma, lastTargetGamma }
+    names.forEach((n, i) => {
+      if (values[i] !== undefined) state = reduceMpvProperty(state, n, values[i], ctx)
+    })
+    emitStateNow()
   }
 
   const observeAll = async (ipc: MpvIpcClient): Promise<void> => {
@@ -622,6 +637,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     }
 
     sessionSeq += 1
+    trackSyncSeq += 1
     const mySeq = sessionSeq
     currentRequest = request
     lastVideoGamma = null
@@ -745,22 +761,39 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
         prefsDebouncer.schedule()
         break
       case 'setAudioTrack': {
+        trackSyncSeq += 1
         const seq = sessionSeq
         const sSeq = seekSeq
         await ipc.setProperty('aid', cmd.aid === null ? 'no' : cmd.aid)
-        if (cmd.aid !== null) await reloadAtCurrentPosition(ipc, seq, sSeq)
+        if (!closing && sessionSeq === seq) {
+          state = { ...state, selectedAid: cmd.aid }
+          emitStateNow()
+        }
+        if (cmd.aid !== null) {
+          await reloadAtCurrentPosition(ipc, seq, sSeq)
+          void syncActiveTracks(ipc, seq)
+        }
         break
       }
       case 'setSubTrack': {
+        trackSyncSeq += 1
         const seq = sessionSeq
         const sSeq = seekSeq
         await ipc.setProperty('sid', cmd.sid === null ? 'no' : cmd.sid)
+        if (!closing && sessionSeq === seq) {
+          state = { ...state, selectedSid: cmd.sid }
+          emitStateNow()
+        }
         // external subs are fetched whole, nothing to re-read from the demuxer
         const isExternal = cmd.sid !== null && state.subTracks.some((t) => t.id === cmd.sid && t.external)
-        if (cmd.sid !== null && !isExternal) await reloadAtCurrentPosition(ipc, seq, sSeq)
+        if (cmd.sid !== null && !isExternal) {
+          await reloadAtCurrentPosition(ipc, seq, sSeq)
+          void syncActiveTracks(ipc, seq)
+        }
         break
       }
       case 'addExternalSub': {
+        trackSyncSeq += 1
         if (!isHttpUrl(cmd.url)) {
           log('addExternalSub rejected: not an http(s) URL')
           return
@@ -772,7 +805,9 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
         if (cmd.lang) {
           args.push(cmd.lang)
         }
+        const seq = sessionSeq
         await ipc.command(args)
+        void syncActiveTracks(ipc, seq)
         break
       }
       case 'setSubDelay': {

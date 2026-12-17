@@ -142,6 +142,7 @@ export const it = {
     openError: 'Non sono riuscito ad avviare il video. Prova un’altra fonte.',
     errorTitle: 'Ricerca non riuscita',
     recommended: 'Consigliata',
+    previousSource: 'Fonte usata in precedenza',
     unknownName: 'Fonte senza nome',
     allSources: 'Tutte',
     filterSources: 'Filtra per addon',

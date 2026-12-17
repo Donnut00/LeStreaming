@@ -1,6 +1,48 @@
 import { expect, test } from 'vitest'
 import { DEFAULT_SETTINGS, type StreamCandidate } from '@shared/types'
-import { parseStream, rankStreams } from './labels'
+import { extractPublisher, normalizePublisher, parseStream, rankStreams } from './labels'
+
+test('extracts release publishers without treating technical tags as groups', () => {
+  for (const group of ['NTb', 'FLUX', 'iDN_CreW', 'MIRCrew']) expect(extractPublisher(`Movie.1080p-${group}[TGx].mkv`)).toBe(group)
+  expect(extractPublisher('[SubsPlease] Anime [1080p] [A1B2C3D4].mkv')).toBe('SubsPlease')
+  expect(extractPublisher('[Erai-raws] Anime [1080p].mkv')).toBe('Erai-raws')
+  expect(extractPublisher('Movie.1080p[MIRCrew].mkv')).toBe('MIRCrew')
+  expect(extractPublisher('Movie.1080p-Pahe.in.mkv')).toBe('Pahe')
+  for (const filename of ['Spider-Man.No.Way.Home.2021.mkv', 'Movie.2021.1080p.x264.DTS-HD.MA.mkv', 'Movie.2020.WEB-DLRip.mkv']) expect(extractPublisher(filename)).toBeUndefined()
+  for (const tag of ['WEB-DL', 'H-264', 'DTS-HD', '10-bit', 'Movie-2024', 'Movie-NOGRP']) expect(extractPublisher(`${tag}.mkv`)).toBeUndefined()
+  expect(extractPublisher(undefined, '👤 20\n💾 1 GB\nMovie.1080p-FLUX\n⚙️ HEVC')).toBe('FLUX')
+  expect(normalizePublisher(' FLUX ')).toBe('flux')
+  expect(normalizePublisher('  ')).toBeUndefined()
+})
+
+test('parses compression, source and explicit bitrate', () => {
+  const parse = (description: string) => parseStream({ description, url: 'https://example.test/v' }, 'A')!
+  for (const [label, codec] of [['AV1', 'AV1'], ['HEVC 10-bit', 'HEVC'], ['VP9', 'VP9'], ['H-264', 'AVC'], ['XviD', 'XviD'], ['VC-1', 'VC-1'], ['MPEG-2', 'MPEG-2']]) expect(parse(label).codec).toBe(codec)
+  expect(parse('HEVC Main10').bitDepth).toBe(10)
+  for (const [label, source] of [['HDCAM', 'CAM'], ['HDTS', 'TS'], ['TELECINE', 'TS'], ['DVDSCR', 'SCR']]) expect(parse(label).lowQualitySource).toBe(source)
+  expect(parse('Movie.ts').lowQualitySource).toBeUndefined()
+  expect(parse('Episode.S01E01.1080p.ts').lowQualitySource).toBeUndefined()
+  expect(parse('Movie.2020.TS.mkv').lowQualitySource).toBe('TS')
+  expect(parse('Movie.2020.TS').lowQualitySource).toBe('TS')
+  expect(parse('14.2 Mbps').bitrateMbps).toBe(14.2)
+  expect(parse('4500 kbps').bitrateMbps).toBe(4.5)
+  for (const label of ['15 Mb/s', '15 MB/s', '4500 kB/s']) expect(parse(label).bitrateMbps).toBeUndefined()
+  expect(parse('Movie-NTb.mkv').publisher).toBe('NTb')
+})
+
+test('extracts embedded subtitles without confusing them with audio or anime groups', () => {
+  const parse = (description: string, subtitles?: unknown[]) => parseStream({ description, subtitles, url: 'https://example.test/v' }, 'A')!
+  for (const [label, subs] of [['Sub ITA', ['ITA']], ['SUB ITA ENG', ['ITA', 'ENG']], ['Sub.Ita.Eng', ['ITA', 'ENG']], ['SubITA', ['ITA']], ['ITA.SUB', ['ITA']], ['Multi-Sub', ['MULTI']], ['SoftSub', ['SUB']]] as const) expect(parse(label).embeddedSubs).toEqual(subs)
+  expect(parse('Movie', [{ lang: 'ita' }, { lang: 'eng' }]).embeddedSubs).toEqual(['ITA', 'ENG'])
+  for (const label of ['[SubsPlease] Anime', 'Submarine', 'Subject', 'Subway', 'Subtle']) expect(parse(label).embeddedSubs).toBeUndefined()
+  expect(parse('ENG Sub ITA').languages).toEqual(['eng'])
+  for (const label of ['SubITA', 'ITA.SUB', '💬 ITA / ENG', 'Multi-Sub ITA']) expect(parse(label).languages).toEqual([])
+  expect(parse('Multi-Sub Sub ITA').embeddedSubs).toEqual(['MULTI', 'ITA'])
+  expect(parse('Subtitles: Italian, English').embeddedSubs).toEqual(['ITA', 'ENG'])
+  expect(parse('💬 ITA / ENG').embeddedSubs).toEqual(['ITA', 'ENG'])
+  expect(parse('Movie', [{}]).embeddedSubs).toEqual(['SUB'])
+  for (const tag of ['[1080p]', '[HEVC]', '[ITA]', '[2024]', '[10bit]', '[Dual Audio]', '[Sub ITA]', '[A1B2C3D4]']) expect(extractPublisher(`Movie ${tag}.mkv`)).toBeUndefined()
+})
 
 test('parses a cached Torrentio remux, preserving protocol hints', () => {
   const stream = parseStream({ name: '[AD+] Torrentio\n4k', title: 'Movie.2160p.DoVi.REMUX.HEVC.ITA.ENG.Atmos\n💾 52.3 GB', url: 'https://example.test/video', behaviorHints: { filename: 'Movie.mkv', videoSize: 123, videoHash: 'abcdef1234567890', bingeGroup: 'x', proxyHeaders: { request: { Cookie: 'sample' } } } }, 'Torrentio')
