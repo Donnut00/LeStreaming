@@ -1,6 +1,6 @@
 import path from 'node:path'
 
-const videoExtensions = new Set(['.mkv', '.mp4', '.avi', '.webm', '.mov', '.m4v', '.ts'])
+const videoExtensions = new Set(['.mkv', '.mp4', '.avi', '.webm', '.mov', '.m4v', '.ts', '.m2ts', '.mpg', '.mpeg', '.wmv', '.flv', '.vob', '.ogv', '.3gp'])
 
 export function isVideoFilename(filename: string): boolean {
   return videoExtensions.has(path.extname(filename).toLowerCase())

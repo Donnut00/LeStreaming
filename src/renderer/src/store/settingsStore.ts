@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS, type DeepPartial, type Settings, type TextSize } from
 import { api } from '../lib/api'
 import { deepMerge } from '../lib/deepMerge'
 import { parseSearchHistory, SEARCH_HISTORY_STORAGE_KEY } from '../lib/searchHistory'
+import { useDownloadsStore } from './downloadsStore'
 
 export async function migrateSearchHistory(current: string[], storage: Pick<Storage, 'getItem' | 'removeItem'>, update: (patch: DeepPartial<Settings>) => Promise<unknown>): Promise<void> {
   const legacy = parseSearchHistory(storage.getItem(SEARCH_HISTORY_STORAGE_KEY))
@@ -51,6 +52,7 @@ export const useSettings = create<SettingsStore>((set, get) => ({
       const saved = await api().settingsUpdate(patch)
       applyTextSize(saved.ui.textSize)
       set({ settings: saved })
+      if ('downloadDir' in patch) void useDownloadsStore.getState().refreshFiles()
     } catch (e) {
       if (optimisticMode) {
         applyTextSize(previous.ui.textSize)

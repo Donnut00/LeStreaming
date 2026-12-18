@@ -4,7 +4,6 @@ import { Download, FolderOpen, Play } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { DownloadItem } from '@shared/types'
 import { useDownloadsStore } from '../store/downloadsStore'
-import { useSettings } from '../store/settingsStore'
 import { errorMessage } from '../lib/api'
 import { toast } from '../store/toastStore'
 import { Button } from './ui/Button'
@@ -23,15 +22,10 @@ function statusText(i: DownloadItem): string {
 }
 
 export function DownloadsMenu(): JSX.Element | null {
-  const { items, files, cancel, clearFinished, openFolder, refreshFiles, playFile } = useDownloadsStore()
+  const { items, files, filesError, cancel, clearFinished, openFolder, refreshFiles, playFile } = useDownloadsStore()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
-  const downloadDir = useSettings((s) => s.settings.downloadDir)
-
-  // Refresh when the folder changes even while the menu is closed or hidden.
-  useEffect(() => { void refreshFiles() }, [downloadDir, refreshFiles])
-
   useEffect(() => {
     if (!open) return
     void refreshFiles()
@@ -49,7 +43,7 @@ export function DownloadsMenu(): JSX.Element | null {
     }
   }, [open, refreshFiles])
 
-  if (items.length === 0 && files.length === 0) return null
+  if (items.length === 0 && files.length === 0 && !filesError) return null
 
   const norm = (p: string): string => { const s = p.replace(/\\/g, '/'); return /^[a-zA-Z]:[\\/]|^\\/.test(p) ? s.toLowerCase() : s } // lowercase only Windows paths
   const sessionPaths = new Set(items.filter((i) => i.status === 'completed' && i.filePath).map((i) => norm(i.filePath!)))
@@ -86,6 +80,12 @@ export function DownloadsMenu(): JSX.Element | null {
               {hasFinished && <Button onClick={() => void clearFinished().catch((err) => toast.error(errorMessage(err)))}>{it.downloads.clearFinished}</Button>}
             </div>
           </div>
+          {filesError && files.length === 0 && (
+            <div role="alert" className="flex items-center justify-between gap-2">
+              <p className="text-xs text-danger">{filesError}</p>
+              <Button onClick={() => void refreshFiles()}>{it.common.retry}</Button>
+            </div>
+          )}
           <ul className="max-h-[60vh] space-y-2 overflow-y-auto">
             {items.map((i) => (
               <li key={i.id} className="rounded-lg border border-line bg-panel p-3">

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { FolderOpen, Play, RefreshCw, Download } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import { useDownloadsStore } from '../../store/downloadsStore'
+import { useSettings } from '../../store/settingsStore'
 import { errorMessage } from '../../lib/api'
 import { toast } from '../../store/toastStore'
 import { Button } from '../../components/ui/Button'
@@ -9,7 +10,9 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { size } from '../../components/DownloadsMenu'
 
 export function DownloadsTab(): JSX.Element {
-  const { files, loadingFiles, filesError, refreshFiles, playFile, openFolder } = useDownloadsStore()
+  const { files, defaultDir, loadingFiles, filesError, refreshFiles, playFile, openFolder } = useDownloadsStore()
+  const downloadDir = useSettings((s) => s.settings.downloadDir)
+  const effectiveDir = downloadDir.trim() || defaultDir
   useEffect(() => { void refreshFiles() }, [refreshFiles])
   const open = (filePath?: string): void => { void openFolder(filePath).catch((err) => toast.error(errorMessage(err))) }
 
@@ -22,6 +25,7 @@ export function DownloadsTab(): JSX.Element {
           <Button icon={<FolderOpen className="h-4 w-4" />} onClick={() => open()}>{it.downloads.openFolder}</Button>
         </div>
       </div>
+      <p className="truncate text-xs text-ink-muted" title={effectiveDir}>{effectiveDir}</p>
       {filesError && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-line bg-panel p-3">
           <p className="text-sm text-danger">{filesError}</p>

@@ -1,51 +1,110 @@
 import path from 'node:path'
-import { readdir, realpath, stat } from 'node:fs/promises'
+import { lstat, readdir, realpath, stat } from 'node:fs/promises'
 import type { DownloadedFile } from '@shared/types'
 import { isVideoFilename, titleFromFilename } from './filename'
 
+const MAX_SCAN_DEPTH = 5
+const MAX_SCAN_ENTRIES = 5000
+const SKIP_DIRS = new Set(['node_modules', '$recycle.bin', 'system volume information'])
+const isSkippedDir = (name: string): boolean => name.startsWith('.') || SKIP_DIRS.has(name.toLowerCase())
+const canFallback = (error: unknown): boolean => ['EINVAL', 'EPERM', 'UNKNOWN'].includes((error as NodeJS.ErrnoException).code ?? '')
+
+export function stripWinExtendedPrefix(p: string): string {
+  if (/^\\\\\?\\UNC\\/i.test(p)) return '\\\\' + p.slice(8)
+  return p.startsWith('\\\\?\\') ? p.slice(4) : p
+}
+
+function normalizeComparePath(p: string): string {
+  const resolved = path.resolve(stripWinExtendedPrefix(p))
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
 export function isPathInsideDir(parentDir: string, candidatePath: string): boolean {
-  let parent = path.resolve(parentDir)
-  let candidate = path.resolve(candidatePath)
-  if (process.platform === 'win32') { parent = parent.toLowerCase(); candidate = candidate.toLowerCase() }
-  const rel = path.relative(parent, candidate)
+  const rel = path.relative(normalizeComparePath(parentDir), normalizeComparePath(candidatePath))
   return rel !== '' && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel)
 }
 
+const hasSkippedSegment = (rootDir: string, targetDir: string): boolean =>
+  path.relative(normalizeComparePath(rootDir), normalizeComparePath(targetDir)).split(path.sep).some(isSkippedDir)
+
 export async function listDownloadedVideos(dir: string): Promise<DownloadedFile[]> {
-  let realDir: string
-  try { realDir = await realpath(dir) } catch (error) {
+  const rootDir = path.resolve(dir)
+  let realRootDir: string
+  try {
+    realRootDir = await realpath(rootDir)
+  } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
-    throw error
+    if (!canFallback(error) || !(await stat(rootDir)).isDirectory()) throw error
+    realRootDir = rootDir
   }
-  let entries
-  try { entries = await readdir(realDir, { withFileTypes: true }) } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
-    throw error
-  }
-  const files = await Promise.all(entries.filter((entry) => isVideoFilename(entry.name)).map(async (entry) => {
-    const file = path.join(realDir, entry.name)
-    try {
-      const [st, realFile] = await Promise.all([stat(file), realpath(file)])
-      if (!st.isFile() || !isPathInsideDir(realDir, realFile)) return null
-      return { filePath: path.resolve(dir, entry.name), filename: entry.name, title: titleFromFilename(entry.name), sizeBytes: st.size, modifiedAt: st.mtimeMs }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-      throw error
+  const files: DownloadedFile[] = []
+  const visitedDirs = new Set<string>()
+  let scanned = 0
+  const scan = async (currentDir: string, realDir: string, depth: number): Promise<void> => {
+    const key = normalizeComparePath(realDir)
+    if (visitedDirs.has(key)) return
+    visitedDirs.add(key)
+    let entries
+    try { entries = await readdir(currentDir, { withFileTypes: true }) } catch (error) {
+      if (depth === 0 && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      return
     }
-  }))
-  return files.filter((file): file is DownloadedFile => file !== null)
-    .sort((a, b) => b.modifiedAt - a.modifiedAt || a.filename.localeCompare(b.filename))
+    for (const entry of entries) {
+      if (++scanned > MAX_SCAN_ENTRIES) return
+      if (entry.isDirectory() && isSkippedDir(entry.name)) continue
+      const entryPath = path.join(currentDir, entry.name)
+      try {
+        if (entry.isSymbolicLink()) {
+          const [st, target] = await Promise.all([stat(entryPath), realpath(entryPath)])
+          if (!isPathInsideDir(realRootDir, target)) continue
+          if (st.isDirectory() && (isSkippedDir(entry.name) || hasSkippedSegment(realRootDir, target))) continue
+          if (st.isDirectory() && depth < MAX_SCAN_DEPTH) await scan(entryPath, target, depth + 1)
+          else if (st.isFile() && isVideoFilename(entry.name) && isVideoFilename(target)) {
+            files.push({ filePath: path.resolve(entryPath), filename: entry.name, title: titleFromFilename(entry.name), sizeBytes: st.size, modifiedAt: st.mtimeMs })
+          }
+        } else if (entry.isDirectory() && depth < MAX_SCAN_DEPTH) {
+          let target: string
+          try { target = await realpath(entryPath) } catch (error) {
+            if (!canFallback(error)) continue
+            target = entryPath
+          }
+          if (isPathInsideDir(realRootDir, target) || (target === entryPath && isPathInsideDir(rootDir, target))) await scan(entryPath, target, depth + 1)
+        } else if (entry.isFile() && isVideoFilename(entry.name) && !entry.name.toLowerCase().endsWith('.part')) {
+          const st = await stat(entryPath)
+          if (!st.isFile()) continue
+          let contained: boolean
+          try { contained = isPathInsideDir(realRootDir, await realpath(entryPath)) } catch (error) {
+            contained = canFallback(error) && isPathInsideDir(rootDir, entryPath)
+          }
+          if (contained) files.push({ filePath: path.resolve(entryPath), filename: entry.name, title: titleFromFilename(entry.name), sizeBytes: st.size, modifiedAt: st.mtimeMs })
+        }
+      } catch { /* Skip inaccessible entries without hiding other downloads. */ }
+    }
+  }
+  await scan(rootDir, realRootDir, 0)
+  return files.sort((a, b) => b.modifiedAt - a.modifiedAt || a.filename.localeCompare(b.filename))
 }
 
 export async function resolveAllowedDownloadFile(filePath: string, allowedDir: string, isManagedCompleted?: (p: string) => boolean): Promise<string> {
   const denied = (): Error => new Error('File video non trovato o non consentito')
-  if (typeof filePath !== 'string' || !filePath || filePath.includes('\0') || !isVideoFilename(filePath)) throw denied()
+  if (typeof filePath !== 'string' || !filePath || filePath.includes('\0') || filePath.toLowerCase().endsWith('.part') || !isVideoFilename(filePath)) throw denied()
   try {
-    const [st, realFile] = await Promise.all([stat(filePath), realpath(filePath)])
-    if (!st.isFile() || !isVideoFilename(realFile)) throw denied()
-    if (isManagedCompleted?.(filePath) || isManagedCompleted?.(realFile)) return realFile
-    const realDir = await realpath(allowedDir)
-    if (isPathInsideDir(realDir, realFile)) return realFile
+    const [lst, st] = await Promise.all([lstat(filePath), stat(filePath)])
+    if (!st.isFile()) throw denied()
+    let resolved: string
+    try { resolved = await realpath(filePath) } catch (error) {
+      if (lst.isSymbolicLink() || !canFallback(error)) throw error
+      resolved = path.join(stripWinExtendedPrefix(await realpath(path.dirname(filePath))), path.basename(filePath))
+    }
+    resolved = stripWinExtendedPrefix(resolved)
+    if (lst.isSymbolicLink() && !isVideoFilename(resolved)) throw denied()
+    if (isManagedCompleted?.(filePath) || isManagedCompleted?.(resolved)) return resolved
+    let realDir: string
+    try { realDir = await realpath(allowedDir) } catch (error) {
+      if (!canFallback(error) || !(await stat(allowedDir)).isDirectory()) throw error
+      realDir = path.resolve(stripWinExtendedPrefix(allowedDir))
+    }
+    if (isPathInsideDir(realDir, resolved) || (!lst.isSymbolicLink() && isPathInsideDir(allowedDir, resolved))) return resolved
   } catch { /* Do not expose filesystem details to the renderer. */ }
   throw denied()
 }
