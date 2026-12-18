@@ -6,15 +6,16 @@ import { useAsync } from '../hooks/useAsync'
 import { it } from '@shared/i18n/it'
 import { Tabs } from '../components/ui/Tabs'
 import { ContinueWatchingTab } from './library/ContinueWatchingTab'
+import { DownloadsTab } from './library/DownloadsTab'
 import { WatchedTab } from './library/WatchedTab'
 import { WatchLaterTab } from './library/WatchLaterTab'
 
-type TabId = 'watching' | 'later' | 'watched'
+type TabId = 'watching' | 'later' | 'watched' | 'downloads'
 
 export function LibraryPage(): JSX.Element {
   const [params, setParams] = useSearchParams()
   const requested = params.get('tab')
-  const tab: TabId = requested === 'later' || requested === 'watched' ? requested : 'watching'
+  const tab: TabId = requested === 'later' || requested === 'watched' || requested === 'downloads' ? requested : 'watching'
   const q = useAsync(() => api().libraryGetTitleRatings(), [], ['library:changed'])
   const ratings = useMemo(() => ratedTitles(q.data ?? []), [q.data])
   const scoresById = useMemo(() => new Map(ratings.map((r) => [r.metaId, r.score])), [ratings])
@@ -39,7 +40,8 @@ export function LibraryPage(): JSX.Element {
           tabs={[
             { id: 'watching', label: it.library.tabWatching },
             { id: 'later', label: it.library.tabLater },
-            { id: 'watched', label: it.library.tabWatched }
+            { id: 'watched', label: it.library.tabWatched },
+            { id: 'downloads', label: it.library.tabDownloads }
           ]}
         />
       </div>
@@ -51,6 +53,7 @@ export function LibraryPage(): JSX.Element {
       >
         {tab === 'watching' && <ContinueWatchingTab scoresById={scoresById} />}
         {tab === 'later' && <WatchLaterTab scoresById={scoresById} />}
+        {tab === 'downloads' && <DownloadsTab />}
         {tab === 'watched' && <WatchedTab scoresById={scoresById} ratingsLoaded={q.data != null && !q.error} />}
       </div>
     </div>

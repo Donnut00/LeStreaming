@@ -1,8 +1,8 @@
 import { useRef } from 'react'
 import { ArrowLeft, Check, Loader2, RotateCcw, Search, Settings2, X } from 'lucide-react'
 import type { MediaTrack, SubStyle, SubtitleCandidate } from '@shared/types'
-import { formatChannels, formatSubDelayLabel, sortSubtitleOptions } from '../playerLogic'
-import { getLanguageNameIt, playerStrings } from '../strings'
+import { disambiguateLabels, formatChannels, formatSubDelayLabel, formatTrackLabel, sortSubtitleOptions } from '../playerLogic'
+import { playerStrings } from '../strings'
 
 type TracksTab = 'audio' | 'subs'
 type Page = TracksTab | 'style'
@@ -20,6 +20,7 @@ interface AudioSubPanelProps {
   externalSubs: SubtitleCandidate[]
   searchingSubs: boolean
   searchDone: boolean
+  allowExternalSearch?: boolean
   onSelectAudio: (aid: number) => void
   onSelectSub: (sid: number | null) => void
   onSearchMoreSubs: () => void
@@ -121,6 +122,7 @@ export function AudioSubPanel({
   externalSubs,
   searchingSubs,
   searchDone,
+  allowExternalSearch = true,
   onSelectAudio,
   onSelectSub,
   onSearchMoreSubs,
@@ -179,11 +181,9 @@ export function AudioSubPanel({
       {page === 'audio' && (
         <div key="audio" id="player-track-list" role="tabpanel" aria-labelledby="player-tab-audio" className="player-drawer-scroll">
           {audioTracks.length === 0 && <p className="player-meta py-[12px]">{playerStrings.noAudioTracks}</p>}
-          {audioTracks.map((track) => {
-            const lang = getLanguageNameIt(track.lang)
-            const title = track.title && track.title.toLowerCase() !== lang.toLowerCase() ? `${lang}: ${track.title}` : lang
+          {disambiguateLabels(audioTracks.map((track) => ({ track, label: formatTrackLabel(track.lang, track.title) }))).map(({ track, label }) => {
             const detail = [track.codec?.toUpperCase(), formatChannels(track.channels)].filter(Boolean).join(' · ')
-            return <TrackRow key={track.id} label={title} detail={detail} selected={track.id === selectedAid} onClick={() => onSelectAudio(track.id)} />
+            return <TrackRow key={track.id} label={label} detail={detail} selected={track.id === selectedAid} onClick={() => onSelectAudio(track.id)} />
           })}
         </div>
       )}
@@ -200,7 +200,7 @@ export function AudioSubPanel({
                 ))}
               </div>
             )}
-            {downloaded.length > 0 && (
+            {allowExternalSearch && downloaded.length > 0 && (
               <div className="mt-[8px]">
                 <h3 className="player-meta px-[8px] py-[4px] font-semibold">{playerStrings.downloadedSubsGroup}</h3>
                 {downloaded.map((opt) => (
@@ -227,11 +227,15 @@ export function AudioSubPanel({
               </div>
               <button type="button" className="player-button w-full !justify-start" onClick={() => navigate('style')}><Settings2 aria-hidden="true" />{playerStrings.styleSection}</button>
             </div>
-            <button type="button" disabled={searchingSubs} className="player-button player-secondary w-full !whitespace-normal" onClick={onSearchMoreSubs}>
-              {searchingSubs ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Search aria-hidden="true" />}
-              {searchingSubs ? playerStrings.searchingSubs : playerStrings.searchMoreSubs}
-            </button>
-            {searchDone && externalSubs.length === 0 && !searchingSubs && <p className="player-meta py-[12px]">{playerStrings.noExternalSubsFound}</p>}
+            {allowExternalSearch ? (
+              <>
+                <button type="button" disabled={searchingSubs} className="player-button player-secondary w-full !whitespace-normal" onClick={onSearchMoreSubs}>
+                  {searchingSubs ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Search aria-hidden="true" />}
+                  {searchingSubs ? playerStrings.searchingSubs : playerStrings.searchMoreSubs}
+                </button>
+                {searchDone && externalSubs.length === 0 && !searchingSubs && <p className="player-meta py-[12px]">{playerStrings.noExternalSubsFound}</p>}
+              </>
+            ) : embedded.length === 0 && <p className="player-meta py-[12px]">{playerStrings.noEmbeddedSubs}</p>}
           </div>
         )
       })()}

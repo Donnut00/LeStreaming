@@ -35,6 +35,8 @@ export type ExcludedLeApiMethod =
   | 'playerGetSession'
   | 'dialogsOpenFile'
   | 'dialogsOpenDirectory'
+  | 'downloadsListFiles'
+  | 'downloadsPlayFile'
   | 'downloadsGetState'
   | 'downloadsEnqueue'
   | 'downloadsEnqueueBulk'

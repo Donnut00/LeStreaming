@@ -108,6 +108,7 @@ export type Resolution = '2160p' | '1080p' | '720p' | 'sd' | '?'
 export type HdrFormat = 'DV' | 'HDR10+' | 'HDR' | null
 
 export interface StreamCandidate {
+  addonId?: string
   addonName: string
   url: string
   title: string
@@ -445,6 +446,7 @@ export interface PlayerState {
 }
 
 export interface PlayRequest {
+  localFile?: boolean
   metaId: string
   type: MediaType
   videoId: string
@@ -521,6 +523,14 @@ export interface SearchResults {
 export interface OpenDirectoryOptions {
   title?: string
   defaultPath?: string
+}
+
+export interface DownloadedFile {
+  filePath: string
+  filename: string
+  title: string
+  sizeBytes: number
+  modifiedAt: number
 }
 
 export type DownloadStatus = 'queued' | 'resolving' | 'downloading' | 'completed' | 'error' | 'cancelled'

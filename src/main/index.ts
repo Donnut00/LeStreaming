@@ -118,6 +118,7 @@ app.whenReady().then(() => {
   // --- end WP3 wiring ---
   const downloads = createDownloadHandlers({
     settings: settingsStore,
+    openLocalPlayer: wp3Module.session.open,
     findStreams: wp2Module.services.streamsFind,
     defaultDir: join(app.getPath('downloads'), 'LeStreaming'),
     sendEvent: (event, payload) => sendIpcEvent(mainWindow?.webContents, event, payload),

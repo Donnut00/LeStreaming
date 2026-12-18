@@ -248,10 +248,25 @@ function detectSubBadges(title?: string, forced?: boolean): string[] {
   return badges
 }
 
-function formatSubLabel(langName: string, title?: string): string {
+// Unknown language + title: the title alone identifies the track better than "Sconosciuta: …".
+export function formatTrackLabel(lang: string | undefined, title?: string): string {
+  const langName = getLanguageNameIt(lang)
   const clean = title?.trim()
   if (!clean || clean.toLowerCase() === langName.toLowerCase()) return langName
-  return `${langName}: ${clean}`
+  return lang ? `${langName}: ${clean}` : clean
+}
+
+// Same label on several tracks: add #n so the user can tell them apart.
+export function disambiguateLabels<T extends { label: string }>(items: T[]): T[] {
+  const total = new Map<string, number>()
+  for (const { label } of items) total.set(label, (total.get(label) ?? 0) + 1)
+  const seen = new Map<string, number>()
+  return items.map((item) => {
+    if ((total.get(item.label) ?? 0) < 2) return item
+    const n = (seen.get(item.label) ?? 0) + 1
+    seen.set(item.label, n)
+    return { ...item, label: `${item.label} #${n}` }
+  })
 }
 
 export function sortSubtitleOptions(
@@ -297,7 +312,7 @@ export function sortSubtitleOptions(
       kind: track.external ? 'external-track' : 'embedded',
       lang: track.lang,
       langName,
-      label: formatSubLabel(langName, track.title),
+      label: formatTrackLabel(track.lang, track.title),
       badges: detectSubBadges(track.title, track.forced),
       selected: track.id === selectedSid,
       track
@@ -335,7 +350,7 @@ export function sortSubtitleOptions(
       kind: 'external-candidate',
       lang: sub.lang,
       langName,
-      label: formatSubLabel(langName, releaseRaw),
+      label: formatTrackLabel(sub.lang, releaseRaw),
       detail: detail || undefined,
       badges: detectSubBadges(releaseRaw),
       selected: false,
@@ -345,7 +360,7 @@ export function sortSubtitleOptions(
 
   embedded.sort(compare)
   downloaded.sort(compare)
-  return { embedded, downloaded }
+  return { embedded: disambiguateLabels(embedded), downloaded }
 }
 
 export type AutoplayStep = 'idle' | 'wait' | 'tick' | 'play'

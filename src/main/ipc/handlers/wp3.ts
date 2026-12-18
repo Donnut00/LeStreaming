@@ -22,7 +22,7 @@ export function createWp3Module(deps: Wp3Deps): Wp3Module {
   const session = createPlayerSessionManager(deps)
 
   const handlers: PartialLeApiHandlers = {
-    playerOpen: (request) => session.open(request),
+    playerOpen: (request) => session.open({ ...request, localFile: false }),
     playerCommand: (command) => session.command(command),
     playerClose: () => session.close(),
     playerGetSession: async () => session.getSession()

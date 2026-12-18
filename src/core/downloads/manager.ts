@@ -1,5 +1,6 @@
 import { createWriteStream, existsSync, type WriteStream } from 'node:fs'
 import { link, mkdir, rename, rm, unlink } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { streamSourceKey, type DownloadBulkRequest, DownloadEnqueueRequest, DownloadItem, DownloadQueueState, MediaType, StreamCandidate } from '@shared/types'
@@ -202,7 +203,7 @@ export function createDownloadManager(deps: DownloadManagerDeps) {
       if (job.item.status === 'queued' || job.item.status === 'resolving') { job.item.status = 'cancelled'; job.stream = undefined; job.bulkRef = undefined; emit() }
     },
     clearFinished(): void { for (let i = jobs.length - 1; i >= 0; i--) if (!active(jobs[i].item)) jobs.splice(i, 1); emit() },
-    isManagedCompletedFile(filePath: string): boolean { return jobs.some(({ item }) => item.status === 'completed' && item.filePath === filePath) },
+    isManagedCompletedFile(filePath: string): boolean { const key = (p: string): string => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p)); return jobs.some(({ item }) => item.status === 'completed' && !!item.filePath && key(item.filePath) === key(filePath)) },
     dispose(): Promise<void> { disposed = true; for (const job of jobs) if (active(job.item)) { job.controller.abort(); if (job.item.status === 'queued' || job.item.status === 'resolving') { job.item.status = 'cancelled'; job.stream = undefined; job.bulkRef = undefined } } emit(); return worker ?? Promise.resolve() }
   }
 }

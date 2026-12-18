@@ -8,6 +8,9 @@ export const it = {
     completed: 'Completato', error: 'Errore', cancelled: 'Annullato', title: 'Download', openFolder: 'Apri cartella',
     showFile: 'Mostra file', cancel: 'Annulla', cancelAll: 'Annulla tutti', clearFinished: 'Pulisci completati', empty: 'Nessun download',
     started: 'Download avviato', queuedToast: 'Aggiunto alla coda download', completedToast: 'Download completato', errorToast: 'Errore download',
+    playOffline: 'Riproduci offline', downloadedFiles: 'File scaricati', refresh: 'Aggiorna', viewAll: 'Vedi tutti',
+    emptyFiles: 'Nessun video scaricato', playError: 'Impossibile riprodurre il video scaricato',
+    fileCount: (n: number) => (n === 1 ? '1 file' : `${n} file`),
     bulkCount: (n: number) => (n === 1 ? '1 episodio' : `${n} episodi`)
   },
   appName: 'LeStreaming',
@@ -163,6 +166,7 @@ export const it = {
   },
   library: {
     title: 'Libreria',
+    tabDownloads: 'Download',
     tabWatching: 'Stai guardando',
     tabLater: 'Guarda dopo',
     tabWatched: 'Già visti',

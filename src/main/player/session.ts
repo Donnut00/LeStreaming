@@ -1,3 +1,4 @@
+import path from 'node:path'
 import type { BrowserWindow } from 'electron'
 import type { LeEventName, LeEvents, PlayerEndedEvent } from '@shared/ipc'
 import type {
@@ -73,6 +74,20 @@ export interface PlayerSessionManager {
   killNow(): void
   getSession(): PlayRequest | null
   getState(): PlayerState
+}
+
+function isAllowedMediaSource(req: PlayRequest): boolean {
+  const url = req.stream?.url
+  return req.localFile === true
+    ? typeof url === 'string' && url.length > 0 && !url.includes('\0') && path.isAbsolute(url)
+    : isHttpUrl(url)
+}
+
+function isSameMediaPath(mpvPath: string, req: PlayRequest): boolean {
+  if (!req.localFile) return mpvPath === req.stream.url
+  const actual = path.resolve(mpvPath)
+  const expected = path.resolve(req.stream.url)
+  return process.platform === 'win32' ? actual.toLowerCase() === expected.toLowerCase() : actual === expected
 }
 
 function deriveMetaPreview(req: PlayRequest): MetaPreview {
@@ -211,7 +226,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     snap: PlayerState = state,
     confirmed: boolean = positionConfirmed
   ): Promise<void> => {
-    if (!req || !confirmed) return
+    if (!req || req.localFile || !confirmed) return
     if (snap.durationSec <= 0 && snap.positionSec <= 0) return
     const progress: Progress = {
       videoId: req.videoId,
@@ -238,7 +253,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     overridePct?: number,
     snap: PlayerState = state
   ): Promise<void> => {
-    if (!req) return
+    if (!req || req.localFile) return
     if (action === 'stop') {
       // Trakt must see a single stop per played file (EOF, then close).
       if (stoppedForSeq === sessionSeq) return
@@ -414,7 +429,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     ) as Record<(typeof propNames)[number], unknown>
 
     const hasPath = typeof values.path === 'string' && values.path.length > 0
-    const sameFile = values['idle-active'] !== true && hasPath && values.path === req.stream.url
+    const sameFile = values['idle-active'] !== true && hasPath && isSameMediaPath(values.path as string, req)
 
     if (sameFile && !state.fileLoaded) {
       state = reduceFileLoaded(state)
@@ -517,7 +532,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
     if (!ipc || !ipc.isConnected()) {
       throw new Error('Lettore video non connesso')
     }
-    if (!isHttpUrl(req.stream.url)) {
+    if (!isAllowedMediaSource(req)) {
       throw new Error('Indirizzo del flusso non valido')
     }
     // Headers go through set_property as a native array (no comma-splitting of values);
@@ -617,7 +632,7 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
   }
 
   const openImpl = async (request: PlayRequest): Promise<void> => {
-    if (!isHttpUrl(request.stream.url)) {
+    if (!isAllowedMediaSource(request)) {
       throw new Error('Indirizzo del flusso non valido')
     }
     const settings = deps.settingsStore.get()
@@ -792,8 +807,8 @@ export function createPlayerSessionManager(deps: PlayerSessionDeps): PlayerSessi
       }
       case 'addExternalSub': {
         trackSyncSeq += 1
-        if (!isHttpUrl(cmd.url)) {
-          log('addExternalSub rejected: not an http(s) URL')
+        if (currentRequest?.localFile || !isHttpUrl(cmd.url)) {
+          log('addExternalSub rejected: local file or not an http(s) URL')
           return
         }
         const args: unknown[] = ['sub-add', cmd.url, 'select']

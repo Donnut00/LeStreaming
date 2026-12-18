@@ -9,6 +9,7 @@ import type {
   DownloadBulkRequest,
   DownloadEnqueueRequest,
   DownloadItem,
+  DownloadedFile,
   DownloadQueueState,
   OpenDirectoryOptions,
   HistoryItem,
@@ -203,6 +204,8 @@ export interface LeApi {
   /** Owner: WP0. Open a native OS file picker and return the selected file path or null. */
   dialogsOpenFile(options?: OpenFileOptions): Promise<string | null>
   dialogsOpenDirectory(options?: OpenDirectoryOptions): Promise<string | null>
+  downloadsListFiles(): Promise<DownloadedFile[]>
+  downloadsPlayFile(filePath: string): Promise<void>
   downloadsGetState(): Promise<DownloadQueueState>
   downloadsEnqueue(request: DownloadEnqueueRequest): Promise<DownloadItem>
   downloadsEnqueueBulk(request: DownloadBulkRequest): Promise<DownloadItem[]>
@@ -276,6 +279,8 @@ export const LE_API_METHODS: readonly LeApiMethod[] = [
   'addonsImportKeysFromAioMetadataJson',
   'dialogsOpenFile',
   'dialogsOpenDirectory',
+  'downloadsListFiles',
+  'downloadsPlayFile',
   'downloadsGetState',
   'downloadsEnqueue',
   'downloadsEnqueueBulk',

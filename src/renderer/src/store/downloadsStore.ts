@@ -1,13 +1,18 @@
 import { create } from 'zustand'
-import type { DownloadItem, DownloadQueueState } from '@shared/types'
+import type { DownloadedFile, DownloadItem, DownloadQueueState } from '@shared/types'
 import { it } from '@shared/i18n/it'
-import { api } from '../lib/api'
+import { api, errorMessage } from '../lib/api'
 import { toast } from './toastStore'
 
 interface DownloadsStore {
   defaultDir: string
   items: DownloadItem[]
   loaded: boolean
+  files: DownloadedFile[]
+  loadingFiles: boolean
+  filesError: string | null
+  refreshFiles: () => Promise<void>
+  playFile: (filePath: string) => Promise<void>
   init: () => () => void
   cancel: (id: string) => Promise<void>
   clearFinished: () => Promise<void>
@@ -17,16 +22,32 @@ interface DownloadsStore {
 let subscribers = 0
 let unsubscribe: (() => void) | undefined
 let generation = 0
+let refreshSeq = 0
 
 export const useDownloadsStore = create<DownloadsStore>((set, get) => ({
-  defaultDir: '', items: [], loaded: false,
+  defaultDir: '', items: [], loaded: false, files: [], loadingFiles: false, filesError: null,
+  refreshFiles: async () => {
+    const seq = ++refreshSeq
+    set({ loadingFiles: true })
+    try {
+      const files = await api().downloadsListFiles()
+      if (seq === refreshSeq) set({ files, filesError: null, loadingFiles: false })
+    } catch (err) {
+      if (seq === refreshSeq) set({ filesError: errorMessage(err), loadingFiles: false })
+    }
+  },
+  playFile: async (filePath) => {
+    try { await api().downloadsPlayFile(filePath) } catch (err) { toast.error(errorMessage(err) || it.downloads.playError) }
+  },
   init: () => {
     subscribers++
     if (subscribers === 1) {
       const current = ++generation
+      void get().refreshFiles()
       let received = false
       const update = (state: DownloadQueueState): void => {
         const previous = new Map(get().items.map((item) => [item.id, item.status]))
+        if (state.items.some((item) => item.status === 'completed' && previous.get(item.id) !== 'completed')) void get().refreshFiles()
         if (get().loaded) for (const item of state.items) {
           const old = previous.get(item.id)
           if (old && old !== item.status && item.status === 'completed') toast.success(it.downloads.completedToast)

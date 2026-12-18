@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type Episode, type StreamCandidate } from '@shared/types'
 import {
   buildNextEpisodeTitle,
+  disambiguateLabels,
   detectChapterSegments,
   executeSubtitleSearch,
   findNextEpisode,
@@ -375,5 +376,27 @@ describe('sortSubtitleOptions', () => {
     ]
     const { embedded } = sortSubtitleOptions(tracks, [], ['eng', 'ita'], null)
     expect(embedded.map((o) => o.lang)).toEqual(['eng', 'ita'])
+  })
+
+  it('keeps every embedded track, even with same or missing language, and labels them readably', () => {
+    const tracks = [
+      { id: 4, type: 'sub' as const, lang: 'eng', title: 'Commentary', external: false },
+      { id: 2, type: 'sub' as const, title: 'Director', external: false },
+      { id: 1, type: 'sub' as const, lang: 'eng', external: false },
+      { id: 3, type: 'sub' as const, external: false },
+      { id: 5, type: 'sub' as const, lang: 'eng', external: false }
+    ]
+    const { embedded, downloaded } = sortSubtitleOptions(tracks, [], ['ita'], null)
+    expect(embedded.map((o) => o.track?.id)).toEqual([4, 1, 5, 2, 3])
+    expect(new Set(embedded.map((o) => o.key)).size).toBe(5)
+    expect(embedded.map((o) => o.label)).toEqual(['Inglese: Commentary', 'Inglese #1', 'Inglese #2', 'Director', 'Lingua sconosciuta'])
+    expect(downloaded).toEqual([])
+  })
+})
+
+describe('disambiguateLabels', () => {
+  it('numbers only duplicated labels', () => {
+    expect(disambiguateLabels([{ label: 'Italiano' }, { label: 'Inglese' }, { label: 'Italiano' }]).map((o) => o.label))
+      .toEqual(['Italiano #1', 'Inglese', 'Italiano #2'])
   })
 })

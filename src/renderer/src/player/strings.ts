@@ -29,6 +29,7 @@ export const playerStrings = {
   sdhBadge: 'Non udenti',
   searchMoreSubs: 'Cerca altri sottotitoli',
   searchingSubs: 'Ricerca sottotitoli in corso…',
+  noEmbeddedSubs: 'Questo file non contiene sottotitoli.',
   noExternalSubsFound: 'Nessun altro sottotitolo trovato.',
   subSize: 'Dimensione',
   subPosition: 'Posizione verticale',

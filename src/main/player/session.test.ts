@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type PlayRequest } from '@shared/types'
@@ -234,6 +235,64 @@ const playbackRequest: PlayRequest = {
   metaId: 'tt1', videoId: 'tt1', type: 'movie', title: 'Fixture',
   stream: { addonName: 'x', title: 'x', url: 'https://fixture.invalid/media', resolution: '720p', hdr: null, remux: false, cached: true, languages: [] }
 }
+
+const localRequest: PlayRequest = {
+  ...playbackRequest, localFile: true,
+  stream: { ...playbackRequest.stream, url: path.resolve('downloads', 'movie.mkv') }
+}
+
+it('plays local files with embedded tracks without library or Trakt calls', async () => {
+  const saveProgress = vi.fn(async () => {})
+  const scrobble = vi.fn(async () => {})
+  h.cmds.length = 0
+  h.props = { 'track-list': [{ id: 2, type: 'audio' }, { id: 3, type: 'sub' }], aid: 2, sid: 3, 'time-pos': 12 }
+  const session = createPlayerSessionManager({
+    settingsStore: { get: () => DEFAULT_SETTINGS } as never, library: { saveProgress } as never,
+    trakt: { scrobble } as never, getMainWindow: () => new FakeWindow() as never, emit: () => {}
+  })
+  await session.open(localRequest)
+  expect(h.cmds).toContainEqual(['loadfile', localRequest.stream.url, 'replace'])
+  expect(h.cmds).toContainEqual(['set_property', 'http-header-fields', []])
+  const pipe = h.pipe as EventEmitter
+  pipe.emit('file-loaded')
+  await vi.waitFor(() => expect(session.getState()).toMatchObject({ audioTracks: [expect.objectContaining({ id: 2 })], subTracks: [expect.objectContaining({ id: 3 })], selectedAid: 2, selectedSid: 3 }))
+  pipe.emit('property-change', { name: 'duration', data: 100 })
+  pipe.emit('property-change', { name: 'time-pos', data: 12 })
+  await session.command({ type: 'setAudioTrack', aid: 2 })
+  await session.command({ type: 'setSubTrack', sid: 3 })
+  expect(h.cmds).toContainEqual(['set_property', 'aid', 2])
+  expect(h.cmds).toContainEqual(['set_property', 'sid', 3])
+  await session.close()
+  expect(saveProgress).not.toHaveBeenCalled()
+  expect(scrobble).not.toHaveBeenCalled()
+})
+
+it('ignores addExternalSub for local files', async () => {
+  h.props = {}
+  const session = createPlayerSessionManager({
+    settingsStore: { get: () => DEFAULT_SETTINGS } as never, library: {} as never,
+    trakt: {} as never, getMainWindow: () => new FakeWindow() as never, emit: () => {}
+  })
+  await session.open(localRequest)
+  h.cmds.length = 0
+  await session.command({ type: 'addExternalSub', url: 'https://example.invalid/s.srt' })
+  expect(h.cmds.some((c) => c[0] === 'sub-add')).toBe(false)
+  await session.close()
+})
+
+it('reconciles local paths after reconnect and rejects unmarked paths', async () => {
+  h.props = {}
+  const session = createPlayerSessionManager({
+    settingsStore: { get: () => DEFAULT_SETTINGS } as never, library: {} as never,
+    trakt: {} as never, getMainWindow: () => new FakeWindow() as never, emit: () => {}
+  })
+  await expect(session.open({ ...localRequest, localFile: false })).rejects.toThrow('Indirizzo del flusso non valido')
+  await session.open(localRequest)
+  h.props = { path: path.dirname(localRequest.stream.url) + path.sep + '.' + path.sep + path.basename(localRequest.stream.url), 'time-pos': 12, duration: 100, pause: false, 'idle-active': false }
+  ;(h.pipe as EventEmitter).emit('close')
+  await vi.waitFor(() => expect(session.getState()).toMatchObject({ fileLoaded: true, status: 'playing' }))
+  await session.close()
+})
 
 it('embeds on the main HWND, follows native fullscreen and leaves the window open on stop', async () => {
   const host = new FakeWindow()

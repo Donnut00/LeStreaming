@@ -83,7 +83,11 @@ type OpenPanel = 'tracks' | 'episodes' | null
 export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const [session, setSession] = useState<PlayRequest | null>(null)
+  const [sessionEntry, setSessionEntry] = useState<{ seq: number; req: PlayRequest } | null>(null)
+  // Ignore a session belonging to a previous sessionSeq until the new one is fetched.
+  const session = sessionEntry && sessionEntry.seq === (state.sessionSeq ?? 0) ? sessionEntry.req : null
+  // Downloaded file: everything must work offline, so every online lookup below is skipped.
+  const isLocalFile = Boolean(session?.localFile)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [openPanel, setOpenPanel] = useState<OpenPanel>(null)
@@ -192,8 +196,8 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
     countdownRunningRef.current = false
     void window.api.playerGetSession().then((req) => {
       if (!active) return
-      setSession(req)
-      if (req?.type === 'series') savePreviousSource(req.metaId, req.stream)
+      setSessionEntry(req && { seq: state.sessionSeq ?? 0, req })
+      if (req?.type === 'series' && !req.localFile) savePreviousSource(req.metaId, req.stream)
     }).catch(() => {})
     return () => { active = false }
   }, [state.sessionSeq])
@@ -204,7 +208,7 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
   const sessionVideoId = session?.videoId
 
   useEffect(() => {
-    if (!sessionMetaId || sessionType !== 'series') {
+    if (isLocalFile || !sessionMetaId || sessionType !== 'series') {
       setMeta(null)
       setWatchedList([])
       setProgressList([])
@@ -228,7 +232,7 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
     return () => {
       active = false
     }
-  }, [sessionMetaId, sessionType, sessionVideoId])
+  }, [isLocalFile, sessionMetaId, sessionType, sessionVideoId])
 
   const sessionSeason = session?.episode?.season
   const sessionEpisode = session?.episode?.episode
@@ -237,7 +241,7 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
 
   // Fetch remote skip-intro segments once file is loaded and duration is known
   useEffect(() => {
-    if (!sessionMetaId || !sessionVideoId || !state.fileLoaded || roundedDurationSec <= 0) return
+    if (isLocalFile || !sessionMetaId || !sessionVideoId || !state.fileLoaded || roundedDurationSec <= 0) return
     const key = `${sessionSeq}:${sessionVideoId}:${roundedDurationSec}`
     if (skipFetchedKeyRef.current === key) return
     skipFetchedKeyRef.current = key
@@ -261,12 +265,12 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
     return () => {
       active = false
     }
-  }, [sessionSeq, sessionMetaId, sessionVideoId, sessionSeason, sessionEpisode, state.fileLoaded, roundedDurationSec])
+  }, [isLocalFile, sessionSeq, sessionMetaId, sessionVideoId, sessionSeason, sessionEpisode, state.fileLoaded, roundedDurationSec])
 
   // Search subtitles helper
   const searchExternalSubtitles = useCallback(
     async (autoAddBest: boolean, expectedSeq = lastSessionSeqRef.current): Promise<void> => {
-      if (!session) return
+      if (!session || isLocalFile) return
       const token = ++subSearchTokenRef.current
       await executeSubtitleSearch({
         find: () =>
@@ -297,13 +301,13 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
         onFinish: () => setSearchingSubs(false)
       })
     },
-    [session, sendCommand]
+    [session, isLocalFile, sendCommand]
   )
 
   // Auto-fetch external subtitle after file-loaded when subsMode requires it
   useEffect(() => {
     const seq = state.sessionSeq ?? 0
-    if (!session || !state.fileLoaded || autoSubCheckedSeqRef.current === seq) return
+    if (!session || isLocalFile || !state.fileLoaded || autoSubCheckedSeqRef.current === seq) return
     const timer = setTimeout(() => {
       if (autoSubCheckedSeqRef.current === seq || lastSessionSeqRef.current !== seq) return
       autoSubCheckedSeqRef.current = seq
@@ -321,6 +325,7 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
     return () => clearTimeout(timer)
   }, [
     session,
+    isLocalFile,
     settings,
     state.fileLoaded,
     state.sessionSeq,
@@ -379,18 +384,18 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
   )
 
   const nextEpisode = useMemo(() => {
-    if (session?.type !== 'series') return null
+    if (isLocalFile || session?.type !== 'series') return null
     return findNextEpisode(meta?.videos, session.episode)
-  }, [meta?.videos, session?.episode, session?.type])
+  }, [isLocalFile, meta?.videos, session?.episode, session?.type])
 
   const markWatchedIfCreditsReached = useCallback((): void => {
     const seq = lastSessionSeqRef.current
-    if (!session || seq <= 0 || creditsWatchedSeqRef.current === seq) return
+    if (!session || isLocalFile || seq <= 0 || creditsWatchedSeqRef.current === seq) return
     if (!state.fileLoaded || state.durationSec <= 0) return
     if (!hasReachedRecognisedCredits(mergedSegments, state.positionSec)) return
     creditsWatchedSeqRef.current = seq
     void window.api.libraryMarkWatched(session.metaId, session.videoId).catch(() => {})
-  }, [session, state.fileLoaded, state.durationSec, mergedSegments, state.positionSec])
+  }, [session, isLocalFile, state.fileLoaded, state.durationSec, mergedSegments, state.positionSec])
 
   useEffect(() => {
     markWatchedIfCreditsReached()
@@ -430,13 +435,13 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
           setCountdownSec(null)
           countdownRunningRef.current = false
           await window.api.playerOpen(nextReq)
-          if (playEpisodeGenRef.current === gen) setSession(nextReq)
+          if (playEpisodeGenRef.current === gen) setSessionEntry({ seq: state.sessionSeq ?? 0, req: nextReq })
         },
         onFail: failResolution,
         onFinish: () => setResolvingEpisodeId(null)
       })
     },
-    [session, meta?.name]
+    [session, meta?.name, state.sessionSeq]
   )
 
   const showNextEpisodeCard =
@@ -446,7 +451,7 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
     (state.status === 'ended' ||
       isInNextEpisodeWindow(mergedSegments, state.positionSec, state.durationSec))
 
-  const showRating = session !== null && ratingPromptVisible(
+  const showRating = session !== null && !isLocalFile && ratingPromptVisible(
     state.status, showNextEpisodeCard, dismissedNextForSeq === (state.sessionSeq ?? 0)
   )
 
@@ -681,7 +686,7 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
       clearTimeout(clickTimerRef.current)
       clickTimerRef.current = null
     }
-    if (!session?.stream) return
+    if (isLocalFile || !session?.stream) return
     const stream = session.stream
     const alreadyActive = downloadItems.some(
       (item) =>
@@ -810,6 +815,7 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
           externalSubs={externalSubs}
           searchingSubs={searchingSubs}
           searchDone={subsSearchDone}
+          allowExternalSearch={!isLocalFile}
           onSelectAudio={(aid) => sendCommand({ type: 'setAudioTrack', aid })}
           onSelectSub={(sid) => sendCommand({ type: 'setSubTrack', sid })}
           onSearchMoreSubs={() => void searchExternalSubtitles(false)}

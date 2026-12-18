@@ -2,6 +2,14 @@ import path from 'node:path'
 
 const videoExtensions = new Set(['.mkv', '.mp4', '.avi', '.webm', '.mov', '.m4v', '.ts'])
 
+export function isVideoFilename(filename: string): boolean {
+  return videoExtensions.has(path.extname(filename).toLowerCase())
+}
+
+export function titleFromFilename(filename: string): string {
+  return (isVideoFilename(filename) ? filename.slice(0, -path.extname(filename).length) : filename).trim() || filename
+}
+
 export function parseContentDispositionFilename(header: string | null): string | null {
   if (!header) return null
   const encoded = /(?:^|;)\s*filename\*\s*=\s*UTF-8''([^;]*)/i.exec(header)
