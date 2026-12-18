@@ -34,6 +34,12 @@ const sampleAddon = (id: string, order: number, manifestUrl = `https://example.t
 })
 
 describe('recordMapping', () => {
+  it('keeps the local download directory out of sync in both directions', () => {
+    const state = emptyState()
+    state.settings = { ...state.settings, downloadDir: '/local/downloads' }
+    expect(toRecords({ settings: state.settings }).some((r) => r.key === 'downloadDir')).toBe(false)
+    expect(applyRecords(state, [{ collection: 'settings', key: 'downloadDir', value: '/remote' }]).settings.downloadDir).toBe('/local/downloads')
+  })
   it('round-trips settings with leaf fields and arrays as leaves', () => {
     const state: SyncState = {
       ...emptyState(),

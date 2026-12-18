@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Download,
   FastForward,
   Loader2,
   Maximize,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react'
 import {
   DEFAULT_SETTINGS,
+  streamSourceKey,
   type Episode,
   type MetaDetail,
   type PlayerCommand,
@@ -38,8 +40,14 @@ import { EpisodesDrawer } from './components/EpisodesDrawer'
 import { ErrorOverlay } from './components/ErrorOverlay'
 import { NextEpisodeCard, PlaybackRating } from './components/NextEpisodeCard'
 import { Toaster } from '../components/ui/Toaster'
+import { useContextMenu } from '../components/ui/ContextMenu'
+import { it } from '@shared/i18n/it'
+import { errorMessage } from '../lib/api'
+import { episodeCode } from '../lib/episodes'
 import { pickDetailPath } from '../lib/playerPick'
 import { ratingPromptVisible, stepRatingAutoplay } from '../lib/ratings'
+import { useDownloadsStore } from '../store/downloadsStore'
+import { toast } from '../store/toastStore'
 import { SeekBar } from './components/SeekBar'
 import { ControlTip } from './components/ControlTip'
 import './components/playerChrome.css'
@@ -83,6 +91,11 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
   const [volumeOpen, setVolumeOpen] = useState(false)
   const overlayRef = useRef<HTMLDivElement>(null)
   const panelTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const ctxMenu = useContextMenu()
+  const menuClosedAtRef = useRef(0)
+  const downloadItems = useDownloadsStore((s) => s.items)
+
+  useEffect(() => useDownloadsStore.getState().init(), [])
 
   const closePanel = useCallback((): void => {
     setOpenPanel(null)
@@ -319,6 +332,7 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
 
   // Auto-hide controls after 3s of no mouse movement
   const forceShowControls =
+    ctxMenu.isOpen ||
     state.paused ||
     openPanel !== null ||
     state.status === 'loading' ||
@@ -576,6 +590,7 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
   ])
 
   const handleSurfaceClick = (): void => {
+    if (Date.now() - menuClosedAtRef.current < 350) return
     bumpActivity()
     setVolumeOpen(false)
     if (openPanel !== null) {
@@ -590,6 +605,7 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
   }
 
   const handleSurfaceDoubleClick = (): void => {
+    if (Date.now() - menuClosedAtRef.current < 350) return
     if (clickTimerRef.current) {
       clearTimeout(clickTimerRef.current)
       clickTimerRef.current = null
@@ -659,6 +675,41 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
   const muteLabel = state.muted ? playerStrings.unmute : playerStrings.mute
   const fullscreenLabel = state.fullscreen ? playerStrings.fullscreenExit : playerStrings.fullscreenEnter
 
+  const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>): void => {
+    e.preventDefault()
+    if (clickTimerRef.current) {
+      clearTimeout(clickTimerRef.current)
+      clickTimerRef.current = null
+    }
+    if (!session?.stream) return
+    const stream = session.stream
+    const alreadyActive = downloadItems.some(
+      (item) =>
+        (item.status === 'queued' || item.status === 'resolving' || item.status === 'downloading') &&
+        item.sourceKey === streamSourceKey(stream, session.videoId)
+    )
+    ctxMenu.open(e, [{
+      items: [{
+        id: 'download',
+        label: alreadyActive ? it.downloads.alreadyDownloading : `${it.downloads.downloadVideo} (${stream.addonName})`,
+        icon: <Download className="h-4 w-4" aria-hidden="true" />,
+        disabled: alreadyActive,
+        onSelect: () => {
+          void window.api
+            .downloadsEnqueue({
+              title: session.title,
+              episodeLabel: session.episode ? episodeCode(session.episode) : undefined,
+              metaId: session.metaId,
+              videoId: session.videoId,
+              stream
+            })
+            .then(() => toast.info(it.downloads.started))
+            .catch((err) => toast.error(errorMessage(err)))
+        }
+      }]
+    }])
+  }
+
   return (
     <div
       ref={overlayRef}
@@ -668,6 +719,12 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
       onFocus={bumpActivity}
       onBlur={bumpActivity}
       onPointerUp={bumpActivity}
+      onMouseDownCapture={(e) => {
+        if (ctxMenu.isOpen && !(e.target instanceof Element && e.target.closest('[role="menu"]'))) {
+          menuClosedAtRef.current = Date.now()
+        }
+      }}
+      onContextMenu={handleContextMenu}
       onClick={handleSurfaceClick}
       onDoubleClick={handleSurfaceDoubleClick}
       className={`player-overlay relative h-[100dvh] w-full overflow-hidden select-none outline-none ${showUi ? 'cursor-default' : 'cursor-none'} ${!state.fileLoaded || playbackError ? 'bg-black' : ''}`}
@@ -923,6 +980,9 @@ export function PlayerOverlay({ state }: { state: PlayerState }): JSX.Element {
           }}
         />
       )}
+      <div onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+        {ctxMenu.element}
+      </div>
     </div>
   )
 }

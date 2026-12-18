@@ -12,6 +12,10 @@ export interface CoreHandlerDeps {
 export function createCoreHandlers(deps: CoreHandlerDeps): PartialLeApiHandlers {
   return {
     ...createSettingsSecretHandlers(deps),
+    dialogsOpenDirectory: async (options) => {
+      const result = await dialog.showOpenDialog({ title: options?.title, defaultPath: options?.defaultPath, properties: ['openDirectory', 'createDirectory'] })
+      return result.canceled ? null : result.filePaths[0] ?? null
+    },
     dialogsOpenFile: async (options) => {
       const result = await dialog.showOpenDialog({
         title: options?.title,

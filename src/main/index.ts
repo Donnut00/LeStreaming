@@ -1,3 +1,6 @@
+import { join } from 'node:path'
+import { redactWith } from '@core/redact'
+import { createDownloadHandlers } from './ipc/handlers/downloads'
 import { app, BrowserWindow, ipcMain, powerMonitor, safeStorage } from 'electron'
 import { buildAppHandlers } from './ipc/handlers'
 import { createAccountHandlers } from './ipc/handlers/account'
@@ -5,7 +8,7 @@ import { registerIpcHandlers, sendIpcEvent } from './ipc/registry'
 import type { SettingsStore } from '@core/store/settings'
 import { createElectronSafeStorageCrypto } from './store/secrets'
 import { createSyncEngine, type SyncEngine } from './sync/engine'
-import { createSyncedStores } from './sync/stores'
+import { createSyncedStores, SECRET_KEYS } from './sync/stores'
 import { createMainWindow } from './windows'
 // --- WP1 wiring ---
 import { net } from 'electron'
@@ -113,8 +116,17 @@ app.whenReady().then(() => {
     }
   })
   // --- end WP3 wiring ---
+  const downloads = createDownloadHandlers({
+    settings: settingsStore,
+    findStreams: wp2Module.services.streamsFind,
+    defaultDir: join(app.getPath('downloads'), 'LeStreaming'),
+    sendEvent: (event, payload) => sendIpcEvent(mainWindow?.webContents, event, payload),
+    redact: (text) => redactWith(SECRET_KEYS.flatMap((key) => secretStore.get(key) ?? []))(text)
+  })
+  storeFlushers.push(async () => downloads.dispose())
   const handlers = buildAppHandlers(
     { settings: settingsStore, secrets: secretStore },
+    downloads.handlers,
     createAccountHandlers(syncEngine),
     wp1Module.handlers,
     wp2Module.handlers,

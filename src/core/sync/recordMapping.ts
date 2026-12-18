@@ -78,7 +78,7 @@ function defaultLeafAt(parts: readonly string[]): unknown {
 function settingsLeafKind(key: string): SettingsLeafKind | null {
   const parts = key.split('.')
   if (!parts.length || !parts.every(isSafeKey)) return null
-  if (parts[0] === 'aiostreams' && parts[1] === 'uuid') return null
+  if (key === 'downloadDir' || (parts[0] === 'aiostreams' && parts[1] === 'uuid')) return null
   if (parts.length === 3 && parts[0] === 'tutorials' && parts[1] === 'seen') return 'boolean'
   const optional = OPTIONAL_SETTINGS_LEAVES[key]
   if (optional) return optional
@@ -118,7 +118,7 @@ export function settingsToRecords(settings: Settings): RecordEntry[] {
       for (const key of Object.keys(node)) {
         if (!isSafeKey(key)) continue
         // Never sync legacy plaintext aiostreams.uuid if present on raw objects.
-        if (prefix === 'aiostreams' && key === 'uuid') continue
+        if ((!prefix && key === 'downloadDir') || (prefix === 'aiostreams' && key === 'uuid')) continue
         walk(node[key], prefix ? `${prefix}.${key}` : key)
       }
       return

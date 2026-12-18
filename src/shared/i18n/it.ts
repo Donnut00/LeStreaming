@@ -1,4 +1,15 @@
 export const it = {
+  downloads: {
+    downloadVideo: 'Scarica video', alreadyDownloading: 'Già in download', downloadTorrent: 'Scarica con AllDebrid',
+    bulkButton: 'Scarica episodi', bulkSelectAll: 'Seleziona tutti', bulkDeselectAll: 'Deseleziona', bulkSelectedCount: 'Selezionati',
+    bulkStart: 'Scarica selezionati', bulkCancel: 'Annulla', bulkChooseTitle: 'Scegli la fonte di riferimento',
+    bulkChooseHelp: 'La fonte scelta verrà usata per il primo episodio e come riferimento per trovare la fonte più simile sugli altri episodi selezionati.',
+    bulkStarted: 'Episodi aggiunti alla coda di download', queued: 'In coda', resolving: 'Ricerca fonte…', downloading: 'In download',
+    completed: 'Completato', error: 'Errore', cancelled: 'Annullato', title: 'Download', openFolder: 'Apri cartella',
+    showFile: 'Mostra file', cancel: 'Annulla', cancelAll: 'Annulla tutti', clearFinished: 'Pulisci completati', empty: 'Nessun download',
+    started: 'Download avviato', queuedToast: 'Aggiunto alla coda download', completedToast: 'Download completato', errorToast: 'Errore download',
+    bulkCount: (n: number) => (n === 1 ? '1 episodio' : `${n} episodi`)
+  },
   appName: 'LeStreaming',
   nav: {
     home: 'Home',
@@ -179,6 +190,12 @@ export const it = {
     noStats: 'Le statistiche compariranno quando avrai guardato qualcosa.'
   },
   settings: {
+    downloadDir: 'Cartella download',
+    downloadDirHelp: 'Cartella in cui salvare i video scaricati tramite AllDebrid. Se non modificata viene usata la cartella predefinita.',
+    downloadDirChoose: 'Scegli cartella...',
+    downloadDirReset: 'Ripristina predefinita',
+    downloadDirDefault: 'Predefinita',
+    downloadDirDialogTitle: 'Scegli cartella per i download',
     title: 'Impostazioni',
     general: 'Generale',
     playback: 'Riproduzione',

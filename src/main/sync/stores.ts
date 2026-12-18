@@ -311,7 +311,8 @@ export function createSyncedStores(options: SyncedStoresOptions): SyncedStores {
       const writes: Promise<unknown>[] = []
       // Raw setters apply the selected keys without going through the local journal.
       if (changed.settings) {
-        const next = applySettingsRecords(replace ? DEFAULT_SETTINGS : innerSettings.get(), records)
+        const current = innerSettings.get()
+        const next = applySettingsRecords(replace ? { ...DEFAULT_SETTINGS, downloadDir: current.downloadDir } : current, records)
         const legacy = replace ? null : innerSettings.peekLegacyAioUuid()
         rawSettingsStore.set(legacy === null ? next : { ...next, aiostreams: { ...next.aiostreams, uuid: legacy } } as Partial<Settings>)
         writes.push(rawSettingsStore.flush())

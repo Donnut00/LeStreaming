@@ -1,10 +1,14 @@
+import { useEffect } from 'react'
+import { FolderOpen } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { TextSize } from '@shared/types'
+import { errorMessage } from '../../lib/api'
 import { useSettings } from '../../store/settingsStore'
 import { useSettingSaver } from '../../hooks/useSettingSaver'
 import { Field, FieldGroup } from '../../components/ui/Field'
 import { Toggle } from '../../components/ui/Toggle'
 import { Button } from '../../components/ui/Button'
+import { useDownloadsStore } from '../../store/downloadsStore'
 import { useSearchHistory } from '../../store/searchHistory'
 import { toast } from '../../store/toastStore'
 import { SectionTitle } from './SectionTitle'
@@ -20,6 +24,19 @@ export function GeneralSection(): JSX.Element {
   const save = useSettingSaver()
   const historyCount = useSearchHistory((s) => s.items.length)
   const clearHistory = useSearchHistory((s) => s.clear)
+  const defaultDir = useDownloadsStore((s) => s.defaultDir)
+  useEffect(() => useDownloadsStore.getState().init(), [])
+  const chooseDir = async (): Promise<void> => {
+    try {
+      const chosen = await window.api.dialogsOpenDirectory({
+        title: it.settings.downloadDirDialogTitle,
+        defaultPath: settings.downloadDir || defaultDir || undefined
+      })
+      if (chosen) void save({ downloadDir: chosen })
+    } catch (err) {
+      toast.error(errorMessage(err))
+    }
+  }
   return (
     <div className="flex flex-col gap-6">
       <SectionTitle title={it.settings.general} />
@@ -76,6 +93,21 @@ export function GeneralSection(): JSX.Element {
           >
             {it.settings.searchHistoryClear}
           </Button>
+        </Field>
+        <Field label={it.settings.downloadDir} help={it.settings.downloadDirHelp}>
+          <div className="flex flex-wrap items-center gap-2">
+            <code className="min-w-0 flex-1 break-all rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink-primary">
+              {settings.downloadDir || defaultDir}
+            </code>
+            {!settings.downloadDir && (
+              <span className="rounded-full bg-white/10 px-2 py-0.5 text-xs text-ink-muted">{it.settings.downloadDirDefault}</span>
+            )}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button onClick={() => void chooseDir()}>{it.settings.downloadDirChoose}</Button>
+            <Button disabled={!settings.downloadDir} onClick={() => void save({ downloadDir: '' })}>{it.settings.downloadDirReset}</Button>
+            <Button icon={<FolderOpen className="h-4 w-4" />} onClick={() => void window.api.downloadsOpenFolder().catch((err) => toast.error(errorMessage(err)))}>{it.downloads.openFolder}</Button>
+          </div>
         </Field>
       </FieldGroup>
     </div>

@@ -6,6 +6,11 @@ import type {
   ContinueWatchingItem,
   DebridVerifyResult,
   DeepPartial,
+  DownloadBulkRequest,
+  DownloadEnqueueRequest,
+  DownloadItem,
+  DownloadQueueState,
+  OpenDirectoryOptions,
   HistoryItem,
   InstalledAddon,
   LibraryStatus,
@@ -197,6 +202,13 @@ export interface LeApi {
   // --- Dialogs (WP0) ---
   /** Owner: WP0. Open a native OS file picker and return the selected file path or null. */
   dialogsOpenFile(options?: OpenFileOptions): Promise<string | null>
+  dialogsOpenDirectory(options?: OpenDirectoryOptions): Promise<string | null>
+  downloadsGetState(): Promise<DownloadQueueState>
+  downloadsEnqueue(request: DownloadEnqueueRequest): Promise<DownloadItem>
+  downloadsEnqueueBulk(request: DownloadBulkRequest): Promise<DownloadItem[]>
+  downloadsCancel(id: string): Promise<void>
+  downloadsClearFinished(): Promise<void>
+  downloadsOpenFolder(filePath?: string): Promise<void>
 }
 
 export type LeApiMethod = keyof LeApi
@@ -262,7 +274,14 @@ export const LE_API_METHODS: readonly LeApiMethod[] = [
   'secretsListMasked',
   'addonsProvisionAioStreamsJson',
   'addonsImportKeysFromAioMetadataJson',
-  'dialogsOpenFile'
+  'dialogsOpenFile',
+  'dialogsOpenDirectory',
+  'downloadsGetState',
+  'downloadsEnqueue',
+  'downloadsEnqueueBulk',
+  'downloadsCancel',
+  'downloadsClearFinished',
+  'downloadsOpenFolder'
 ] as const
 
 export function ipcChannel(method: LeApiMethod): string {
@@ -287,6 +306,7 @@ export interface PlayerEndedEvent {
 }
 
 export interface LeEvents {
+  'downloads:state': DownloadQueueState
   /** Owner: WP2. Progressive stream results as each addon finishes. */
   'streams:partial': StreamsPartialEvent
   /** Owner: WP3. Periodic/event-driven player state snapshots. */
@@ -315,7 +335,8 @@ export const LE_EVENT_NAMES: readonly LeEventName[] = [
   'addons:changed',
   'auth:changed',
   'sync:status',
-  'settings:changed'
+  'settings:changed',
+  'downloads:state'
 ] as const
 
 export interface WindowApi extends LeApi {

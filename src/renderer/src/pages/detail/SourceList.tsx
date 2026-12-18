@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react'
+import { Check, ChevronRight, Download, Loader2 } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { StreamCandidate } from '@shared/types'
 import { Badge } from '../../components/ui/Badge'
@@ -12,6 +12,9 @@ interface Props {
   onSelectAddon: (name: string | null) => void
   searchingMore: boolean
   onPlay: (source: StreamCandidate) => void
+  onDownload?: (stream: StreamCandidate) => void
+  downloadStatus?: (stream: StreamCandidate) => 'queued' | 'resolving' | 'downloading' | 'completed' | undefined
+  primaryIcon?: 'play' | 'download'
   showUncachedHint?: boolean
   onOpenSettings?: () => void
   runtimeMin?: number
@@ -24,6 +27,9 @@ export function SourceList({
   onSelectAddon,
   searchingMore,
   onPlay,
+  onDownload,
+  downloadStatus,
+  primaryIcon = 'play',
   showUncachedHint,
   onOpenSettings,
   runtimeMin,
@@ -60,15 +66,19 @@ export function SourceList({
           const languages = badges.filter((badge) => badge.tone === 'lang')
           const filename = stream.filename ?? stream.title
           const recommended = !searchingMore && index === 0 && !isPrevious
+          const status = downloadStatus?.(stream)
 
           return (
-            <li key={stream.url} className="min-w-0">
+            <li
+              key={stream.url}
+              className={`flex min-w-0 items-stretch overflow-hidden rounded-lg border transition-colors duration-150 ${
+                isPrevious ? 'border-brand/50 bg-elevated' : recommended ? 'border-line-strong bg-elevated' : 'border-line bg-panel'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => onPlay(stream)}
-                className={`group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg border px-3 py-3 text-left transition-colors duration-150 hover:bg-panel-hover sm:grid-cols-[minmax(0,1fr)_minmax(8.5rem,25%)_auto] sm:gap-4 sm:px-4 ${
-                  isPrevious ? 'border-brand/50 bg-elevated' : recommended ? 'border-line-strong bg-elevated' : 'border-line bg-panel'
-                }`}
+                className="group grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-3 text-left transition-colors duration-150 hover:bg-panel-hover sm:grid-cols-[minmax(0,1fr)_minmax(8.5rem,25%)_auto] sm:gap-4 sm:px-4"
               >
                 <div className="min-w-0 space-y-1.5">
                   <div className="flex flex-wrap gap-1">
@@ -88,8 +98,30 @@ export function SourceList({
                   {ready ? <Badge label={ready.label} tone="ready" title={ready.title} /> : <Badge label={it.play.uncached} tone="uncached" />}
                   {recommended && <Badge label={it.play.recommended} tone="lang" />}
                 </div>
-                <ChevronRight className="col-start-2 row-span-2 row-start-1 h-5 w-5 shrink-0 text-ink-muted group-hover:text-ink-primary sm:col-start-3 sm:row-span-1" aria-hidden="true" />
+                {primaryIcon === 'download' ? (
+                  <Download className="col-start-2 row-span-2 row-start-1 h-5 w-5 shrink-0 text-ink-muted group-hover:text-brand sm:col-start-3 sm:row-span-1" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="col-start-2 row-span-2 row-start-1 h-5 w-5 shrink-0 text-ink-muted group-hover:text-ink-primary sm:col-start-3 sm:row-span-1" aria-hidden="true" />
+                )}
               </button>
+              {onDownload && (
+                <button
+                  type="button"
+                  onClick={() => onDownload(stream)}
+                  disabled={Boolean(status)}
+                  title={status ? it.downloads[status] : it.downloads.downloadTorrent}
+                  aria-label={`${status ? it.downloads[status] : it.downloads.downloadTorrent}: ${filename}`}
+                  className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center border-l border-line px-3 text-ink-muted transition hover:bg-panel-hover hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                >
+                  {status === 'completed' ? (
+                    <Check className="h-5 w-5 text-brand" aria-hidden="true" />
+                  ) : status ? (
+                    <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download className="h-5 w-5" aria-hidden="true" />
+                  )}
+                </button>
+              )}
             </li>
           )
         })}

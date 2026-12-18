@@ -8,6 +8,8 @@ import { useTour } from '../store/tourStore'
 import { SEARCH_HISTORY_MIN_LENGTH, normalizeSearchQuery } from '../lib/searchHistory'
 import { useSearchHistory } from '../store/searchHistory'
 import { AccountMenu } from './AccountMenu'
+import { DownloadsMenu } from './DownloadsMenu'
+import { useDownloadsStore } from '../store/downloadsStore'
 import { CoachMarks } from './CoachMarks'
 import { SearchInputWithHistory } from './SearchInputWithHistory'
 import { Toaster } from './ui/Toaster'
@@ -64,6 +66,8 @@ export function NavShell(): JSX.Element {
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => useDownloadsStore.getState().init(), [])
 
   // Settings pulled from the account changed on another device.
   useEffect(() => window.api.on('settings:changed', () => void load()), [load])
@@ -175,6 +179,7 @@ export function NavShell(): JSX.Element {
                   <span>{it.nav.helpShort}</span>
                 </button>
               )}
+              <DownloadsMenu />
               <AccountMenu />
             </div>
           </div>

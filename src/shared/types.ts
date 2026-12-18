@@ -267,6 +267,7 @@ export type AioStreamsState = {
 }
 
 export interface Settings {
+  downloadDir: string
   searchHistory: string[]
   language: 'it-IT'
   preferredAudio: string[]
@@ -306,6 +307,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  downloadDir: '',
   searchHistory: [],
   language: 'it-IT',
   preferredAudio: ['ita', 'eng'],
@@ -515,6 +517,37 @@ export interface SearchResults {
   /** Actors/actresses whose name matches the query (also with typos), best match first. */
   people?: PersonMatch[]
 }
+
+export interface OpenDirectoryOptions {
+  title?: string
+  defaultPath?: string
+}
+
+export type DownloadStatus = 'queued' | 'resolving' | 'downloading' | 'completed' | 'error' | 'cancelled'
+export interface DownloadItem {
+  id: string
+  title: string
+  episodeLabel?: string
+  addonName: string
+  filename: string
+  status: DownloadStatus
+  downloadedBytes: number
+  totalBytes?: number
+  speedBytesPerSec?: number
+  filePath?: string
+  error?: string
+  videoId?: string
+  /** Stable identity of the chosen source; never contains URL or headers. */
+  sourceKey?: string
+  createdAt: number
+}
+export function streamSourceKey(stream: Pick<StreamCandidate, 'addonName' | 'filename' | 'title' | 'sizeBytes'>, videoId?: string): string {
+  return `${videoId ?? ''}|${stream.addonName.trim().toLowerCase()}|${(stream.filename ?? stream.title).trim().toLowerCase()}|${stream.sizeBytes ?? ''}`
+}
+export interface DownloadQueueState { defaultDir: string; items: DownloadItem[] }
+export interface DownloadEnqueueRequest { title: string; episodeLabel?: string; metaId?: string; videoId?: string; stream: StreamCandidate }
+export interface DownloadBulkEpisode { videoId: string; title: string; episodeLabel: string }
+export interface DownloadBulkRequest { metaId: string; referenceStream: StreamCandidate; firstEpisodeStream?: StreamCandidate; episodes: DownloadBulkEpisode[] }
 
 export interface OpenFileOptions {
   title?: string

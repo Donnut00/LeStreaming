@@ -59,7 +59,8 @@ export function createWp2Module(deps: {
     services: {
       trakt: services.trakt,
       refreshDebridDependentAddons: services.refreshDebridDependentAddons,
-      seedTorrentio: services.seedTorrentio
+      seedTorrentio: services.seedTorrentio,
+      streamsFind: services.streamsFind
     }
   }
 }

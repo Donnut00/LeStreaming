@@ -302,7 +302,14 @@ export function installMockApi(): void {
     playerCommand: async () => undefined,
     playerClose: async () => undefined,
     playerGetSession: async () => null,
-    dialogsOpenFile: async () => null
+    dialogsOpenFile: async () => null,
+    dialogsOpenDirectory: async () => null,
+    downloadsGetState: async () => ({ defaultDir: '', items: [] }),
+    downloadsEnqueue: async () => { throw new Error('Download non disponibile in anteprima') },
+    downloadsEnqueueBulk: async () => { throw new Error('Download non disponibile in anteprima') },
+    downloadsCancel: async () => undefined,
+    downloadsClearFinished: async () => undefined,
+    downloadsOpenFolder: async () => undefined
   }
 
   const api = new Proxy(

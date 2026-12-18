@@ -2,12 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, Loader2, SearchX } from 'lucide-react'
 import { it } from '@shared/i18n/it'
-import type { Episode, MediaType, PlayRequest, StreamCandidate } from '@shared/types'
+import { streamSourceKey, type Episode, type MediaType, type PlayRequest, type StreamCandidate } from '@shared/types'
 import { api, errorMessage } from '../../lib/api'
+import { episodeCode } from '../../lib/episodes'
 import { getPreviousSource, savePreviousSource } from '../../lib/previousSource'
 import { mergeUniqueStreams } from '../../lib/streamBadges'
 import { createStreamRequestId, matchesStreamPartial } from '../../lib/streamSearch'
 import { useSettings } from '../../store/settingsStore'
+import { useDownloadsStore } from '../../store/downloadsStore'
+import { toast } from '../../store/toastStore'
+import { Badge } from '../../components/ui/Badge'
 import { Modal } from '../../components/ui/Modal'
 import { Button } from '../../components/ui/Button'
 import { Skeleton } from '../../components/ui/Skeleton'
@@ -21,17 +25,20 @@ export interface PlayTarget {
   episode?: Episode
   startAtSec?: number
   runtimeMin?: number
+  bulk?: { seriesTitle: string; episodes: Episode[] }
 }
 
 type Phase = 'searching' | 'choose' | 'none' | 'error' | 'opening'
 
-export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose: () => void }): JSX.Element {
+export function PlayFlowModal({ target, onClose, onBulkStarted }: { target: PlayTarget; onClose: () => void; onBulkStarted?: () => void }): JSX.Element {
   const navigate = useNavigate()
   const includeUncached = useSettings((s) => s.settings.sources.includeUncached)
   const [phase, setPhase] = useState<Phase>('searching')
   const [streams, setStreams] = useState<StreamCandidate[]>([])
   const [searchingMore, setSearchingMore] = useState(false)
   const [selectedAddon, setSelectedAddon] = useState<string | null>(null)
+  const downloadItems = useDownloadsStore((s) => s.items)
+  useEffect(() => useDownloadsStore.getState().init(), [])
   const [message, setMessage] = useState('')
   const [hasDebrid, setHasDebrid] = useState<boolean | null>(null)
   const [retryTick, setRetryTick] = useState(0)
@@ -90,6 +97,55 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
     [target, onClose]
   )
 
+  const handleDownload = useCallback(
+    async (stream: StreamCandidate): Promise<void> => {
+      try {
+        await api().downloadsEnqueue({
+          title: target.title,
+          episodeLabel: target.episode ? episodeCode(target.episode) : undefined,
+          metaId: target.metaId,
+          videoId: target.videoId,
+          stream
+        })
+        toast.info(it.downloads.started)
+      } catch (e) {
+        toast.error(errorMessage(e))
+      }
+    },
+    [target]
+  )
+
+  const handleBulkStart = useCallback(
+    async (stream: StreamCandidate): Promise<void> => {
+      if (!target.bulk || openingRef.current) return
+      openingRef.current = true
+      setPhase('opening')
+      try {
+        await api().downloadsEnqueueBulk({
+          metaId: target.metaId,
+          referenceStream: stream,
+          firstEpisodeStream: stream,
+          episodes: target.bulk.episodes.map((ep) => ({
+            videoId: ep.id,
+            title: `${target.bulk!.seriesTitle} · ${episodeCode(ep)}`,
+            episodeLabel: episodeCode(ep)
+          }))
+        })
+        toast.info(`${it.downloads.bulkStarted} (${target.bulk.episodes.length})`)
+        if (mountedRef.current) {
+          onBulkStarted?.()
+          onClose()
+        }
+      } catch (e) {
+        if (!mountedRef.current) return
+        openingRef.current = false
+        setMessage(errorMessage(e))
+        setPhase('choose')
+      }
+    },
+    [target, onClose, onBulkStarted]
+  )
+
   // Search for sources with per-invocation isolation and immediate partial results.
   useEffect(() => {
     const mySeq = ++searchSeqRef.current
@@ -134,9 +190,13 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
     }
   }, [target, retryTick])
 
+  const isBulk = Boolean(target.bulk)
+
   return (
-    <Modal open title={it.play.chooseTitle} onClose={onClose} wide locked={phase === 'opening'}>
-      <p className="-mt-3 mb-4 break-words text-sm text-ink-muted">{target.title}</p>
+    <Modal open title={isBulk ? it.downloads.bulkChooseTitle : it.play.chooseTitle} onClose={onClose} wide locked={phase === 'opening'}>
+      <p className="-mt-3 mb-4 break-words text-sm text-ink-muted">
+        {isBulk ? target.bulk!.seriesTitle : target.title}
+      </p>
       {phase === 'searching' && (
         <div className="border-t border-line pt-4" role="status">
           <p className="font-semibold">{it.play.searching}</p>
@@ -158,7 +218,12 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
 
       {phase === 'choose' && (
         <div className="border-t border-line pt-4">
-          <p className="mb-4 max-w-[65ch] text-sm text-ink-muted">{it.play.chooseHelp}</p>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <p className="max-w-[65ch] text-sm text-ink-muted">
+              {isBulk ? it.downloads.bulkChooseHelp : it.play.chooseHelp}
+            </p>
+            {target.bulk && <Badge label={it.downloads.bulkCount(target.bulk.episodes.length)} tone="lang" />}
+          </div>
           {searchingMore && (
             <div className="mb-3 flex items-center gap-2 text-sm text-ink-muted" role="status">
               <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
@@ -177,7 +242,13 @@ export function PlayFlowModal({ target, onClose }: { target: PlayTarget; onClose
             searchingMore={searchingMore}
             runtimeMin={target.runtimeMin}
             previousSource={previousSource}
-            onPlay={(stream) => void open(stream)}
+            primaryIcon={isBulk ? 'download' : 'play'}
+            onPlay={(stream) => void (isBulk ? handleBulkStart(stream) : open(stream))}
+            onDownload={isBulk ? undefined : (stream) => void handleDownload(stream)}
+            downloadStatus={(stream) => {
+              const status = [...downloadItems].reverse().find((item) => item.sourceKey === streamSourceKey(stream, target.videoId))?.status
+              return status === 'error' || status === 'cancelled' ? undefined : status
+            }}
             showUncachedHint={!includeUncached}
             onOpenSettings={() => { onClose(); navigate('/settings/playback') }}
           />

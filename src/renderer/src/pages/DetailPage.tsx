@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Check, Play, Plus, RotateCcw, Star } from 'lucide-react'
+import { ArrowLeft, Check, Download, Play, Plus, RotateCcw, Star } from 'lucide-react'
 import { it } from '@shared/i18n/it'
 import type { Episode, MediaType, MetaDetail, RatingScore } from '@shared/types'
 import { api, errorMessage } from '../lib/api'
@@ -68,7 +68,14 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
 
   const [target, setTarget] = useState<PlayTarget | null>(null)
   const [season, setSeason] = useState<number | null>(null)
+  const [selectionMode, setSelectionMode] = useState(false)
+  const [selectedEpisodeIds, setSelectedEpisodeIds] = useState<Set<string>>(() => new Set())
   const meta = metaQ.data
+
+  useEffect(() => {
+    setSelectionMode(false)
+    setSelectedEpisodeIds(new Set())
+  }, [meta?.id])
   const [savingTitleRating, setSavingTitleRating] = useState(false)
   const titleScore = ratingsQ.data?.find((r) => r.kind === 'title')?.score ?? null
   const episodeRatings = useMemo(() => new Map(
@@ -393,10 +400,83 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
               value={String(activeSeason.season)}
               onChange={(v) => setSeason(Number(v))}
             />
-            <Button className="mb-2" icon={<Check className="h-5 w-5" aria-hidden="true" />} onClick={() => void markSeason(activeSeason.season)}>
-              {it.detail.markSeasonWatched}
-            </Button>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <Button
+                icon={<Download className="h-5 w-5" aria-hidden="true" />}
+                onClick={() => {
+                  setSelectionMode((v) => !v)
+                  setSelectedEpisodeIds(new Set())
+                }}
+              >
+                {it.downloads.bulkButton}
+              </Button>
+              <Button icon={<Check className="h-5 w-5" aria-hidden="true" />} onClick={() => void markSeason(activeSeason.season)}>
+                {it.detail.markSeasonWatched}
+              </Button>
+            </div>
           </div>
+
+          {selectionMode && (() => {
+            const releasedEps = activeSeason.episodes.filter((e) => isReleased(e))
+            const selectableEps = releasedEps
+            const allSelected = selectableEps.length > 0 && selectableEps.every((e) => selectedEpisodeIds.has(e.id))
+            return (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-elevated px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    disabled={selectableEps.length === 0}
+                    onClick={() => {
+                      setSelectedEpisodeIds((prev) => {
+                        const next = new Set(prev)
+                        if (allSelected) selectableEps.forEach((e) => next.delete(e.id))
+                        else selectableEps.forEach((e) => next.add(e.id))
+                        return next
+                      })
+                    }}
+                  >
+                    {allSelected ? it.downloads.bulkDeselectAll : it.downloads.bulkSelectAll}
+                  </Button>
+                  <span className="text-sm tabular-nums text-ink-muted">
+                    {it.downloads.bulkSelectedCount}: {selectedEpisodeIds.size}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="primary"
+                    icon={<Download className="h-4 w-4" aria-hidden="true" />}
+                    disabled={selectedEpisodeIds.size === 0}
+                    onClick={() => {
+                      const sorted = (meta.videos ?? [])
+                        .filter((ep) => selectedEpisodeIds.has(ep.id) && isReleased(ep))
+                        .sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0))
+                      if (sorted.length === 0) return
+                      const first = sorted[0]
+                      setTarget({
+                        metaId: meta.id,
+                        type: meta.type,
+                        videoId: first.id,
+                        title: `${meta.name} · ${episodeCode(first)}`,
+                        episode: first,
+                        runtimeMin: first.runtimeMin ?? meta.runtimeMin,
+                        bulk: { seriesTitle: meta.name, episodes: sorted }
+                      })
+                    }}
+                  >
+                    {it.downloads.bulkStart} ({selectedEpisodeIds.size})
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setSelectionMode(false)
+                      setSelectedEpisodeIds(new Set())
+                    }}
+                  >
+                    {it.downloads.bulkCancel}
+                  </Button>
+                </div>
+              </div>
+            )
+          })()}
 
           <div
             id={`seasons-panel-${activeSeason.season}`}
@@ -411,13 +491,23 @@ function DetailContent({ type, id }: { type: MediaType; id: string }): JSX.Eleme
               onRate={(ep, score) => setRating(score, ep)}
               onPlay={(ep) => play(meta, ep)}
               onToggleWatched={(ep, w) => void setWatched(ep.id, w)}
+              selectionMode={selectionMode}
+              selectedIds={selectedEpisodeIds}
+              onToggleSelect={(ep) => {
+                setSelectedEpisodeIds((prev) => {
+                  const next = new Set(prev)
+                  if (next.has(ep.id)) next.delete(ep.id)
+                  else next.add(ep.id)
+                  return next
+                })
+              }}
             />
           </div>
         </section>
       )}
       {type === 'series' && !isSeries && <div className="app-container"><EmptyState title={it.detail.noEpisodes} /></div>}
 
-      {target && <PlayFlowModal target={target} onClose={() => setTarget(null)} />}
+      {target && <PlayFlowModal target={target} onClose={() => setTarget(null)} onBulkStarted={() => { setSelectionMode(false); setSelectedEpisodeIds(new Set()) }} />}
     </div>
   )
 }
