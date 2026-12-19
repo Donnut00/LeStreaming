@@ -37,6 +37,7 @@ export type ExcludedLeApiMethod =
   | 'dialogsOpenDirectory'
   | 'downloadsListFiles'
   | 'downloadsPlayFile'
+  | 'downloadsDeleteFile'
   | 'downloadsGetState'
   | 'downloadsEnqueue'
   | 'downloadsEnqueueBulk'

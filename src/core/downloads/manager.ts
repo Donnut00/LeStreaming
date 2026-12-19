@@ -71,6 +71,7 @@ export function createDownloadManager(deps: DownloadManagerDeps) {
   const getState = (): DownloadQueueState => ({ defaultDir: deps.defaultDir, items: jobs.map(({ item }) => ({ ...item })) })
   const emit = (): void => deps.onStateChange(getState())
   const active = (item: DownloadItem): boolean => ['queued', 'resolving', 'downloading'].includes(item.status)
+  const pathKey = (p: string): string => process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p)
   const run = async (job: Job): Promise<void> => {
     const { item, controller } = job
     const signal = controller.signal
@@ -203,7 +204,15 @@ export function createDownloadManager(deps: DownloadManagerDeps) {
       if (job.item.status === 'queued' || job.item.status === 'resolving') { job.item.status = 'cancelled'; job.stream = undefined; job.bulkRef = undefined; emit() }
     },
     clearFinished(): void { for (let i = jobs.length - 1; i >= 0; i--) if (!active(jobs[i].item)) jobs.splice(i, 1); emit() },
-    isManagedCompletedFile(filePath: string): boolean { const key = (p: string): string => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p)); return jobs.some(({ item }) => item.status === 'completed' && !!item.filePath && key(item.filePath) === key(filePath)) },
+    isManagedCompletedFile(filePath: string): boolean { return jobs.some(({ item }) => item.status === 'completed' && !!item.filePath && pathKey(item.filePath) === pathKey(filePath)) },
+    removeCompletedByPath(filePath: string): void {
+      let removed = false
+      for (let i = jobs.length - 1; i >= 0; i--) {
+        const item = jobs[i].item
+        if (item.status === 'completed' && item.filePath && pathKey(item.filePath) === pathKey(filePath)) { jobs.splice(i, 1); removed = true }
+      }
+      if (removed) emit()
+    },
     dispose(): Promise<void> { disposed = true; for (const job of jobs) if (active(job.item)) { job.controller.abort(); if (job.item.status === 'queued' || job.item.status === 'resolving') { job.item.status = 'cancelled'; job.stream = undefined; job.bulkRef = undefined } } emit(); return worker ?? Promise.resolve() }
   }
 }

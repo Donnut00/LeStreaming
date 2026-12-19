@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { listDownloadedVideos, resolveAllowedDownloadFile } from '@core/downloads/localFiles'
+import { deleteAllowedDownloadFile, listDownloadedVideos, resolveAllowedDownloadFile } from '@core/downloads/localFiles'
 import { titleFromFilename } from '@core/downloads/filename'
 import type { PlayRequest } from '@shared/types'
 import { mkdir } from 'node:fs/promises'
@@ -32,6 +32,11 @@ export function createDownloadHandlers(deps: {
           localFile: true, metaId: 'local:' + filename, type: 'movie', videoId: resolvedPath, title,
           stream: { url: resolvedPath, filename, title, addonId: 'local-download', addonName: 'Download locale', resolution: '?', hdr: null, remux: false, languages: [], cached: true }
         })
+      },
+      downloadsDeleteFile: async (filePath: string) => {
+        const deleted = await deleteAllowedDownloadFile(filePath, directory(), manager.isManagedCompletedFile, (p) => shell.trashItem(p))
+        manager.removeCompletedByPath(deleted)
+        manager.removeCompletedByPath(filePath)
       },
       downloadsGetState: async () => manager.getState(),
       downloadsEnqueue: async (request: Parameters<typeof manager.enqueue>[0]) => manager.enqueue(request),

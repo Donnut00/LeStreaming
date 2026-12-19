@@ -1,8 +1,8 @@
-import { mkdtemp, mkdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { access, mkdtemp, mkdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, expect, it } from 'vitest'
-import { isPathInsideDir, listDownloadedVideos, resolveAllowedDownloadFile, stripWinExtendedPrefix } from './localFiles'
+import { afterEach, expect, it, vi } from 'vitest'
+import { deleteAllowedDownloadFile, isPathInsideDir, listDownloadedVideos, resolveAllowedDownloadFile, stripWinExtendedPrefix } from './localFiles'
 
 let root = ''
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }) })
@@ -49,6 +49,68 @@ it('normalizes Windows extended prefixes', () => {
   const child = path.join(parent, 'video.mkv')
   expect(isPathInsideDir('\\\\?\\' + parent, child)).toBe(true)
   expect(isPathInsideDir(parent, '\\\\?\\' + path.resolve('outside.mkv'))).toBe(false)
+})
+
+it('uses trash, falls back on generic errors, and preserves busy files', async () => {
+  root = await mkdtemp(path.join(os.tmpdir(), 'downloads-'))
+  const file = path.join(root, 'movie.mkv')
+  await writeFile(file, 'video')
+  const resolved = await realpath(file)
+  const trash = vi.fn(async (_p: string) => {})
+  expect(await deleteAllowedDownloadFile(file, root, undefined, trash)).toBe(resolved)
+  expect(trash).toHaveBeenCalledWith(resolved)
+  expect(await readFile(file, 'utf8')).toBe('video')
+  const busy = Object.assign(new Error('busy'), { code: 'EBUSY' })
+  await expect(deleteAllowedDownloadFile(file, root, undefined, async () => { throw busy })).rejects.toBe(busy)
+  expect(await readFile(file, 'utf8')).toBe('video')
+  await deleteAllowedDownloadFile(file, root, undefined, async () => { throw new Error('no trash') })
+  await expect(access(file)).rejects.toMatchObject({ code: 'ENOENT' })
+  await writeFile(file, 'video')
+  await expect(deleteAllowedDownloadFile(file, root, undefined, async (p) => { await rm(p); throw new Error('already removed') })).resolves.toBe(resolved)
+})
+
+it('rejects invalid files and escaping symlinks, and unlinks only internal symlinks', async (ctx) => {
+  root = await mkdtemp(path.join(os.tmpdir(), 'downloads-'))
+  const dir = path.join(root, 'downloads')
+  await mkdir(dir)
+  const outside = path.join(root, 'outside.mkv')
+  const target = path.join(dir, 'target.mkv')
+  const part = path.join(dir, 'movie.mkv.part')
+  const text = path.join(dir, 'note.txt')
+  await Promise.all([outside, target, part, text].map((p) => writeFile(p, 'video')))
+  for (const invalid of [path.join(dir, '..', 'outside.mkv'), part, text]) {
+    await expect(deleteAllowedDownloadFile(invalid, dir)).rejects.toThrow('File video non trovato o non consentito')
+  }
+  expect(await readFile(outside, 'utf8')).toBe('video')
+  const escape = path.join(dir, 'escape.mkv')
+  const link = path.join(dir, 'link.mkv')
+  try { await symlink(outside, escape); await symlink(target, link) } catch (error) {
+    if (!['EPERM', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+    ctx.skip()
+    return
+  }
+  await expect(deleteAllowedDownloadFile(escape, dir)).rejects.toThrow('File video non trovato o non consentito')
+  expect(await readFile(outside, 'utf8')).toBe('video')
+  expect(await deleteAllowedDownloadFile(link, dir)).toBe(path.join(await realpath(dir), 'link.mkv'))
+  await expect(access(link)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await readFile(target, 'utf8')).toBe('video')
+})
+
+it('refuses to unlink an external symlink pointing inside the download dir', async (ctx) => {
+  root = await mkdtemp(path.join(os.tmpdir(), 'downloads-'))
+  const dir = path.join(root, 'downloads')
+  await mkdir(dir)
+  const target = path.join(dir, 'target.mkv')
+  const outsideLink = path.join(root, 'outsideLink.mkv')
+  await writeFile(target, 'video')
+  try { await symlink(target, outsideLink) } catch (error) {
+    if (!['EPERM', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+    ctx.skip()
+    return
+  }
+  await expect(deleteAllowedDownloadFile(outsideLink, dir, () => true)).rejects.toThrow('File video non trovato o non consentito')
+  await access(outsideLink)
+  await access(target)
 })
 
 it('only resolves valid contained or completed managed video files', async () => {

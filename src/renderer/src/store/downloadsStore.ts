@@ -13,6 +13,7 @@ interface DownloadsStore {
   filesError: string | null
   refreshFiles: () => Promise<void>
   playFile: (filePath: string) => Promise<void>
+  deleteFile: (filePath: string) => Promise<boolean>
   init: () => () => void
   cancel: (id: string) => Promise<void>
   clearFinished: () => Promise<void>
@@ -38,6 +39,17 @@ export const useDownloadsStore = create<DownloadsStore>((set, get) => ({
   },
   playFile: async (filePath) => {
     try { await api().downloadsPlayFile(filePath) } catch (err) { toast.error(errorMessage(err) || it.downloads.playError) }
+  },
+  deleteFile: async (filePath) => {
+    try {
+      await api().downloadsDeleteFile(filePath)
+    } catch (err) {
+      toast.error(errorMessage(err) || it.downloads.deleteError)
+      return false
+    }
+    await get().refreshFiles().catch(() => {})
+    toast.success(it.downloads.deleteSuccess)
+    return true
   },
   init: () => {
     subscribers++

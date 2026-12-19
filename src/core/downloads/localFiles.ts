@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { lstat, readdir, realpath, stat } from 'node:fs/promises'
+import { lstat, readdir, realpath, stat, unlink } from 'node:fs/promises'
 import type { DownloadedFile } from '@shared/types'
 import { isVideoFilename, titleFromFilename } from './filename'
 
@@ -107,4 +107,37 @@ export async function resolveAllowedDownloadFile(filePath: string, allowedDir: s
     if (isPathInsideDir(realDir, resolved) || (!lst.isSymbolicLink() && isPathInsideDir(allowedDir, resolved))) return resolved
   } catch { /* Do not expose filesystem details to the renderer. */ }
   throw denied()
+}
+
+export async function deleteAllowedDownloadFile(filePath: string, allowedDir: string, isManagedCompleted?: (p: string) => boolean, trashFn?: (p: string) => Promise<void>): Promise<string> {
+  const resolved = await resolveAllowedDownloadFile(filePath, allowedDir, isManagedCompleted)
+  let isLink: boolean
+  try { isLink = (await lstat(filePath)).isSymbolicLink() } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return resolved
+    throw error
+  }
+  if (isLink) {
+    let linkPath: string
+    try {
+      const realDir = stripWinExtendedPrefix(await realpath(allowedDir))
+      linkPath = path.join(stripWinExtendedPrefix(await realpath(path.dirname(filePath))), path.basename(filePath))
+      if (!isPathInsideDir(realDir, linkPath)) throw new Error()
+    } catch { throw new Error('File video non trovato o non consentito') }
+    try { await unlink(linkPath) } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      return resolved
+    }
+    return linkPath
+  }
+  try {
+    if (trashFn) {
+      try { await trashFn(resolved) } catch (error) {
+        if (['EBUSY', 'EPERM', 'EACCES'].includes((error as NodeJS.ErrnoException | null)?.code ?? '')) throw error
+        await unlink(resolved)
+      }
+    } else await unlink(resolved)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  return resolved
 }

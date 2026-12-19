@@ -10,6 +10,9 @@ export const it = {
     started: 'Download avviato', queuedToast: 'Aggiunto alla coda download', completedToast: 'Download completato', errorToast: 'Errore download',
     playOffline: 'Riproduci offline', downloadedFiles: 'File scaricati', refresh: 'Aggiorna', viewAll: 'Vedi tutti',
     emptyFiles: 'Nessun video scaricato', playError: 'Impossibile riprodurre il video scaricato',
+    deleteFile: 'Elimina file', deleteConfirmTitle: 'Eliminare il video?',
+    deleteConfirmBody: (name: string) => `Il file "${name}" verrà spostato nel cestino (o eliminato definitivamente se il cestino non è disponibile).`,
+    deleteError: 'Impossibile eliminare il file.', deleteSuccess: 'Video eliminato',
     fileCount: (n: number) => (n === 1 ? '1 file' : `${n} file`),
     bulkCount: (n: number) => (n === 1 ? '1 episodio' : `${n} episodi`)
   },

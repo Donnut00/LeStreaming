@@ -306,6 +306,7 @@ export function installMockApi(): void {
     dialogsOpenDirectory: async () => null,
     downloadsListFiles: async () => [],
     downloadsPlayFile: async () => { throw new Error('Download non disponibile in anteprima') },
+    downloadsDeleteFile: async () => { throw new Error('Download non disponibile in anteprima') },
     downloadsGetState: async () => ({ defaultDir: '', items: [] }),
     downloadsEnqueue: async () => { throw new Error('Download non disponibile in anteprima') },
     downloadsEnqueueBulk: async () => { throw new Error('Download non disponibile in anteprima') },

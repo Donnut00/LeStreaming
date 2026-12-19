@@ -10,8 +10,9 @@ afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: tru
 const stream = (url: string, extra: Partial<StreamCandidate> = {}): StreamCandidate => ({ url, addonName: 'Addon', title: '', resolution: '1080p', hdr: null, remux: false, languages: [], cached: true, ...extra })
 function setup(fetcher: typeof fetch, findStreams = vi.fn(async (_type: string, _id: string) => [] as StreamCandidate[]), idleTimeoutMs?: number) {
   const dir = mkdtempSync(join(tmpdir(), 'downloads-')); dirs.push(dir)
-  const manager = createDownloadManager({ defaultDir: dir, getDownloadDir: () => '', findStreams, onStateChange: () => {}, redact: (s) => s, fetcher, idleTimeoutMs })
-  return { dir, manager, findStreams }
+  const onStateChange = vi.fn()
+  const manager = createDownloadManager({ defaultDir: dir, getDownloadDir: () => '', findStreams, onStateChange, redact: (s) => s, fetcher, idleTimeoutMs })
+  return { dir, manager, findStreams, onStateChange }
 }
 async function waitFor(get: () => boolean): Promise<void> {
   for (let i = 0; i < 200; i++) { if (get()) return; await new Promise((resolve) => setTimeout(resolve, 10)) }
@@ -31,6 +32,21 @@ it('downloads a file atomically and deduplicates active URLs', async () => {
   expect(readdirSync(dir).some((name) => name.endsWith('.part'))).toBe(false)
   expect(manager.isManagedCompletedFile(item.filePath!)).toBe(true)
   manager.dispose()
+})
+
+it('removes only matching completed jobs and emits only on removal', async () => {
+  const { manager, onStateChange } = setup(async () => new Response('video'))
+  manager.enqueue({ title: 'Film', videoId: 'a', stream: stream('https://one.test/a') })
+  manager.enqueue({ title: 'Other', videoId: 'b', stream: stream('https://one.test/b') })
+  await waitFor(() => manager.getState().items.every(finished))
+  const [first, second] = manager.getState().items
+  onStateChange.mockClear()
+  manager.removeCompletedByPath(join(first.filePath!, '..', first.filename))
+  expect(manager.getState().items.map((item) => item.id)).toEqual([second.id])
+  expect(onStateChange).toHaveBeenCalledTimes(1)
+  manager.removeCompletedByPath(first.filePath!)
+  expect(onStateChange).toHaveBeenCalledTimes(1)
+  await manager.dispose()
 })
 
 it('does not forward sensitive headers across origins', async () => {

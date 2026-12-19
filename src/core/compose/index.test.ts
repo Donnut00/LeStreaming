@@ -73,7 +73,7 @@ describe('core compose', () => {
     const keys = Object.keys(handlers).sort()
     const excluded = new Set([
       'playerOpen', 'playerCommand', 'playerClose', 'playerGetSession',
-      'dialogsOpenFile', 'dialogsOpenDirectory', 'downloadsListFiles', 'downloadsPlayFile', 'downloadsGetState', 'downloadsEnqueue', 'downloadsEnqueueBulk',
+      'dialogsOpenFile', 'dialogsOpenDirectory', 'downloadsListFiles', 'downloadsPlayFile', 'downloadsDeleteFile', 'downloadsGetState', 'downloadsEnqueue', 'downloadsEnqueueBulk',
       'downloadsCancel', 'downloadsClearFinished', 'downloadsOpenFolder', 'addonsOpenTorrentioConfigurator',
       'addonsProvisionAioStreams', 'addonsImportKeysFromAioMetadata', 'addonsFindAioStreamsExport',
       'authGetState', 'authLogin', 'authFirstLoginChoice', 'authLogout',

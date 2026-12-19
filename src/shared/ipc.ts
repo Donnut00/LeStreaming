@@ -206,6 +206,7 @@ export interface LeApi {
   dialogsOpenDirectory(options?: OpenDirectoryOptions): Promise<string | null>
   downloadsListFiles(): Promise<DownloadedFile[]>
   downloadsPlayFile(filePath: string): Promise<void>
+  downloadsDeleteFile(filePath: string): Promise<void>
   downloadsGetState(): Promise<DownloadQueueState>
   downloadsEnqueue(request: DownloadEnqueueRequest): Promise<DownloadItem>
   downloadsEnqueueBulk(request: DownloadBulkRequest): Promise<DownloadItem[]>
@@ -281,6 +282,7 @@ export const LE_API_METHODS: readonly LeApiMethod[] = [
   'dialogsOpenDirectory',
   'downloadsListFiles',
   'downloadsPlayFile',
+  'downloadsDeleteFile',
   'downloadsGetState',
   'downloadsEnqueue',
   'downloadsEnqueueBulk',
