@@ -43,8 +43,6 @@ export function DownloadsMenu(): JSX.Element | null {
     }
   }, [open, refreshFiles])
 
-  if (items.length === 0 && files.length === 0 && !filesError) return null
-
   const norm = (p: string): string => { const s = p.replace(/\\/g, '/'); return /^[a-zA-Z]:[\\/]|^\\/.test(p) ? s.toLowerCase() : s } // lowercase only Windows paths
   const sessionPaths = new Set(items.filter((i) => i.status === 'completed' && i.filePath).map((i) => norm(i.filePath!)))
   const diskFiles = files.filter((f) => !sessionPaths.has(norm(f.filePath))).slice(0, 8)
@@ -55,7 +53,7 @@ export function DownloadsMenu(): JSX.Element | null {
   const hasFinished = items.some((i) => ['completed', 'error', 'cancelled'].includes(i.status))
   const badge = activeItem?.status === 'downloading' && (activeItem.totalBytes ?? 0) > 0
     ? `${Math.round(pct(activeItem))}%${pendingCount === 1 ? '' : ` (${pendingCount})`}`
-    : String(pendingCount || items.length || files.length)
+    : String(pendingCount || files.length)
 
   return (
     <div ref={root} className="relative shrink-0">
@@ -69,7 +67,7 @@ export function DownloadsMenu(): JSX.Element | null {
         className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-line bg-panel/80 px-3 text-sm font-medium text-ink-muted transition duration-150 ease-out hover:border-line-strong hover:text-ink-primary"
       >
         <Download className="h-5 w-5" aria-hidden="true" />
-        <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${pendingCount ? 'bg-brand text-brand-ink' : 'bg-white/10'}`}>{badge}</span>
+        {(pendingCount > 0 || files.length > 0) && <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${pendingCount ? 'bg-brand text-brand-ink' : 'bg-white/10'}`}>{badge}</span>}
       </button>
       {open && (
         <div role="dialog" aria-label={it.downloads.title} className="absolute right-0 top-full z-50 mt-2 w-96 max-w-[92vw] rounded-xl border border-line-strong bg-surface-raised p-3 shadow-2xl">
@@ -120,8 +118,7 @@ export function DownloadsMenu(): JSX.Element | null {
               </li>
             ))}
           </ul>
-          {diskFiles.length > 0 && (
-            <section className="mt-3">
+          <section className="mt-3">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-ink-primary">{it.downloads.downloadedFiles}</h3>
                 <Button variant="ghost" onClick={() => { setOpen(false); navigate('/library?tab=downloads') }}>{it.downloads.viewAll}</Button>
@@ -140,8 +137,7 @@ export function DownloadsMenu(): JSX.Element | null {
                   </li>
                 ))}
               </ul>
-            </section>
-          )}
+          </section>
         </div>
       )}
     </div>

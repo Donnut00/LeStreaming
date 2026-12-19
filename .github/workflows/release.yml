@@ -61,7 +61,19 @@ jobs:
           foreach ($a in $assets) {
             if (-not (Test-Path $a)) { throw "Missing artifact: $a" }
           }
+          $existingJson = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
+          if ($LASTEXITCODE -ne 0) { throw "gh release list failed" }
+          foreach ($rel in @($existingJson | ConvertFrom-Json)) {
+            if ($rel.tag_name -eq $env:TAG -or ($rel.draft -and $rel.name -eq "LeStreaming $ver")) {
+              gh api -X DELETE "repos/$env:GITHUB_REPOSITORY/releases/$($rel.id)"
+              if ($LASTEXITCODE -ne 0) { throw "gh release delete failed" }
+            }
+          }
           gh release create $env:TAG @assets --title "LeStreaming $ver" --generate-notes --draft
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
-          gh release edit $env:TAG --draft=false
+          $createdJson = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=20"
+          if ($LASTEXITCODE -ne 0) { throw "gh release list failed" }
+          $created = @($createdJson | ConvertFrom-Json) | Where-Object { $_.draft -and $_.tag_name -eq $env:TAG } | Sort-Object id -Descending | Select-Object -First 1
+          if ($null -eq $created) { throw "Created draft release not found" }
+          gh api -X PATCH "repos/$env:GITHUB_REPOSITORY/releases/$($created.id)" -F draft=false
           if ($LASTEXITCODE -ne 0) { throw "gh release publish failed" }
